@@ -1,7 +1,7 @@
 {
   "name": "cache-warm",
-  "version": "0.7.0",
-  "description": "Keeps this session's prompt cache warm while you step away, and stops at the break-even point so it can only ever save tokens.",
+  "version": "0.7.1",
+  "description": "Keeps this session's prompt cache warm while you step away, and stops at a spending limit, so an idle period never costs more than one cold rewrite. It saves when you come back while it's still warming.",
   "author": {
     "name": "nev-dru"
   },
@@ -11,7 +11,7 @@
     "mode": {
       "title": "Mode",
       "type": "string",
-      "description": "auto: ping until the cost of pinging equals one cold rewrite (times stopFraction), then stop. manual: ping for durationMinutes, with no break-even cap. off: never ping.",
+      "description": "auto: ping until the cost of pinging equals one cold rewrite (times stopFraction), then stop. manual: ping for durationMinutes, with no spending limit. off: never ping.",
       "default": "auto",
       "options": [
         "auto",
@@ -32,9 +32,9 @@
       "default": 120
     },
     "stopFraction": {
-      "title": "Stop at fraction of break-even",
+      "title": "Spending limit, as a fraction of one rewrite",
       "type": "number",
-      "description": "auto mode only: stop at this fraction of the break-even time. 1 = never spend more than one cold rewrite; 0.5 = stop when half of it is spent.",
+      "description": "auto mode only: stop once pings have cost this fraction of one cold rewrite (the break-even point). 1 = never spend more than one cold rewrite; 0.5 = stop when half of it is spent. Lower loses less when you come back after warming stopped, and covers fewer long absences.",
       "default": 1
     },
     "ttl": {
@@ -75,7 +75,7 @@
     "endAction": {
       "title": "When warming stops",
       "type": "string",
-      "description": "What to do when warming reaches its planned end (break-even, or the manual duration). lapse: let the cache expire. compact: compact the conversation while the cache is still warm, so the eventual rebuild is small. Never on /cachewarm off or stop, or once the cache has lapsed.",
+      "description": "What to do when warming reaches its planned end (the spending limit, or the manual duration). lapse: let the cache expire. compact: compact the conversation while the cache is still warm, so the eventual rebuild is small. Never on /cachewarm off or stop, or once the cache has lapsed.",
       "default": "lapse",
       "options": [
         "lapse",

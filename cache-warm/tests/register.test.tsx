@@ -43,7 +43,7 @@ describe('pure math', () => {
     expect(classify(usage(0, 0), PREFIX)).toBe('none')
   })
 
-  test('break-even does not depend on prefix size', async () => {
+  test('the spending limit does not depend on prefix size', async () => {
     const p = pricing('claude-opus-4-8', PREFIX, { ...OPTS })
     const small = economics(200_000, '1h', p).pings
     const large = economics(2_000_000, '1h', p).pings
@@ -191,14 +191,29 @@ test('/cachewarm off never compacts the conversation', { options: { ...OPTS, end
   expect(compacted.length).toBe(0)
 })
 
-test('break-even compacts while the cache is warm', { options: { ...OPTS, endAction: 'compact', stopFraction: 0.1 } }, async ($, on) => {
+test('/cachewarm stop holds for this idle period and warming starts again after the next turn', { options: OPTS }, async ($, on) => {
+  const forks = { n: 0 }
+  const clock = world(on, { forks, settings: { promptCacheTtl: '5m' }, env: { ANTHROPIC_API_KEY: 'k' } })
+  await start($)
+  await turn($, clock)
+  await clock.advance(4 * MIN + 1000)
+  expect(forks.n).toBe(1)
+  await status($, 'stop')
+  await clock.advance(60 * MIN)
+  expect(forks.n).toBe(1)
+  await turn($, clock)
+  await clock.advance(4 * MIN + 1000)
+  expect(forks.n).toBe(2)
+})
+
+test('the spending limit compacts while the cache is warm', { options: { ...OPTS, endAction: 'compact', stopFraction: 0.1 } }, async ($, on) => {
   const compacted: string[] = []
   const clock = world(on, { compacted, settings: { promptCacheTtl: '5m' }, env: { ANTHROPIC_API_KEY: 'k' } })
   await start($)
   await turn($, clock)
-  await clock.advance(4 * MIN + 1000) // the first ping passes break-even × 0.1
+  await clock.advance(4 * MIN + 1000) // the first ping passes the spending limit × 0.1
   expect(compacted.length).toBe(1)
-  expect(await status($)).toContain('cold (compacted at the break-even point): the next turn rewrites 5.0k tokens')
+  expect(await status($)).toContain('cold (compacted at the spending limit): the next turn rewrites 5.0k tokens')
 })
 
 test('the ping refresh follows the entry TTL when the plan runs out', { options: OPTS }, async ($, on) => {

@@ -25,7 +25,7 @@
     {
       "name": "cache-warm",
       "source": "./cache-warm",
-      "description": "Mod that keeps a session's prompt cache warm while you're away and stops at the break-even point, so it only ever saves tokens."
+      "description": "Mod that keeps a session's prompt cache warm while you're away and stops at a spending limit, so an idle period never costs more than one cold rewrite."
     }
   ]
 }

@@ -912,11 +912,11 @@ async function stopWarming($: EngineInterface, why: string, { breakEven = false 
   // the whole prefix uncached and writes it again.
   if (arrivalAt(await $.clock.now()) >= expiresAt()) return
   $.ui.log('compacting while the cache is still warm, so the rebuild is small')
-  S.compacting = 'compacted at the break-even point'
+  S.compacting = 'compacted at the spending limit'
   try {
     // The session.compact hook marks the new prefix cold; this covers an
     // engine that does not raise it for a plugin's own call.
-    const r = await $.session.compact({ instructions: 'cache-warm: compacting at the break-even point.' })
+    const r = await $.session.compact({ instructions: 'cache-warm: compacting at the spending limit.' })
     if (r.messages && !S.coldPrefix) await markCold($, 'compacted', S.compacting, r.tokensAfter)
   } catch (err) {
     $.ui.log(`compact failed: ${String(err)}`)
@@ -931,7 +931,7 @@ function schedulePing($: EngineInterface, now: number, breakEven = true): void {
   S.timer?.cancel()
   S.nextPingAt = Math.max(now + 1000, S.lastRequestAt + intervalMs())
   if (S.nextPingAt > S.stopAt) {
-    quiet(stopWarming($, mode() === 'auto' ? 'break-even reached; letting the cache lapse' : 'duration reached', { breakEven }))
+    quiet(stopWarming($, mode() === 'auto' ? 'spending limit reached; letting the cache lapse' : 'duration reached', { breakEven }))
     return
   }
   S.timer = $.clock.after(S.nextPingAt - now, () => {
@@ -1014,7 +1014,7 @@ async function startWarming($: EngineInterface, now: number, force = false): Pro
   S.stopAt = planStopAt(periodStart())
   if (S.stopAt <= now) {
     S.warming = false
-    return refuseWarming($, `this idle period is past its ${mode() === 'auto' ? 'break-even point' : 'manual duration'}`)
+    return refuseWarming($, `this idle period is past its ${mode() === 'auto' ? 'spending limit' : 'manual duration'}`)
   }
   // A plan that ends before its first ping is no end reached: nothing compacts.
   schedulePing($, now, false)
@@ -1025,7 +1025,7 @@ async function startWarming($: EngineInterface, now: number, force = false): Pro
     $.ui.log(
       `warming on: ${liveTtl()} entry via ${S.provider}, ${fmtK(S.prefixTokens)} tokens on ${S.model || 'unknown model'}; ` +
         `a ping every ${fmtMin(intervalMs())}; ping ≈ ${fmtUsd(e.ping)}, warm return saves ${fmtUsd(e.saving)}, ` +
-        `break-even ${e.pings.toFixed(1)} pings; stops ${fmtClock(S.stopAt)}`,
+        `spending limit ${e.pings.toFixed(1)} pings; stops ${fmtClock(S.stopAt)}`,
     )
   }
   return ''
@@ -1364,7 +1364,7 @@ async function diagnoseMiss($: EngineInterface, outcome: CacheOutcome, m: Miss):
     return true
   }
   if (outcome === 'partial' && S.o.verbose) {
-    $.ui.log("partial read: the ping rewrote the last turn's delta; its cost is counted against the break-even")
+    $.ui.log("partial read: the ping rewrote the last turn's delta; its cost is counted against the spending limit")
   }
   return false
 }
@@ -1388,7 +1388,7 @@ async function resume($: EngineInterface, m: Mode, now: number): Promise<string>
   S.consecutiveLosses = S.mainWrites = S.firstPingWrites = 0
   const plan =
     `a ping every ${fmtMin(intervalMs())} (margin ${fmtCountdown(marginMs())}) ` +
-    (m === 'auto' ? `until break-even × ${S.o.stopFraction}` : `for ${S.overrideDuration ?? S.o.durationMinutes} min`)
+    (m === 'auto' ? `up to the spending limit × ${S.o.stopFraction}` : `for ${S.overrideDuration ?? S.o.durationMinutes} min`)
   const after = resumed ? ` Resumed after: ${resumed}.` : ''
   if (S.turnRunning) {
     S.forceNext = true
@@ -1410,7 +1410,7 @@ function calcText(): string {
     const first = intervalFor(ttl)
     return (
       `${ttl} TTL: write ${WRITE_MULT[ttl]}x, read ${p.read}x → warm return saves ${fmtUsd(e.saving)}, ping ≈ ${fmtUsd(e.ping)}; ` +
-      `a ping every ${fmtMin(first)}; break-even ${e.pings.toFixed(1)} pings = ${fmtMin(e.pings * first)}` +
+      `a ping every ${fmtMin(first)}; spending limit ${e.pings.toFixed(1)} pings = ${fmtMin(e.pings * first)}` +
       (isThis ? ' ◀ this session' : '')
     )
   })
@@ -1423,8 +1423,8 @@ function calcText(): string {
     '\n' +
     rows.join('\n') +
     (S.ttl !== refreshTtl() ? `\nThis session's pings are sent in another TTL mode than the conversation: each one rewrites it.` : '') +
-    `\nBreak-even time does not depend on prefix size: the saving and each ping both scale with it. ` +
-    `Only the TTL, the model's read multiplier and the interval set it; warming stops at break-even × stopFraction (${S.o.stopFraction}).` +
+    `\nThe spending limit is the break-even point: back before it you save; back after the cache lapses you lose the pings. ` +
+    `It does not depend on prefix size; only the TTL, the model's read multiplier and the interval set it. Warming stops at the limit × stopFraction (${S.o.stopFraction}).` +
     (S.ttl === '5m'
       ? `\nTip: forceTtl: "1h" (or promptCacheTtl and subagentPromptCacheTtl both "1h", set before the session starts) makes each ping buy an hour; ` +
         `the 1h write costs 0.75x extra only on each turn's new tokens.`
@@ -1452,7 +1452,7 @@ function statusText(now: number): string {
     `cache expires in ${fmtCountdown(expiresAt() - now)}; next ping ${fmtClock(S.nextPingAt)} (${fmtCountdown(S.nextPingAt - now)}), ` +
     `then every ${fmtMin(intervalMs())}; stops ${fmtClock(S.stopAt)} (${mode()})\n` +
     `this idle period: ${S.idlePings} pings, ${fmtUsd(S.idleSpent)}${S.idleSpentPct ? ` / ${S.idleSpentPct.toFixed(1)}% of the 5h window` : ''}; ` +
-    `last ping ${S.lastPingUsd === undefined ? '-' : fmtUsd(S.lastPingUsd)}; a warm return saves ${fmtUsd(e.saving)}; break-even ${e.pings.toFixed(1)} pings\n` +
+    `last ping ${S.lastPingUsd === undefined ? '-' : fmtUsd(S.lastPingUsd)}; a warm return saves ${fmtUsd(e.saving)}; spending limit ${e.pings.toFixed(1)} pings\n` +
     totals
   )
 }
@@ -1486,7 +1486,7 @@ function bandState(v: CacheView, narrow: boolean): BandState {
         color: 'success',
         text:
           `warm · expires ${fmtCountdown(left)} · ping in ${fmtCountdown(v.nextPingAt - v.now)}` +
-          (narrow ? '' : ` · stops ${fmtClock(v.stopAt)}${v.mode === 'auto' ? ' (break-even)' : ''} · margin ${fmtCountdown(v.marginMs)}`),
+          (narrow ? '' : ` · stops ${fmtClock(v.stopAt)}${v.mode === 'auto' ? ' (spending limit)' : ''} · margin ${fmtCountdown(v.marginMs)}`),
       }
     case 'warm':
       return { color: 'success', text: `warm · expires ${fmtCountdown(left)}${v.mode === 'off' ? ' · warming off' : ' · not warming'}` }

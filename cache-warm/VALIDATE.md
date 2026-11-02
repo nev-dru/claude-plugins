@@ -8,7 +8,7 @@ The cost model rests on a few assumptions that should be confirmed once per prov
 
 3. **A ping on a 1h-TTL session keeps the 1h TTL.** Measured (`experiments/RESULTS.md`, finding 7): a default fork at +56 min kept a 1h entry alive through a second turn at +63 min. With the subagent bucket unset, a fork inherits the main conversation's TTL and reads its whole prefix; a fork in the other TTL mode never does. Do **not** set `subagentPromptCacheTtl` to a value different from `promptCacheTtl`. On API key or Bedrock with `promptCacheTtl: "1h"`, confirm with `/cachewarm ping` (verbose) that the fork reads ≈ the whole prefix; if it doesn't, set `subagentPromptCacheTtl: "1h"` as well.
 
-4. **What a ping really costs.** Read `out` on a few pings. With extended thinking the model may think before answering; output tokens bill at ~5× base input. The mod re-plans the break-even with the measured average, so this only matters for how close the estimate in `/cachewarm calc` is.
+4. **What a ping really costs.** Read `out` on a few pings. With extended thinking the model may think before answering; output tokens bill at ~5× base input. The mod re-plans the spending limit with the measured average, so this only matters for how close the estimate in `/cachewarm calc` is.
 
 5. **Bedrock.** Confirm the model row in the Bedrock prompt-caching docs supports caching (and 1h TTL if you use it), then compare the per-token rates on the Bedrock pricing page with the mod's table; override `inputPricePerMTok` and `cacheReadMultiplier` if they differ. With cross-region inference, Bedrock may occasionally write instead of read under load; the mod counts that as a miss.
 
