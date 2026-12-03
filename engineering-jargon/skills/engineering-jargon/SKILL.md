@@ -1,23 +1,36 @@
 ---
 name: engineering-jargon
-description: Use when writing, improving or reviewing a prompt, task spec, AGENTS.md or CLAUDE.md for a coding agent or LLM, to add short engineering terms that steer it toward better code.
+description: Use when writing, improving or reviewing a prompt, task spec, AGENTS.md or CLAUDE.md for a coding agent or LLM, to add short engineering terms that steer it toward better code, requirements analysis, planning, evals and reviews.
 ---
 
 # Engineering jargon for prompts
 
 Short, well-known engineering terms act as compressed instructions. A model has read the long form of "red/green TDD" thousands of times, so four words bring back a whole procedure: write the test, watch it fail, make it pass. Use this skill to choose those terms and put them into a prompt.
 
-The full glossary is in `references/jargon.md`. It is grouped by lifecycle stage, and each entry gives what the phrase expands to, when to use it, and an example.
+The glossary is split across reference files. Read only the ones the task calls for:
+
+| Read this file | When the prompt is about |
+|---|---|
+| `references/jargon.md` | Any coding task. Core terms by lifecycle stage: understanding, design, implementation, debugging, verification, review, operations, steering the agent, plus coverage and enumeration for systems with many states or workflows. |
+| `references/requirements-and-planning.md` | Reading, critiquing or writing a PRD or spec; requirements analysis; gap, fit-gap or impact analysis; prioritizing; estimating; risk; success metrics. |
+| `references/evals-and-statistics.md` | Measuring, comparing or claiming an improvement: evals, detectors such as lint rules and alerts, benchmarks, experiments, reading data. |
+| `references/distributed-systems.md` | Services that call each other, messaging, retries, shared state, consistency, concurrency. |
+| `references/security.md` | Anything reachable by an untrusted caller: auth, input handling, secrets, threat modeling. |
+| `references/code-tests-performance-delivery.md` | Code structure and refactoring, compatibility, how tests are built, performance work, slicing and shipping work, documentation. |
+
+Each entry gives what the phrase means and an example prompt.
 
 ## Method
 
-1. **Find the stage.** Decide which part of the work the prompt covers: understanding, design, implementation, debugging, verification, review, operations, or steering the agent. Read only that section of `references/jargon.md`, plus "Steering the agent," which applies to almost every task. When the work involves many states, use cases or workflows that must all be accounted for, happy and unhappy paths alike, also read "Coverage and enumeration" and have the model fill in a grid (traceability matrix, state transition table, failure injection matrix) rather than describe coverage in prose.
+1. **Find the stage.** Decide which part of the work the prompt covers: understanding, design, implementation, debugging, verification, review, operations, or steering the agent. Read only that section of `references/jargon.md`, plus "Steering the agent," which applies to almost every task, and any topic file from the table above that matches. When the work involves many states, use cases or workflows that must all be accounted for, happy and unhappy paths alike, also read "Coverage and enumeration" and have the model fill in a grid (traceability matrix, state transition table, failure injection matrix) rather than describe coverage in prose.
 
 2. **Pick 2–5 phrases, not 15.** Research on prompt vocabulary finds a specificity sweet spot: past it, extra jargon stops helping and becomes noise. Choose the phrases that target the failure most likely for this task. For example:
    - The agent may declare victory early → "Done means tests pass", "Prove empirically"
    - It may rewrite too much → "Smallest diff that works", "Match existing conventions"
    - It may guess at a cause → "Falsify your hypothesis before fixing", "Read the error literally"
    - Live clients depend on the code → "Expand/contract", "Hyrum's law"
+   - It may accept a vague PRD as written → "Ambiguity review", "Open questions log", "Fit-gap analysis"
+   - It may call one run an improvement → "Baseline", "Run-to-run variance", "Paired comparison"
 
 3. **Prefer procedures to adjectives.** The strongest phrases name an action with a check built in (red/green TDD, bisect, prove empirically, load test to the knee). Phrases that only name a quality ("clean", "robust", "production-ready") do little, so replace them with a procedure.
 
