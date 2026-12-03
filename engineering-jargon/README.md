@@ -9,9 +9,9 @@ This plugin has one skill, `engineering-jargon`, for writing or improving prompt
 - `SKILL.md`: the method. Find the stage of the work, pick 2–5 phrases aimed at the agent's likely mistakes,
   prefer procedures with a built-in check over adjectives, attach each phrase to a concrete target, and end with
   a verification phrase.
-- `references/jargon.md`: about 60 phrases grouped by lifecycle stage (understanding, design, implementation,
-  debugging, verification, review, operations, steering the agent, concept vocabulary), each with what it means,
-  when to use it and an example.
+- `references/jargon.md`: about 90 phrases grouped by lifecycle stage (understanding, design, implementation,
+  debugging, verification, review, operations, steering the agent, concept vocabulary, and coverage and
+  enumeration for systems with many states or workflows), each with what it means, when to use it and an example.
 
 ## Install
 

@@ -11,7 +11,7 @@ The full glossary is in `references/jargon.md`. It is grouped by lifecycle stage
 
 ## Method
 
-1. **Find the stage.** Decide which part of the work the prompt covers: understanding, design, implementation, debugging, verification, review, operations, or steering the agent. Read only that section of `references/jargon.md`, plus "Steering the agent," which applies to almost every task.
+1. **Find the stage.** Decide which part of the work the prompt covers: understanding, design, implementation, debugging, verification, review, operations, or steering the agent. Read only that section of `references/jargon.md`, plus "Steering the agent," which applies to almost every task. When the work involves many states, use cases or workflows that must all be accounted for, happy and unhappy paths alike, also read "Coverage and enumeration" and have the model fill in a grid (traceability matrix, state transition table, failure injection matrix) rather than describe coverage in prose.
 
 2. **Pick 2–5 phrases, not 15.** Research on prompt vocabulary finds a specificity sweet spot: past it, extra jargon stops helping and becomes noise. Choose the phrases that target the failure most likely for this task. For example:
    - The agent may declare victory early → "Done means tests pass", "Prove empirically"

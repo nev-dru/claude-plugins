@@ -12,6 +12,7 @@ Each entry: **Phrase** — what it expands to. *When:* when to use it. *Example:
 7. Operations
 8. Steering the agent
 9. Concept vocabulary (UX, game feel, formal methods)
+10. Coverage and enumeration (many states, use cases or workflows)
 
 ---
 
@@ -288,3 +289,133 @@ Useful when describing behavior and requirements precisely.
 - **Deadlock freedom** — no circular waits. "Prove deadlock freedom: lock ordering or timeouts."
 - **Linearizability** — each operation appears to take effect at one instant. "Is this store linearizable, or only eventually consistent? Which do callers need?"
 - **Vacuously true** — a claim about every member of an empty set is true; watch for it in tests and checks.
+
+## 10. Coverage and enumeration
+
+For when there are too many states, use cases or workflows to hold in your head. Most of these turn "think about everything" into a table the model must fill in completely, so gaps show up as empty cells.
+
+### Enumerate everything as a grid
+
+**Traceability matrix** — requirements × design × code × tests; every requirement maps to at least one test and every test to a requirement.
+*When:* proving a spec is fully implemented and tested.
+*Example:* "Build a traceability matrix from the PRD's requirements to the handlers and tests. Flag rows with no test."
+
+**State transition table** — every state × every event, each cell giving the next state, or "invalid" plus how it's handled. Empty cells are bugs.
+*When:* any state machine, explicit or hidden in flags.
+*Example:* "Build a state transition table for the charging session. Every state × every event, no blank cells."
+
+**N-switch coverage** — 0-switch tests every single transition; 1-switch tests every pair of back-to-back transitions.
+*When:* deciding how deeply to test a state machine.
+*Example:* "Generate tests for 0-switch coverage, plus 1-switch for anything involving a disconnect."
+
+**Decision table** — every combination of conditions → the action taken; exposes missing combinations and contradictory rules.
+*When:* business rules with several interacting conditions.
+*Example:* "Decision table for whether a remote unlock is allowed: owner/shared, online/offline, firmware version, region."
+
+**CRUD matrix** — entities × use cases, marking which use case creates, reads, updates or deletes each entity.
+*When:* finding orphaned data, missing deletes, or unexpected writers.
+*Example:* "CRUD matrix of collections × gRPC endpoints. What creates data that nothing ever deletes?"
+
+**Access control matrix** — roles × resources × actions.
+*When:* auth design and audits.
+*Example:* "Access control matrix for owner, driver, guest and fleet admin across every vehicle command."
+
+**Compatibility matrix** — client version × server version × firmware version (or any set of independently deployed parts).
+*When:* removing or changing fields, protocols or behavior that older clients use.
+*Example:* "Last 4 app versions × current API × 3 firmware lines. Which cells break if we remove field X?"
+
+**Truth table** — every input combination of a boolean rule.
+*When:* complex conditionals and feature-flag logic.
+*Example:* "Write the truth table for this flag condition and compare it against the code."
+
+### Shrink the grid without missing coverage
+
+**Equivalence partitioning** — group inputs that behave the same and test one from each group.
+*When:* large input spaces.
+*Example:* "Partition the inputs to this pricing function into equivalence classes; one test per class."
+
+**Boundary value analysis** — test at and on either side of each edge (0, 1, max, max+1).
+*When:* numeric ranges, limits, sizes, dates.
+*Example:* "Equivalence partitioning plus boundary value analysis for battery-percentage inputs."
+
+**Pairwise / all-pairs (combinatorial) testing** — cover every pair of parameter values in a small fraction of the full set of combinations; catches most bugs caused by settings interacting.
+*When:* many independent parameters.
+*Example:* "Generate a pairwise test set across region × vehicle model × app version × account type."
+
+**Classification tree method** — split each input into classes as a tree, then pick test combinations from the leaves.
+*When:* structuring test design for inputs with many dimensions.
+*Example:* "Build a classification tree for the trip-planner inputs, then choose a minimal set of combinations."
+
+**Combinatorial / state explosion** — names the problem, so the model reduces the space on purpose instead of quietly skipping cases.
+*When:* the full matrix is too big.
+*Example:* "There's state explosion here. Say how you're reducing the space and what that leaves untested."
+
+**Hierarchical states (statecharts)** — nest substates so you don't need 1,000 flat states.
+*When:* a flat state machine has blown up.
+*Example:* "Restructure as a statechart with nested Connected/Disconnected substates."
+
+### Cover the non-happy paths
+
+**Main success scenario + extensions** — Cockburn-style "fully dressed" use cases: each step lists what can go wrong and what happens next.
+*When:* writing or reviewing use cases and workflows.
+*Example:* "Write it as a fully dressed use case: main success scenario, then extensions for every step."
+
+**FMEA (failure mode and effects analysis)** — per component: how it can fail, the effect, how it's detected, the severity.
+*When:* risk analysis of a pipeline or system.
+*Example:* "FMEA on the OTA update pipeline. Rank by severity × likelihood × how hard it is to detect."
+
+**Fault tree analysis** — start from a bad outcome and work backward through every combination of causes.
+*When:* a specific failure must never happen.
+*Example:* "Fault tree for 'car unlocks without an owner request'."
+
+**HARA / ASIL** — hazard analysis and risk assessment and its integrity levels, from ISO 26262 (automotive functional safety).
+*When:* features that can affect vehicle safety.
+*Example:* "Do a HARA-style pass on this remote-start feature: hazards, situations, severity, controllability."
+
+**Failure injection matrix** — every dependency × every failure type (timeout, error, slow, duplicate, out of order, partial write).
+*When:* any service with downstream calls.
+*Example:* "Each downstream call × {timeout, 5xx, slow, duplicate, reordered}. Say what happens in each cell."
+
+**Saga with compensating actions** — for each step of a multi-step workflow, how to undo it if a later step fails.
+*When:* workflows that span services or transactions.
+*Example:* "Model the subscription purchase as a saga. Give each step its compensating action."
+
+**Negative testing** — invalid, malicious or out-of-order input, tested on purpose.
+*When:* any input surface.
+*Example:* "Add negative tests: malformed payloads, replayed requests, commands for a vehicle the user doesn't own."
+
+### Check that the set is complete
+
+**MECE (mutually exclusive, collectively exhaustive)** — categories don't overlap and nothing is left out.
+*When:* grouping many cases, workflows or requirements.
+*Example:* "Group these 400 workflows MECE: each in exactly one bucket, none left over."
+
+**Exhaustiveness checking** — every enum value is handled; in Go, the `exhaustive` linter enforces this for switches.
+*When:* adding enum values or states.
+*Example:* "Make every switch on VehicleState exhaustive, with no default case that silently swallows new states."
+
+**Reachability analysis** — find states you can never get into (dead) and states you can never leave (sinks).
+*When:* validating a state machine.
+*Example:* "List the unreachable states and the sinks in this state machine."
+
+**Gap analysis** — compare what's specified against what's implemented and what's tested.
+*When:* audits, migrations, and checking a spec against reality.
+*Example:* "Gap analysis between the API spec, the handlers and the tests: three columns, flag mismatches."
+
+**Model checking (TLA+)** — a tool explores every reachable state of a written spec to find invariant violations.
+*When:* concurrency or distributed protocols make the matrix too big to check by hand.
+*Example:* "Write a TLA+ spec of the lease protocol with the invariant 'at most one holder', and model-check it."
+
+### Discover the workflows in the first place
+
+**Event storming** — map domain events, the commands that trigger them, and the policies that react.
+*When:* you don't yet know all the workflows.
+*Example:* "Event storm the vehicle-sharing domain from these protos and topics. List every domain event and what reacts to it."
+
+**Service blueprint / swimlane diagram** — one lane per actor (user, app, cloud, vehicle) to show handoffs and where things can fail.
+*When:* workflows that cross systems.
+*Example:* "Draw a swimlane of the digital-key flow: user, app, cloud, vehicle. Mark every handoff that can fail."
+
+### A combination that works
+
+Event storming to find the workflows → state transition table and failure injection matrix to cover them → traceability matrix to prove each has a test.
