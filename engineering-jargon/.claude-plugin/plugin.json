@@ -1,0 +1,7 @@
+{
+  "name": "engineering-jargon",
+  "version": "0.1.0",
+  "description": "Steer coding agents with short, well-known engineering terms (red/green TDD, expand/contract, prove empirically) that compress whole practices into a few words. A method for picking them plus a glossary by lifecycle stage.",
+  "author": { "name": "local" },
+  "keywords": ["prompting", "agents", "agents-md", "testing", "code-quality"]
+}
