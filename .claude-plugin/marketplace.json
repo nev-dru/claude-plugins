@@ -26,6 +26,11 @@
       "name": "cache-warm",
       "source": "./cache-warm",
       "description": "Mod that keeps a session's prompt cache warm while you're away and stops at a spending limit, so an idle period never costs more than one cold rewrite."
+    },
+    {
+      "name": "engineering-jargon",
+      "source": "./engineering-jargon",
+      "description": "Steer coding agents with short engineering terms that compress whole practices into a few words: a method plus a glossary by lifecycle stage."
     }
   ]
 }
