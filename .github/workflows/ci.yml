@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its running checks. A run on main keeps its own group, because it
+# may be publishing a release, which must finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tool:
+    name: ctx tool (vet, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/ctx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/ctx/go.mod
+          cache-dependency-path: tools/ctx/go.sum
+      - run: make check
+      - run: make licenses-check
+      - run: make dist
+      - name: Checksums of the three platforms
+        run: cat dist/SHA256SUMS && ./dist/ctx-linux-amd64 version
+
+  plugin:
+    name: ctx plugin tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Shell tests
+        run: |
+          for t in ctx/tests/test_*.sh; do
+            echo "== $t"
+            bash "$t"
+          done
+      # The plugin test kit ships inside Claude Code and needs no sign-in. The version is pinned so a new
+      # engine release cannot fail an unrelated pull request.
+      - run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - name: Plugin test kit
+        run: claude plugin test ctx
+
+  release:
+    name: ctx release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tool, plugin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One release job runs at a time. queue: max keeps every waiting one: by default a newer job replaces
+    # the one already waiting, and that version's binaries would never be published.
+    concurrency:
+      group: ctx-release
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/ctx/go.mod
+          cache-dependency-path: tools/ctx/go.sum
+      - run: tools/ctx/scripts/release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

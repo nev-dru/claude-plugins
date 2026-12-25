@@ -1,0 +1,107 @@
+package main
+
+import (
+	"database/sql"
+	"strings"
+	"unicode"
+)
+
+// normWords lower-cases text and splits it on everything that is not a letter or digit.
+func normWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+func shingles(w []string, n int) map[string]bool {
+	out := map[string]bool{}
+	if len(w) < n {
+		if len(w) > 0 {
+			out[strings.Join(w, " ")] = true
+		}
+		return out
+	}
+	for i := 0; i+n <= len(w); i++ {
+		out[strings.Join(w[i:i+n], " ")] = true
+	}
+	return out
+}
+
+func overlap(a, b map[string]bool) int {
+	n := 0
+	for s := range a {
+		if b[s] {
+			n++
+		}
+	}
+	return n
+}
+
+// privateOrigin finds a private note whose text the given text copies (hub routing spec §6.3): half of the
+// text's 5-word shingles are in the note, or half of a note's (10+ words) are in the text, or a short text
+// (4–19 words) appears whole in the note. It reads every private hub in the index whatever the run's visibility:
+// the check must work in the unattended run, which never prints what it found.
+func privateOrigin(db *sql.DB, text string) (hub, key string, found bool) {
+	return privateOriginSkip(db, text, "", "")
+}
+
+// privateOriginSkip is privateOrigin ignoring the private notes that are linked copies of the same write: same id
+// and same generation (a personal + team row). The id alone is never enough, or an update could launder a private
+// note's id into a team hub.
+func privateOriginSkip(db *sql.DB, text, skipID, skipGen string) (hub, key string, found bool) {
+	if db == nil {
+		return "", "", false
+	}
+	words := normWords(text)
+	if len(words) == 0 {
+		return "", "", false
+	}
+	own := shingles(words, 5)
+	phrase := " " + strings.Join(words, " ") + " "
+	rows, err := db.Query(`SELECT hub, key, id, COALESCE(copy,''), title, body FROM entries WHERE visibility = 'private'`)
+	if err != nil {
+		return "", "", false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h, k, id, stamp, title, body string
+		if rows.Scan(&h, &k, &id, &stamp, &title, &body) != nil {
+			continue
+		}
+		if skipGen != "" && id == skipID && strings.HasPrefix(stamp, skipGen+":") {
+			continue
+		}
+		nw := normWords(title + " " + body)
+		ns := shingles(nw, 5)
+		switch {
+		case len(words) >= 5 && overlap(own, ns)*2 >= len(own):
+			return h, k, true
+		case len(nw) >= 10 && overlap(ns, own)*2 >= len(ns):
+			return h, k, true
+		case len(words) >= 4 && len(words) < 20 && strings.Contains(" "+strings.Join(nw, " ")+" ", phrase):
+			return h, k, true
+		}
+	}
+	return "", "", false
+}
+
+// copyOrigin runs the private-origin check on a note file as written: its title, summary and body each on their
+// own (frontmatter keys would dilute the ratios and push a short note past the short-text rule), skipping the
+// note's own linked siblings. Text without frontmatter is checked whole.
+func copyOrigin(db *sql.DB, content string) bool {
+	fm, body, ok := parseFrontmatter(content)
+	if !ok {
+		_, _, found := privateOrigin(db, content)
+		return found
+	}
+	id := str(fm["id"])
+	gen, _, _ := parseCopyStamp(str(fm["copy"]))
+	parts := []string{str(fm["title"]) + "\n" + body, body, str(fm["summary"]), str(fm["title"])}
+	for _, p := range parts {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		if _, _, found := privateOriginSkip(db, p, id, gen); found {
+			return true
+		}
+	}
+	return false
+}

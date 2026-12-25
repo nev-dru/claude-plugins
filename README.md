@@ -23,6 +23,11 @@ Install a plugin with:
 /plugin install agents-md@nev-dru
 ```
 
+## The ctx tool
+
+[`tools/ctx/`](./tools/ctx) holds the Go source of the program the `ctx` plugin runs.
+It is not a plugin: the folder has its own README, tests and releases.
+
 ## Adding a plugin
 
 Each plugin lives in its own repo with a `.claude-plugin/plugin.json`, or in a subfolder here with `"source": "./folder"`.
