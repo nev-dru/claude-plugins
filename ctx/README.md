@@ -90,7 +90,12 @@ Every session on a machine reads the same local index (`~/.config/ctx/index/`), 
 `ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx config auto-promote on|off` · `ctx new KIND "title"`.
 
 `bin/ctx` is a shim that downloads the pinned release binary (`bin/ctx.version`) from the hub and verifies its checksum. The hub is private; `gh` must be authenticated.
+The program's source is in [`tools/ctx`](../tools/ctx) of this repository, which builds and tests it and publishes its releases; the shim does not download those releases yet.
 
 ## Requirements
 
 Claude Code with mods enabled, `gh` logged in to an account that can read the hub repository, `bash`, `shasum` or `sha256sum`.
+
+## Licence
+
+[MIT](LICENSE).
