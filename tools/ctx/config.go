@@ -7,8 +7,9 @@ import (
 )
 
 // config is the user's local ctx settings (~/.config/ctx/config.json). auto_promote is off by default:
-// the session-close review is a model run and stays opt-in. hub_dir is where the promote flow writes
-// entries; review_model overrides the model for the session-close run (empty = the session's model).
+// the session-close review is a model run and stays opt-in. hub_dir is a team hub's checkout: a first run
+// registers its origin as the team hub. review_model overrides the model for the session-close run
+// (empty = the session's model).
 type config struct {
 	AutoPromote bool     `json:"auto_promote"`
 	HubDir      string   `json:"hub_dir,omitempty"`

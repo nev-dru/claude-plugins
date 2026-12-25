@@ -63,8 +63,8 @@ func mustRead(t *testing.T, p string) []byte {
 	return b
 }
 
-// Only the two generated shapes may be written, and never outside cwd (Review Focus 5 neighbours:
-// traversal in a view path, and a LIKE prefix that matched a longer repo name).
+// Only the two generated shapes may be written, and never outside cwd: a view path cannot traverse, and a
+// path that merely contains a generated one is refused.
 func TestAllowedViewPaths(t *testing.T) {
 	ok := []string{"docs/ctx/INDEX.md", ".claude/rules/ctx-core.md", ".claude/rules/ctx-payments-api.md"}
 	bad := []string{"../escape.md", "/etc/passwd", "docs/ctx/../../x.md", "myxrepo/docs/ctx/INDEX.md", ".claude/rules/team.md", "README.md", ".claude/rules/ctx-.md"}

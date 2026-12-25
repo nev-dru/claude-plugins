@@ -23,8 +23,8 @@ import (
 //   entries/   personal knowledge in the hub's entry format (any topic), written by `ctx new --local`
 //   projects/  one generated file per git repo found under the configured code roots, with this
 //              machine's path and pointers to that project's Claude memory files
-//   vex.db     a vex index (keyword + embeddings) over local/ and every ~/.claude/projects/*/memory/
-// Nothing here is ever written into the hub or a release.
+// Nothing here is ever written into the hub or a release. A hub with vectors on also gets a vex index
+// (keyword + embeddings) over the folders it reads, kept outside local/ at ~/.config/ctx/hubs/<hub>.vex.db.
 
 const personalModel = "embeddinggemma:300m"
 

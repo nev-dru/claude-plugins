@@ -8,8 +8,7 @@ import (
 	"testing"
 )
 
-// Regression tests from the final whole-branch review of hub routing: each pins one way private content or a
-// write could escape its hub.
+// Each test pins one way private content or a write could escape its hub.
 
 const shortPrivate = "My landlord keeps the spare key under the green planter."
 

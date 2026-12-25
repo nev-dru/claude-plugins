@@ -72,7 +72,7 @@ func splitArgs(fs *flag.FlagSet, args []string) (flags, pos []string) {
 	return flags, pos
 }
 
-// openFromFlag resolves the index (--index → ./.ctx → ~/.config/ctx/hub) and refuses one whose hash
+// openFromFlag resolves the index (--index → ./.ctx → ~/.config/ctx/index) and refuses one whose hash
 // does not match its manifest.
 func openFromFlag(indexFlag string) (db dbHandle, m *Manifest, err error) {
 	return openFromFlagWithRetry(indexFlag)

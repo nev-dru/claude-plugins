@@ -96,7 +96,7 @@ func TestListGroupsTitlesByScope(t *testing.T) {
 
 func nowForTest() time.Time { return time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC) }
 
-// The pane's layer strip: L1 = standing instruction files in the repo (tokens ≈ bytes/4), L2 = rule files.
+// The pane's layer strip: L1 = standing instruction files in the repo (tokens ≈ bytes/2.5), L2 = rule files.
 func TestStatusLayerSizes(t *testing.T) {
 	out, manifest := buildFixture(t)
 	db, m, _ := openVerified(out, manifest)

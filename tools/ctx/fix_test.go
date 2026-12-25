@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// I4: a lock is stale only when its owner is gone; unlock never removes someone else's lock.
+// A lock is stale only when its owner is gone; unlock never removes someone else's lock.
 func TestLockFollowsItsOwner(t *testing.T) {
 	personalHome(t)
 	p := filepath.Join(localDir(), ".refresh.lock")
@@ -32,7 +32,7 @@ func TestLockFollowsItsOwner(t *testing.T) {
 	}
 }
 
-// I5: a sibling repo whose name extends this one's (app vs app-web) does not lend its memory.
+// A sibling repo whose name extends this one's (app vs app-web) does not lend its memory.
 func TestSiblingRepoMemoryIsNotClaimed(t *testing.T) {
 	home, root := personalHome(t)
 	repo := filepath.Join(root, "app")
@@ -51,7 +51,7 @@ func TestSiblingRepoMemoryIsNotClaimed(t *testing.T) {
 	}
 }
 
-// I6: different paths never share a project id.
+// Different paths never share a project id.
 func TestProjectIDsAreDistinct(t *testing.T) {
 	home, _ := personalHome(t)
 	a, b := projectID(filepath.Join(home, "dev", "foo", "bar")), projectID(filepath.Join(home, "dev", "foo-bar"))
@@ -60,7 +60,7 @@ func TestProjectIDsAreDistinct(t *testing.T) {
 	}
 }
 
-// M4: odd repo names survive the project file's YAML.
+// Odd repo names survive the project file's YAML.
 func TestProjectFileQuotesValues(t *testing.T) {
 	personalHome(t)
 	r := repoInfo{Path: "/x/Project: Alpha #1", Remote: "git@github.com:me/a.git", Summary: "S."}
@@ -70,7 +70,7 @@ func TestProjectFileQuotesValues(t *testing.T) {
 	}
 }
 
-// M7: a failed swap restores the previous index.
+// A failed swap restores the previous index.
 func TestSwapInRestoresOnFailure(t *testing.T) {
 	src, _ := buildFixture(t)
 	dir := filepath.Join(t.TempDir(), "hub")
@@ -83,7 +83,7 @@ func TestSwapInRestoresOnFailure(t *testing.T) {
 	}
 }
 
-// I9: `ctx sync --background` re-runs itself detached with the same flags, minus --background.
+// `ctx sync --background` re-runs itself detached with the same flags, minus --background.
 func TestBackgroundArgsDropTheFlag(t *testing.T) {
 	got := strings.Join(withoutFlag([]string{"--if-newer", "--background", "--no-views"}, "--background"), " ")
 	if got != "--if-newer --no-views" {
