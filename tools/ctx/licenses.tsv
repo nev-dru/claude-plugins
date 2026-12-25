@@ -1,4 +1,5 @@
-# The licence files of every module compiled into the released binaries, as reviewed.
+# The licence files that cover the code compiled into the released binaries, as reviewed: those in each
+# compiled package's folder and in every folder above it up to its module's root.
 # Columns, tab-separated: module, version, licence file, its SHA-256, the licences it grants (joined by +).
 # scripts/licenses.sh check fails when a dependency or a licence text changes: read the new text, then
 # update its line here. scripts/licenses.sh list prints the first four columns as built.
@@ -6,12 +7,14 @@ dario.cat/mergo	v1.0.2	LICENSE	cb7684632b729955293cab8a0bbf4134d53d9532a30761c33
 github.com/Masterminds/semver/v3	v3.4.0	LICENSE.txt	2db9097f7b3750c1c9426996d21fe443d339131fb758c2167d2d5fabe8e6cbf9	MIT
 github.com/STARRY-S/zip	v0.2.3	LICENSE	77e8c16777464f63ea745177f60a21d8eec3529f28a34d73dd718852e30cc640	BSD-3-Clause
 github.com/andybalholm/brotli	v1.2.1	LICENSE	3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94	MIT
+github.com/andybalholm/brotli	v1.2.1	flate/LICENSE	2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067	BSD-3-Clause
 github.com/betterleaks/betterleaks	v1.9.0	LICENSE	caea114592a8f8e5e05a116d63a99e0ccd79a3ff74f4ddf270bcf4c929eb021e	MIT
 github.com/bmatcuk/doublestar/v4	v4.10.2	LICENSE	2391eb152e1f700051c1618a7aaa7ad86186585190ca9a30e7579c9b9d459332	MIT
 github.com/bodgit/plumbing	v1.3.0	LICENSE	5c74848524ad9ff97892be1d05418853eab0ea95e7f59545ba44153ef2017425	BSD-3-Clause
 github.com/bodgit/sevenzip	v1.6.2	LICENSE	4135898ee98985c6084e6d8304930b010dec1b395083074ae455ae20ca207d9a	BSD-3-Clause
 github.com/bodgit/windows	v1.0.1	LICENSE	8e937a4f1e8d29fb77b8433044b21906774513e307153a53c68bd638c87a1b09	BSD-3-Clause
 github.com/charlievieth/fastwalk	v1.0.14	LICENSE	2433a04efb9330946ad8c198790cf595af15ac04c7a5e58f3b951ee3f253dba0	MIT
+github.com/charlievieth/fastwalk	v1.0.14	go.LICENSE	2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067	BSD-3-Clause
 github.com/dlclark/regexp2	v1.11.5	LICENSE	9be5d04bb4d706914d5bf943710da4afeb42048f7c529902fb57c82762a991a9	MIT
 github.com/dsnet/compress	v0.0.2-0.20230904184137-39efe44ab707	LICENSE.md	9e09d454c08e049297536ef33801bd13590f39d91beb7ec86fbf30aa529706a7	BSD-3-Clause
 github.com/dustin/go-humanize	v1.0.1	LICENSE	a973b4498c13eb74baa2a8e5c351426a6826f2fcdd909916dbe53ee2e755fd71	MIT
@@ -25,7 +28,12 @@ github.com/google/uuid	v1.6.0	LICENSE	0a8d61ed3cbfd5312326e8126c31ce9c627a283adc
 github.com/h2non/filetype	v1.1.3	LICENSE	85ffa04d14965497779ceb017229dae1448f470c62db422c97a14a4ce66c95b7	MIT
 github.com/hashicorp/go-version	v1.7.0	LICENSE	528ed15c438eb94d291d402ebe5db15cc8e1bc17a240305ff778300fdc4a96a9	MPL-2.0
 github.com/hashicorp/golang-lru/v2	v2.0.7	LICENSE	6c7088eb877b5d7e6e0e9d27e822ea25fcda2e83f9eba59bb5f1418a656796e0	MPL-2.0
+github.com/hashicorp/golang-lru/v2	v2.0.7	simplelru/LICENSE_list	6d462371baa8649492b06f51f154dba9b25d2ac9548369b8b4fdbbbb85f2f75d	BSD-3-Clause
 github.com/klauspost/compress	v1.18.6	LICENSE	0d9e582ee4bff57bf1189c9e514e6da7ce277f9cd3bc2d488b22fbb39a6d87cf	Apache-2.0+BSD-3-Clause+MIT
+github.com/klauspost/compress	v1.18.6	internal/snapref/LICENSE	f69f157b0be75da373605dbc8bbf142e8924ee82d8f44f11bcaf351335bf98cf	BSD-3-Clause
+github.com/klauspost/compress	v1.18.6	s2/LICENSE	08683b14bda8ae3538abf19e1879e853a39e3b8276a8d673363b529d15a61c1a	BSD-3-Clause
+github.com/klauspost/compress	v1.18.6	zstd/internal/xxhash/LICENSE.txt	f566a9f97bacdaf00d9f21dd991e81dc11201c4e016c86b470799429a1c9a79c	MIT
+github.com/klauspost/pgzip	v1.2.6	GO_LICENSE	dd26a7abddd02e2d0aba97805b31f248ef7835d9e10da289b22e3b8ab78b324d	BSD-3-Clause
 github.com/klauspost/pgzip	v1.2.6	LICENSE	7709cc030f078b17809884f92f33a2016944e1180312dc3f1371b02313d313ed	MIT
 github.com/mattn/go-colorable	v0.1.14	LICENSE	88a2379b3ca34bf5c57127aff9dcb802bbb60ece0805cdbda65b3bd115f971d9	MIT
 github.com/mattn/go-isatty	v0.0.24	LICENSE	08eab1118c80885fa1fa6a6dd7303f65a379fcb3733e063d20d1bbc2c76e6fa1	MIT
@@ -47,6 +55,7 @@ github.com/shurcooL/githubv4	v0.0.0-20260209031235-2402fdf4a9ed	LICENSE	3e943be3
 github.com/shurcooL/graphql	v0.0.0-20240915155400-7ee5256398cf	LICENSE	3e943be32a1cc9b52f52b10089a6a0775ab5998f5f801325e990a5abfb41e770	MIT
 github.com/sorairolake/lzip-go	v0.3.8	LICENSE-APACHE	c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4	Apache-2.0
 github.com/sorairolake/lzip-go	v0.3.8	LICENSE-MIT	d68066ca6d8f1f57458a85ec9cc09c08d7954f8d21e2cf0fa9f9ad426825f3a9	MIT
+github.com/sorairolake/lzip-go	v0.3.8	go.sum.license	fb45f7b94c719798588df6ddea725a6e22cb874aa49c43e05cea93e170f780d5	Apache-2.0+MIT
 github.com/spf13/afero	v1.15.0	LICENSE.txt	5e3400b93bbb099e83e52bab885e7441750673c21f97988ca3f1240639b63283	Apache-2.0
 github.com/spf13/cast	v1.10.0	LICENSE	feb6d17a0e7a64e5ab0f7e2b0e0ee3e69c1a6396626fd554dc0cddaa06851b44	MIT
 github.com/ulikunitz/xz	v0.5.15	LICENSE	701cbcc144a7c865b072f27547e66ddbf17ac44a3bd21f71149ace02518f107c	BSD-3-Clause
