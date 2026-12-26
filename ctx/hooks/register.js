@@ -20,6 +20,8 @@ const compactions = atom({ plugin: 'ctx', key: 'compactions' }, 0)
 const primed = atom({ plugin: 'ctx', key: 'primed' }, false)
 const srcUse = atom({ plugin: 'ctx', key: 'srcUse' }, '{}')
 const lastRemote = atom({ plugin: 'ctx', key: 'lastRemote' }, 0)
+// Why the shared hub named in the plugin's settings is not joined; '' once it is, or when none is named.
+const hubNote = atom({ plugin: 'ctx', key: 'hubNote' }, '')
 
 const FEED_CAP = 40
 const INPLAY_CAP = 60
@@ -213,11 +215,47 @@ function hubsStrip(h) {
     (x.state && !['ok', 'query'].includes(x.state) ? ' (' + x.state + since(x.last_sync) + ')' : '')).join(' · ')
 }
 
-export function register(on) {
+// A session start waits for the join, so a host that never answers costs at most this long.
+const JOIN_TIMEOUT_MS = 20000
+
+// Register the shared hub the person named when they enabled the plugin (userConfig hub_address). `ctx hub
+// add` leaves a repository that is already registered alone, so this runs at every session start, and a join
+// that failed is tried again at the next one. --editable lets notes be shared to the hub; as a git hub it is
+// team-visible and asks before sharing. Returns { joined } or { failed }, or null when nothing changed.
+async function joinSharedHub($, address) {
+  let r
+  try {
+    r = await $.process.run([CTX, 'hub', 'add', address, '--editable'], { timeoutMs: JOIN_TIMEOUT_MS })
+  } catch {
+    return { failed: 'shared hub not joined yet: adding it took too long' }
+  }
+  if (r.exitCode === 0) {
+    const added = /^added hub (\S+)/m.exec(r.stdout)
+    return added ? { joined: added[1] } : null
+  }
+  const why = String(r.stderr || r.stdout).trim().split('\n')[0].replace(/^ctx: /, '')
+  // The band and the feed cut a long line, so a refused sign-in is said in few words, host included.
+  const host = /sign-in for (\S+) is missing/.exec(why)
+  return { failed: 'shared hub not joined: ' + (host ? 'no git sign-in for ' + host[1] : why) }
+}
+
+export function register(on, options) {
+  const sharedHub = typeof options?.hub_address === 'string' ? options.hub_address.trim() : ''
+
   on('session.start', async ($, e, next) => {
     const root = typeof e.cwd === 'string' ? e.cwd.replace(/\/+$/, '') : ''
     await update($, cwd, () => root)
     await refreshIndex($, root, true)
+    if (sharedHub) {
+      const join = await joinSharedHub($, sharedHub)
+      await update($, hubNote, () => join?.failed ?? '')
+      if (join?.joined) {
+        await pushFeed($, 'hub', 'joined shared hub ' + join.joined)
+        await refreshIndex($, root, false)
+      } else if (join?.failed) {
+        await pushFeed($, 'hub', join.failed)
+      }
+    }
     try {
       await $.command.register({ name: 'ctx', description: 'Live view of the team context this session uses', argumentHint: '[explain|close]' })
     } catch {}
@@ -455,7 +493,9 @@ export function register(on) {
     const t = await read($, turns)
     const c = (await read($, compacted)) ? ' · compacted' : ''
     const nudge = t >= 5 && (l >= 1 || p >= 1) ? ' · lessons? /ctx:promote' : ''
-    const line = Text({ dimColor: true, wrap: 'truncate', children: ['ctx · pointers ' + p + ' · used ' + used + ' · feed ' + f + ' · index ' + String(i).slice(0, 7) + c + nudge] })
+    // First, so a narrow terminal cuts the counters and not the reason.
+    const note = await read($, hubNote)
+    const line = Text({ dimColor: true, wrap: 'truncate', children: ['ctx · ' + (note ? note + ' · ' : '') + 'pointers ' + p + ' · used ' + used + ' · feed ' + f + ' · index ' + String(i).slice(0, 7) + c + nudge] })
     return Box({ flexDirection: 'column', children: [theirs, line] })
   })
 

@@ -18,6 +18,7 @@ declare module 'claude-code' {
       primed: boolean
       srcUse: string
       lastRemote: number
+      hubNote: string
     }
   }
 }

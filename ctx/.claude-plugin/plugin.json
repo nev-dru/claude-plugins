@@ -1,8 +1,16 @@
 {
   "name": "ctx",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Team context: search reviewed knowledge entries, promote lessons, and see which team context a session used.",
   "author": { "name": "nev-dru" },
   "license": "MIT",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "hub_address": {
+      "type": "string",
+      "title": "Shared hub address",
+      "description": "Git address of a notes repository your team shares, such as git@gitlab.com:team/notes.git or https://github.com/team/notes.git. ctx registers it as an editable team hub that asks before it shares a note. Leave empty to join none; ctx hub add <address> joins one later.",
+      "required": false
+    }
+  }
 }
