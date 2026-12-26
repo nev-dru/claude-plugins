@@ -19,6 +19,8 @@ A hub is a git repository of notes, on GitHub, GitLab or any other host git can 
 
 - Give the hub's git address as the plugin's **Shared hub address**: run `/plugin configure ctx@nev-dru` in Claude Code, or install from a shell with `claude plugin install ctx@nev-dru --config hub_address=<address>`. The next session registers it as an editable team hub that asks before it shares a note.
 - Or run `ctx hub add <address> --editable` yourself. Without `--editable` the hub is read-only.
+- The setting carries only the address. For a hub whose branch is not `main`, or one you want under another name, run `ctx hub add <address> --branch <name> --editable` (or `--name <name>`) yourself; the next session finds it registered and leaves it as it is.
+- `ctx hub remove <name>` takes a hub off this computer. When it is the plugin's **Shared hub address**, clear the setting too with `/plugin configure ctx@nev-dru`, or the next session registers it again.
 
 `ctx hub list` shows the hubs on this computer, and `ctx search "<words>"` covers all of them.
 

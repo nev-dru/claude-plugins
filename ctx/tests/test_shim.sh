@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# bin/ctx runs for a person who never had access to the owner's repositories (the ask behind the public
-# install): it fetches <base>/<tag>/<file> with curl alone, with no gh and no token; it installs a file only
-# when it matches the checksum this plugin carries in ctx.pin; and CTX_DOWNLOAD_BASE names another host, such
-# as a team's own. The builds, uname and the default host's curl are stand-ins, so this checks what the shim
-# asks for and what it installs, not the release host.
+# bin/ctx runs for a person who never had access to the owner's repositories: it fetches <base>/<tag>/<file>
+# with curl alone, with no gh and no token; it installs a file only when it matches the checksum this plugin
+# carries in ctx.pin; and CTX_DOWNLOAD_BASE names another host, such as a team's own. The builds, uname and
+# the default host's curl are stand-ins, so this checks what the shim asks for and what it installs, not the
+# release host.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"

@@ -47,8 +47,11 @@ A change to this folder changes the tag, so the same pull request writes the pin
 ```
 git commit ...    # the change to tools/ctx
 make pin          # builds dist/ and writes ../../ctx/bin/ctx.pin
-git commit ...    # the pin
+                  # raise "version" in ../../ctx/.claude-plugin/plugin.json
+git commit ...    # the pin and the plugin's version
 ```
+
+Claude Code keeps an installed plugin on the version its `plugin.json` names until that version changes, so a new pin under the old version reaches nobody who already has the plugin.
 
 CI runs `make pin-check` on every change and fails when the pin does not name this folder's source and the checksums it builds.
 So the plugin on `main` always runs the build of the source beside it, and the release with that tag is published a few minutes after the merge.
