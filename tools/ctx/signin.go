@@ -55,12 +55,48 @@ func signInMissing(addr string) string {
 	return "git was refused access to this repository"
 }
 
-// notFetchedWarnings is one line per git hub whose last fetch git refused, naming the host to sign in to.
+// refusalWords says what a refused clone or fetch means, for the states the person can repair; "" for the rest.
+// ctx runs ssh in batch mode, which cannot ask whether to trust a host it sees for the first time; git run by
+// the person asks, for the address's own host and port.
+func refusalWords(addr, branch, state string) string {
+	switch state {
+	case "auth":
+		return signInMissing(addr)
+	case "host-key":
+		return "ssh did not accept the host key of " + gitHost(addr) + ". If this is your first connection to it, answer ssh's question once yourself: git ls-remote " + shownAddress(addr)
+	case "no-branch":
+		return "it has no branch " + branch
+	}
+	return ""
+}
+
+// shownAddress is a git address as ctx prints it. An http or https address loses its sign-in, because the name
+// before the host can be a token itself (https://<token>@host/...) as well as carry one
+// (https://name:<token>@host/...). An ssh address keeps its user name, which is no secret.
+func shownAddress(addr string) string {
+	scheme, rest, ok := strings.Cut(addr, "://")
+	if !ok || (scheme != "http" && scheme != "https") {
+		return addr
+	}
+	host := rest
+	if i := strings.Index(rest, "/"); i >= 0 {
+		host = rest[:i]
+	}
+	if at := strings.LastIndex(host, "@"); at >= 0 {
+		return scheme + "://" + rest[at+1:]
+	}
+	return addr
+}
+
+// notFetchedWarnings is one line per git hub whose last fetch was refused for a reason the person can repair.
 func notFetchedWarnings(hs []*Hub, states map[string]prevState) []string {
 	var out []string
 	for _, h := range hs {
-		if h.Git != "" && states[h.Name].State == "auth" {
-			out = append(out, fmt.Sprintf("hub %s (%s) was not fetched: %s", h.Name, h.Git, signInMissing(h.Git)))
+		if h.Git == "" {
+			continue
+		}
+		if why := refusalWords(h.Git, h.resolved().Branch, states[h.Name].State); why != "" {
+			out = append(out, fmt.Sprintf("hub %s (%s) was not fetched: %s", h.Name, shownAddress(h.Git), why))
 		}
 	}
 	return out
@@ -69,8 +105,8 @@ func notFetchedWarnings(hs []*Hub, states map[string]prevState) []string {
 // hubAddWait is how long a hub add waits for another one to finish: its clone may take git's whole timeout.
 var hubAddWait = gitTimeout + 30*time.Second
 
-// lockHubAdd lets one hub add run at a time. The plugin's mod runs one at every session start, and two that
-// clone the same address at once would share a folder, which a failed clone removes.
+// lockHubAdd lets one hub add run at a time. The plugin's mod runs one at every session start, and two at once
+// would each read the registry before the other saved its hub, so the later save would drop the earlier hub.
 func lockHubAdd() (func(), error) {
 	p := filepath.Join(localCtxDir(), ".hub-add.lock")
 	unlock, ok := lockFile(p)

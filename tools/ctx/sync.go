@@ -132,11 +132,22 @@ func gitCmd(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-var authFailRe = regexp.MustCompile(`(?i)authentication failed|permission denied|could not read username|repository not found|access denied|returned error: 403`)
+// A host that hides a repository from someone it does not let in answers "not found": git prints
+// "repository '<address>' not found", and GitLab adds that the project could not be found or the person has no
+// permission to view it.
+var authFailRe = regexp.MustCompile(`(?i)authentication failed|permission denied|could not read (username|password)|repository not found|repository '[^']*' not found|could not be found or you don't have permission|access denied|returned error: 403`)
+var hostKeyRe = regexp.MustCompile(`(?i)host key verification failed`)
+var noBranchRe = regexp.MustCompile(`(?i)remote branch \S+ not found in upstream|couldn't find remote ref`)
 
-// gitFailure names why a fetch failed: auth (a credential or access problem) or offline (anything else).
+// gitFailure names why a clone or fetch failed: auth (a credential or access problem), host-key (ssh did not
+// accept the host's key), no-branch (the repository lacks the branch) or offline (anything else).
 func gitFailure(out string) string {
-	if authFailRe.MatchString(out) {
+	switch {
+	case hostKeyRe.MatchString(out):
+		return "host-key"
+	case noBranchRe.MatchString(out):
+		return "no-branch"
+	case authFailRe.MatchString(out):
 		return "auth"
 	}
 	return "offline"
@@ -144,6 +155,37 @@ func gitFailure(out string) string {
 
 func isClone(dir string) bool {
 	return dirExists(filepath.Join(dir, ".git")) || fileExists(filepath.Join(dir, ".git"))
+}
+
+// cloneHub clones beside the target and renames the clone once git has finished. A caller with a time limit can
+// end ctx in the middle of a clone; cloned in place, the half-written folder would read as a finished clone to
+// every later run.
+func cloneHub(h Hub, dir string) string {
+	parent, prefix := filepath.Dir(dir), "."+filepath.Base(dir)+".clone-"
+	os.MkdirAll(parent, 0o755)
+	// What a clone that was cut off left behind. A git that outlived its ctx may still write there, so only a
+	// folder untouched for an hour goes.
+	if ents, err := os.ReadDir(parent); err == nil {
+		for _, e := range ents {
+			if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), prefix) && time.Since(info.ModTime()) > time.Hour {
+				os.RemoveAll(filepath.Join(parent, e.Name()))
+			}
+		}
+	}
+	tmp, err := os.MkdirTemp(parent, prefix)
+	if err != nil {
+		return "offline"
+	}
+	defer os.RemoveAll(tmp)
+	if out, err := gitCmd("", "clone", "--quiet", "--filter=blob:none", "--branch", h.Branch, h.Git, tmp); err != nil {
+		return gitFailure(out)
+	}
+	// The rename replaces an empty folder at the target. It fails when another run finished the same clone
+	// first, and then that clone serves.
+	if err := os.Rename(tmp, dir); err != nil && !isClone(dir) {
+		return "offline"
+	}
+	return "ok"
 }
 
 // fetchHub brings a git hub up to date: clone it when missing, else fetch and fast-forward a clean tree. It
@@ -154,12 +196,7 @@ func fetchHub(h Hub) string {
 		if ents, _ := os.ReadDir(dir); len(ents) > 0 {
 			return "not-a-clone"
 		}
-		os.MkdirAll(filepath.Dir(dir), 0o755)
-		if out, err := gitCmd("", "clone", "--quiet", "--filter=blob:none", "--branch", h.Branch, h.Git, dir); err != nil {
-			os.RemoveAll(dir)
-			return gitFailure(out)
-		}
-		return "ok"
+		return cloneHub(h, dir)
 	}
 	if out, err := gitCmd(dir, "fetch", "--quiet", "origin", h.Branch); err != nil {
 		return gitFailure(out)

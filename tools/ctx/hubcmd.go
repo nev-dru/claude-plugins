@@ -62,7 +62,7 @@ func hubList() error {
 	fmt.Fprintln(w, "NAME\tSOURCE\tMODE\tVISIBILITY\tCONFIRM\tVECTORS\tFORMAT\tSTATE")
 	for _, raw := range hs {
 		h := raw.resolved()
-		src := h.Git
+		src := shownAddress(h.Git)
 		if h.Path != "" {
 			src = h.Path
 		}
@@ -218,7 +218,7 @@ func hubAdd(args []string) error {
 			}
 			or := o.resolved()
 			if (*name == "" || *name == o.Name) && (*branch == "" || *branch == or.Branch) {
-				fmt.Fprintf(hubOut, "hub %s already reads %s (%s, %s); nothing added\n", o.Name, o.Git, or.Mode, or.Visibility)
+				fmt.Fprintf(hubOut, "hub %s already reads %s (%s, %s); nothing added\n", o.Name, shownAddress(o.Git), or.Mode, or.Visibility)
 				return nil
 			}
 		}
@@ -238,12 +238,22 @@ func hubAdd(args []string) error {
 		}
 	}
 	if h.Git != "" {
-		switch st := fetchHub(r); st {
+		st := fetchHub(r)
+		shown, why := shownAddress(h.Git), refusalWords(h.Git, r.Branch, st)
+		switch st {
 		case "ok":
 		case "auth":
-			return fmt.Errorf("could not clone %s: %s\nctx asks for no password of its own: git signs in with your SSH key or credential helper. See what git answers with: git ls-remote %s", h.Git, signInMissing(h.Git), h.Git)
+			return fmt.Errorf("could not clone %s: %s\nctx asks for no password of its own: git signs in with your SSH key or credential helper. See what git answers with: git ls-remote %s", shown, why, shown)
+		case "no-branch":
+			flags := ""
+			if *editable {
+				flags = " --editable"
+			}
+			return fmt.Errorf("could not clone %s: %s\nName the branch it has: ctx hub add %s --branch <name>%s", shown, why, shown, flags)
+		case "host-key":
+			return fmt.Errorf("could not clone %s: %s", shown, why)
 		default:
-			return fmt.Errorf("could not clone %s (%s)", h.Git, st)
+			return fmt.Errorf("could not clone %s (%s)", shown, st)
 		}
 	}
 	if h.Format == "" && h.Query == "" && !hasGlob(h.Path) {
