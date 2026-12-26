@@ -112,7 +112,7 @@ Every session review also reads `~/.claude/CLAUDE.md` and the repo's `CLAUDE.loc
 - **misplaced lines** — a fact about the user (→ personal layer), a team rule (→ AGENTS.md or hub), a "never" a hook can enforce (→ hook);
 - **size** — over budget: move detail out and leave one line.
 
-Nothing is changed without the user confirming the exact diff. With `--auto`, upkeep is skipped: these files are personal and never go into a hub PR.
+Nothing is changed without the user confirming the exact diff.
 
 ## Ties and edge cases
 - **Both repo and team?** Detail in repo docs; a short hub entry (`reference`) that points to it if other repos must discover it.
