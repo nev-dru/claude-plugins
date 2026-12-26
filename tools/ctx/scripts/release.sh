@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
-# Publish this source's binaries as the release ctx-<first 12 hex of this folder's git tree id>.
-# The tag names the source, not the commit that carries it: a pull request can compute it before it
-# merges, and a push that leaves this folder unchanged publishes nothing new.
+# Publish this source's binaries as the release scripts/tag.sh names: ctx-<first 12 hex of this folder's
+# git tree id>.
 # Needs gh with GH_TOKEN (CI) or a signed-in gh, and GH_REPO or an origin remote to name the repository.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The tag is read from the commit, so a build of uncommitted files would be published under a wrong name.
-if [ -n "$(git status --porcelain -- .)" ]; then
-  echo "release: uncommitted changes in $(pwd); commit them first" >&2
-  exit 1
-fi
-prefix="$(git rev-parse --show-prefix)"
-tree="$(git rev-parse "HEAD:${prefix%/}")"
-tag="ctx-${tree:0:12}"
+tag="$(scripts/tag.sh)"
 assets=(ctx-darwin-arm64 ctx-darwin-amd64 ctx-linux-amd64 SHA256SUMS THIRD_PARTY_LICENSES.txt)
 
 # The answer's first line says whether the release is a draft; the rest are the names of its files.
@@ -58,7 +50,7 @@ files=()
 for a in "${assets[@]}"; do files+=("dist/$a"); done
 gh release create "$tag" "${files[@]}" \
   --target "$(git rev-parse HEAD)" \
-  --title "ctx ${tree:0:12}" \
+  --title "ctx ${tag#ctx-}" \
   --notes "ctx built from tools/ctx at $(git rev-parse --short HEAD) for darwin-arm64, darwin-amd64 and linux-amd64. Check a download with: shasum -a 256 -c SHA256SUMS --ignore-missing" \
   --latest
 echo "published $tag"

@@ -10,7 +10,7 @@ The source lives here, outside the plugin's folder, so installing the plugin doe
 Needs Go, at the version `go.mod` names. Nothing else: no sign-in, no token.
 
 ```
-make check    # go vet, go test and the release script's test
+make check    # go vet, go test and the release and pin scripts' tests
 make build    # build/ctx for this computer
 build/ctx version
 ```
@@ -38,6 +38,20 @@ git rev-parse HEAD:tools/ctx | cut -c1-12
 So the tag of a change is known before it merges, and a push that leaves this folder unchanged publishes nothing.
 `make dist` builds the three binaries and `SHA256SUMS` into `dist/`; with the Go version `go.mod` names it gives the checksums the release publishes.
 A published file is never replaced.
+
+## The plugin's pin
+
+The plugin's shim (`ctx/bin/ctx`) downloads the build that `ctx/bin/ctx.pin` names and checks it against the checksums in that file: the release tag on the first line, then one line per platform.
+A change to this folder changes the tag, so the same pull request writes the pin again:
+
+```
+git commit ...    # the change to tools/ctx
+make pin          # builds dist/ and writes ../../ctx/bin/ctx.pin
+git commit ...    # the pin
+```
+
+CI runs `make pin-check` on every change and fails when the pin does not name this folder's source and the checksums it builds.
+So the plugin on `main` always runs the build of the source beside it, and the release with that tag is published a few minutes after the merge.
 
 ## Licence
 

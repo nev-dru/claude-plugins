@@ -18,7 +18,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 REPO="$T/repo"
 R="$REPO/tools/ctx"
 mkdir -p "$R/scripts" "$T/bin"
-cp "$HERE/release.sh" "$R/scripts/release.sh"
+cp "$HERE/release.sh" "$HERE/tag.sh" "$R/scripts/"
 printf '#!/usr/bin/env bash\necho notices\n' > "$R/scripts/licenses.sh"
 chmod +x "$R/scripts/licenses.sh"
 printf 'dist/\n' > "$R/.gitignore"
