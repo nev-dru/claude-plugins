@@ -247,16 +247,20 @@ async function joinSharedHub($, address) {
 const JOIN_HINT = "to join your team's shared hub: /plugin configure ctx@nev-dru"
 
 // Claude Code asks nobody for an optional setting, so a person with no team hub is told how to join one.
-// $.store outlives the session and its conditional write lands once, so this answers the hint a single
-// time and '' at every later session start.
-async function joinHintOnce($) {
+// $.store outlives the session and its conditional write lands once, so the hint is said a single time.
+// It waits for a reading of the hubs and for a surface that draws: a -p or SDK run draws nowhere, and
+// would spend the one hint unseen.
+async function sayJoinHintOnce($) {
   const h = parseJSON(await read($, health), {})
-  if (h.error || (Array.isArray(h.hubs) && h.hubs.some((x) => x && x.visibility === 'team'))) return ''
+  if (!Array.isArray(h.hubs) || h.hubs.some((x) => x && x.visibility === 'team')) return
   try {
-    return (await $.store.set('joinHintSaid', true, { ifVersion: 0 })).isSet ? JOIN_HINT : ''
+    if ((await $.session.surfaces()).length === 0) return
+    if (!(await $.store.set('joinHintSaid', true, { ifVersion: 0 })).isSet) return
   } catch {
-    return ''
+    return
   }
+  await update($, hubNote, () => JOIN_HINT)
+  await pushFeed($, 'hub', JOIN_HINT)
 }
 
 export function register(on, options) {
@@ -275,13 +279,22 @@ export function register(on, options) {
     }
     await refreshIndex($, root, true)
     if (!sharedHub) {
-      const hint = await joinHintOnce($)
-      await update($, hubNote, () => hint)
-      if (hint) await pushFeed($, 'hub', hint)
+      await update($, hubNote, () => '')
+      await sayJoinHintOnce($)
     }
     try {
       await $.command.register({ name: 'ctx', description: 'Live view of the team context this session uses', argumentHint: '[explain|close]' })
     } catch {}
+    return next(e)
+  })
+
+  // The desktop app and VS Code attach to a session that started with no surface. Whichever comes second,
+  // the attach or the session start's reading of the hubs, says the hint.
+  on('session.attach', async ($, e, next) => {
+    if (!sharedHub) {
+      await sayJoinHintOnce($)
+      $.ui.invalidate('ui.render')
+    }
     return next(e)
   })
 

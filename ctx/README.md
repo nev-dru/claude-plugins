@@ -11,7 +11,7 @@ A plugin (skills + a mod) over the `ctx` CLI and a team knowledge hub. It puts t
 
 No sign-in is needed. The first `ctx` command downloads the program for your computer (macOS on Apple silicon or Intel, Linux on x86-64) from this repository's public releases and checks it against the checksum the plugin carries.
 
-The plugin has one optional setting, **Shared hub address**: the git address of a hub your team shares. Installing does not ask for it, and while it is empty you start with your own notes only. At your first session with the setting empty and no team hub, the band says once how to join one.
+The plugin has one optional setting, **Shared hub address**: the git address of a hub your team shares. Installing does not ask for it, and while it is empty you start with your own notes only. At your first session with the setting empty and no team hub, the band says once how to join one. A run that draws no band, such as `claude -p`, is not counted as that session.
 
 ## Join a shared hub
 

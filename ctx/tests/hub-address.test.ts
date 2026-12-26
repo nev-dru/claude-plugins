@@ -24,19 +24,28 @@ const STATUS_NO_TEAM_HUB = '{"build_id":"63badd37888f2be9","built_at":"2026-12-2
 const STATUS_TEAM_HUB = '{"build_id":"75f8562764a100cc","built_at":"2026-12-26T20:29:56Z","corpus_sha":"75f8562764a100cc","doc_count":1,"active":1,"scopes":{"hub":1},"index_age_days":0,"review_due":0,"review_due_ids":[],"memory_path":"/home/dev/.claude/projects/-work/memory/MEMORY.md","memory_lines":0,"sources":[],"hubs":[{"name":"shared-notes","visibility":"team","mode":"editable","format":"builtin:ctx-agent","notes":1,"active":1,"scopes":{"hub":1},"state":"ok","last_sync":"2026-12-26T20:29:56Z","skipped":0,"entries_hash":"8fdc6c617d6a056a"},{"name":"claude-memory","visibility":"private","mode":"read-only","format":"builtin:claude-memory","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"personal","visibility":"private","mode":"editable","format":"builtin:ctx-personal","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"repo-docs","visibility":"private","mode":"read-only","format":"builtin:repo-docs","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"}],"entries_hash":"6dda3475a5f1d1fa","l1_tokens":0,"l2_rules":0,"local_claude_tokens":0,"global_claude_tokens":0,"personal_entries":0,"personal_projects":0,"main_hub":"shared-notes","default_hub":"personal"}\n'
 const JOIN_HINT = /to join your team's shared hub: \/plugin configure ctx@nev-dru/
 
+// What session.start carries under the REPL, and for a -p run, the SDK, the desktop app and VS Code.
+const TERMINAL_START = { surface: 'terminal', isInteractive: true, cwd: '/work' } as const
+const NO_SURFACE_START = { surface: null, isInteractive: false, cwd: '/work' } as const
+const DESKTOP = { surface: 'desktop', clientId: 'desktop:default' } as const
+
 const PANE = { plugin: 'ctx', component: 'Pane', requestId: 'ctx', surface: 'terminal', viewport: { columns: 120, rows: 40 },
   props: { title: 'ctx', isFocused: true, bodyColumns: 60, placement: 'inline', scroll: { offset: 0, bodyRows: 10 }, view: {} } } as const
 const BAND = { plugin: 'ctx', component: 'AbovePrompt', requestId: 'One instance', surface: 'terminal', viewport: { columns: 120, rows: 40 },
   props: { hasSurvey: false, isWorking: false, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 3 }, view: {} } } as const
 
-// start fires session.start with the tool stubbed: `hub add` gets the given answer, `status` the given
-// reading when there is one, every other call an index line. It returns the hub commands the mod ran,
-// every tool command in the order it ran, and the commands it registered.
-async function start($, on, hubAdd, status = 'index: b1\n') {
+// stubs answers in Claude Code's place and in the tool's: `hub add` gets the given answer, `status` the
+// given reading when there is one, every other call an index line. `surfaces` is the roster
+// $.session.surfaces() answers with, which a test adds to before a client attaches: a terminal session's by
+// default, [] for a -p run, the SDK, or the desktop app before it attached. It returns the hub commands the
+// mod ran, every tool command in the order it ran, and the commands it registered.
+function stubs(on, hubAdd, status = 'index: b1\n', surfaces = ['terminal']) {
   const hubCalls = []
   const toolCalls = []
   const registered = []
   on('session.start', () => ({ cwd: '/work' }))
+  on('session.attach', ($, e) => ({ clientId: e.clientId }))
+  on('session.surfaces', () => ({ value: [...surfaces] }))
   on('command.register', ($, e) => { registered.push(e.name); return { value: undefined } })
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('process.run', ($, e) => {
@@ -46,8 +55,14 @@ async function start($, on, hubAdd, status = 'index: b1\n') {
     hubCalls.push(e.argv)
     return hubAdd()
   })
-  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   return { hubCalls, toolCalls, registered }
+}
+
+// start fires session.start over those stubs, with what a session on that roster carries at its start.
+async function start($, on, hubAdd, status = 'index: b1\n', surfaces = ['terminal']) {
+  const calls = stubs(on, hubAdd, status, surfaces)
+  await $.session.start(surfaces[0] === 'terminal' ? TERMINAL_START : NO_SURFACE_START)
+  return calls
 }
 
 test('the address in the plugin\'s setting is added as an editable hub by the plugin\'s own shim', { options: { hub_address: ' ' + ADDRESS + ' ' } }, async ($, on) => {
@@ -143,7 +158,7 @@ test('a person with no shared hub is told once how to join one, in the band and 
   let band = await $.ui.mount(BAND)
   expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
   await band.unmount()
-  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.session.start(TERMINAL_START)
   band = await $.ui.mount(BAND)
   expect(await band.find({ type: 'Text', text: /^ctx · pointers 0/ })).toBeDefined()
   await band.unmount()
@@ -168,6 +183,57 @@ test('a setting that names a hub is never answered with how to join one', { opti
   expect(await band.find({ type: 'Text', text: /^ctx · shared hub not joined: no git sign-in for gitlab\.com · pointers 0/ })).toBeDefined()
   await band.unmount()
   const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ type: 'Text', text: JOIN_HINT })).toBeUndefined()
+  await pane.unmount()
+})
+
+// The hint is said once, so it waits for a surface a person sees.
+test('a run that draws nowhere leaves the hint for the next session at a terminal', async ($, on) => {
+  mock.store(on)
+  const surfaces = []
+  await start($, on, () => ({ value: { exitCode: 0, stdout: ADDED, stderr: '' } }), STATUS_NO_TEAM_HUB, surfaces)
+  const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ type: 'Text', text: JOIN_HINT })).toBeUndefined()
+  await pane.unmount()
+  surfaces.push('terminal')
+  await $.session.start(TERMINAL_START)
+  const band = await $.ui.mount(BAND)
+  expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
+  await band.unmount()
+})
+
+test('a session the desktop app attaches to says the hint at the attach, once', async ($, on) => {
+  mock.store(on)
+  const surfaces = []
+  await start($, on, () => ({ value: { exitCode: 0, stdout: ADDED, stderr: '' } }), STATUS_NO_TEAM_HUB, surfaces)
+  surfaces.push('desktop')
+  await $.session.attach(DESKTOP)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
+  await band.unmount()
+  surfaces.push('mobile')
+  await $.session.attach({ surface: 'mobile', clientId: 'mobile:default' })
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await pane.find({ type: 'Text', text: /to join your team's shared hub: \/plugin configure ctx@nev-dru$/ })).toBeDefined()
+  await pane.unmount()
+})
+
+test('a surface that attached before the hubs were read gets the hint when the session start has read them', async ($, on) => {
+  mock.store(on)
+  stubs(on, () => ({ value: { exitCode: 0, stdout: ADDED, stderr: '' } }), STATUS_NO_TEAM_HUB, ['desktop'])
+  await $.session.attach(DESKTOP)
+  await $.session.start(NO_SURFACE_START)
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
+  await band.unmount()
+})
+
+test('a surface that attached before the hubs were read does not tell a person who has a team hub', async ($, on) => {
+  mock.store(on)
+  stubs(on, () => ({ value: { exitCode: 0, stdout: ADDED, stderr: '' } }), STATUS_TEAM_HUB, ['desktop'])
+  await $.session.attach(DESKTOP)
+  await $.session.start(NO_SURFACE_START)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await pane.find({ type: 'Text', text: JOIN_HINT })).toBeUndefined()
   await pane.unmount()
 })
