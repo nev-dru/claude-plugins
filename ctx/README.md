@@ -2,6 +2,28 @@
 
 A plugin (skills + a mod) over the `ctx` CLI and a team knowledge hub. It puts the right reviewed entry in front of the model when a file, error or question calls for it, shows you live what context is in play, and measures whether it earned its place.
 
+## Install
+
+```
+/plugin marketplace add nev-dru/claude-plugins
+/plugin install ctx@nev-dru
+```
+
+No sign-in is needed. The first `ctx` command downloads the program for your computer (macOS on Apple silicon or Intel, Linux on x86-64) from this repository's public releases and checks it against the checksum the plugin carries.
+
+When you enable the plugin it asks one optional question: the git address of a hub your team shares. Leave it empty to start with your own notes only.
+
+## Join a shared hub
+
+A hub is a git repository of notes, on GitHub, GitLab or any other host git can reach. Everyone who registers the same repository searches the same notes, and a note one person shares reaches the others at their next sync.
+
+- Give the hub's git address as the plugin's **Shared hub address**, when you enable the plugin or later with `claude plugin configure ctx@nev-dru`. The next session registers it as an editable team hub that asks before it shares a note.
+- Or run `ctx hub add <address> --editable` yourself. Without `--editable` the hub is read-only.
+
+`ctx hub list` shows the hubs on this computer, and `ctx search "<words>"` covers all of them.
+
+ctx has no sign-in of its own. It runs git, so it reaches a hub with the access git already has: an SSH key, or a credential helper for an `https` address. When git is refused, ctx names the host, as in `git's own sign-in for gitlab.com is missing, or it cannot read this repository`, and `git ls-remote <address>` shows what git itself answers. Sign git in to that host, then start a new session or run `ctx hub add` again.
+
 ## How the model learns the hub exists
 
 Installing the plugin is enough; no AGENTS.md line is needed. On the first prompt of every session (and again after a compaction) the mod adds one line to the model's context: `Team knowledge hub (ctx): 15 active entries — rufalo 7, … Other hubs on this machine: personal 4 · claude-memory 60 · repo-docs 24 · claude-docs (query) …`. It is built from `ctx status`, so it stays current as the hub grows, and costs about 60 tokens per session. Later prompts that ask about the hub, conventions, decisions or "how do we …" get a one-line search hint.
@@ -30,7 +52,7 @@ claude-docs:
 
 ## What you see
 
-**Band** (one line above the prompt): `ctx · pointers 3 · used 1 · feed 12 · index a002757` — pointers injected this session, entries fetched, feed events, the installed index build. `· compacted` appears after a compaction; `· lessons? /ctx:promote` appears once a session has five of your turns and at least one lookup or pointer.
+**Band** (one line above the prompt): `ctx · pointers 3 · used 1 · feed 12 · index a002757` — pointers injected this session, entries fetched, feed events, the installed index build. `· compacted` appears after a compaction; `· lessons? /ctx:promote` appears once a session has five of your turns and at least one lookup or pointer. While the shared hub named in the plugin's settings is not registered, the band starts with the reason: `ctx · shared hub not joined: no git sign-in for gitlab.com · pointers 0 …`.
 
 **`/ctx`** opens a compact live pane (10 rows; `Esc` or `/ctx close` closes it):
 
@@ -89,12 +111,16 @@ Every session on a machine reads the same local index (`~/.config/ctx/index/`), 
 
 `ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx config auto-promote on|off` · `ctx new KIND "title"`.
 
-`bin/ctx` is a shim that downloads the pinned release binary (`bin/ctx.version`) from the hub and verifies its checksum. The hub is private; `gh` must be authenticated.
-The program's source is in [`tools/ctx`](../tools/ctx) of this repository, which builds and tests it and publishes its releases; the shim does not download those releases yet.
+`bin/ctx` is a shim. On first use it downloads the build that `bin/ctx.pin` names from this repository's public releases with `curl`, checks it against the checksum in that file, and keeps it under `~/.config/ctx/bin`. It uses no `gh` and no token.
+The program's source is in [`tools/ctx`](../tools/ctx) of this repository, which builds and tests it and publishes its releases.
+
+### Serving the program from your own host
+
+A team can serve the builds from its own host, such as a GitLab package registry. Copy the files of the release that `bin/ctx.pin` names to an address of the form `<base>/<tag>/<file>`, for example `https://gitlab.example.com/api/v4/projects/42/packages/generic/ctx/ctx-0123456789ab/ctx-linux-amd64`, and set `CTX_DOWNLOAD_BASE` to the base in the environment Claude Code runs in. The shim still checks the file against the plugin's own checksum, so the host only has to serve the files.
 
 ## Requirements
 
-Claude Code with mods enabled, `gh` logged in to an account that can read the hub repository, `bash`, `shasum` or `sha256sum`.
+Claude Code with mods enabled, `git`, `curl`, `bash`, and `shasum` or `sha256sum`.
 
 ## Licence
 
