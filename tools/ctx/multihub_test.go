@@ -32,41 +32,28 @@ func TestBareIDsAndPathsResolveAcrossHubs(t *testing.T) {
 	out, _ := buildFixture(t, dupe, mine)
 	db, _ := OpenIndex(out)
 	defer db.Close()
-	if k, err := resolveKey(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0A", false); err != nil || k != "team/01J9ZK3Q7R8M2V5X1B4N6D8F0A" {
+	if k, err := resolveKey(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0A"); err != nil || k != "team/01J9ZK3Q7R8M2V5X1B4N6D8F0A" {
 		t.Fatalf("bare id: %q %v", k, err)
 	}
-	if _, err := resolveKey(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0D", false); err == nil ||
+	if _, err := resolveKey(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0D"); err == nil ||
 		!strings.Contains(err.Error(), "payments/01J9ZK3Q7R8M2V5X1B4N6D8F0D") || !strings.Contains(err.Error(), "team/01J9ZK3Q7R8M2V5X1B4N6D8F0D") {
 		t.Fatalf("an ambiguous id lists both keys: %v", err)
 	}
-	if k, _ := resolveKey(db, "/x/notes/a.md", false); k != "notes:a.md" {
+	if k, _ := resolveKey(db, "/x/notes/a.md"); k != "notes:a.md" {
 		t.Fatalf("path: %q", k)
 	}
-	if s, err := get(db, "notes:a.md", "", false, 1500, false); err != nil || !strings.Contains(s, "connect first") {
+	if s, err := get(db, "notes:a.md", "", false, 1500); err != nil || !strings.Contains(s, "connect first") {
 		t.Fatalf("a note without headings shows its body: %v\n%s", err, s)
 	}
 }
 
-func TestTeamOnlyHidesPrivateHubs(t *testing.T) {
+func TestPrivateHubIsSearched(t *testing.T) {
 	mine := privateHub("personal", Note{ID: "01PERSONAL0000000000000000A", Title: "Weekends are for trail running", Kind: "preference", Summary: "No meetings on Saturday mornings."})
 	out, _ := buildFixture(t, mine)
 	db, _ := OpenIndex(out)
 	defer db.Close()
 	if cards, _ := search(db, searchOpts{Query: "weekends trail running", Limit: 10}); len(cards) != 1 || cards[0].Key != "personal/01PERSONAL0000000000000000A" {
-		t.Fatalf("private hubs are searchable normally: %+v", cards)
-	}
-	if cards, _ := search(db, searchOpts{Query: "weekends trail running", Limit: 10, Scope: scope{TeamOnly: true}}); len(cards) != 0 {
-		t.Fatalf("team-only search returned private cards: %+v", cards)
-	}
-	if _, err := resolveKey(db, "01PERSONAL0000000000000000A", true); err == nil || !strings.Contains(err.Error(), "private hub") {
-		t.Fatalf("team-only get: %v", err)
-	}
-	if text, _ := list(db, false, scope{TeamOnly: true}); strings.Contains(text, "Weekends") {
-		t.Fatalf("team-only list:\n%s", text)
-	}
-	t.Setenv("CTX_NO_PERSONAL", "1")
-	if !teamOnly() {
-		t.Fatal("CTX_NO_PERSONAL still means team-only")
+		t.Fatalf("a private hub's note is found: %+v", cards)
 	}
 }
 
@@ -90,11 +77,11 @@ func TestRouteNamesAHubThatCoversTheRepo(t *testing.T) {
 	out, _ := buildFixture(t, epic)
 	db, _ := OpenIndex(out)
 	defer db.Close()
-	lines, _ := route(db, []string{"README.md"}, "rumbaw", scope{})
+	lines, _ := route(db, []string{"README.md"}, "rumbaw")
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Hub payments-epic covers this repo (1 notes)") {
 		t.Fatalf("route: %v", lines)
 	}
-	if lines, _ := route(db, []string{"README.md"}, "other", scope{}); len(lines) != 0 {
+	if lines, _ := route(db, []string{"README.md"}, "other"); len(lines) != 0 {
 		t.Fatalf("another repo: %v", lines)
 	}
 }
@@ -182,7 +169,7 @@ func TestRefArgJoinsAKeyWithSpaces(t *testing.T) {
 	out, _ := buildFixture(t, privateHub("vault", n))
 	db, _ := OpenIndex(out)
 	defer db.Close()
-	if s, err := get(db, refArg([]string{"vault:Area", "19/My", "Note.md"}), "", false, 1500, false); err != nil || !strings.Contains(s, "body text") {
+	if s, err := get(db, refArg([]string{"vault:Area", "19/My", "Note.md"}), "", false, 1500); err != nil || !strings.Contains(s, "body text") {
 		t.Fatalf("%v %s", err, s)
 	}
 }

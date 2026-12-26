@@ -78,7 +78,6 @@ type signalsOut struct {
 
 type placeEnv struct {
 	Cwd, Repo, Session string
-	TeamOnly           bool
 }
 
 // refMatches: an item ref matches a hub's applies_to entry exactly or by * glob (jira:ORB-* matches jira:ORB-412).
@@ -148,8 +147,7 @@ func firstWords(s string, n int) string {
 }
 
 // placeSignals gathers, per item and per writable hub, the facts the model picks hubs from (hub routing spec
-// §5.1). It writes nothing. In team-only runs the only candidate is the main team hub and a private origin is
-// reported as "private", so nothing private reaches the unattended run.
+// §5.1). It writes nothing.
 func placeSignals(db *sql.DB, hubs []Hub, extras registryExtras, items []PlaceItem, env placeEnv) (signalsOut, error) {
 	if len(items) == 0 {
 		return signalsOut{}, fmt.Errorf("no items: write one object per candidate (key, layer, title, text)")
@@ -157,12 +155,10 @@ func placeSignals(db *sql.DB, hubs []Hub, extras registryExtras, items []PlaceIt
 	out := signalsOut{Session: env.Session}
 	def, warn := defaultHub(hubs, extras.DefaultHub)
 	main := mainTeamHub(hubs)
-	if warn != "" && !env.TeamOnly {
+	if warn != "" {
 		out.Warnings = append(out.Warnings, warn)
 	}
-	if !env.TeamOnly {
-		out.DefaultHub = def
-	}
+	out.DefaultHub = def
 	coverage := map[string][]string{}
 	if rows, err := db.Query(`SELECT name, COALESCE(applies_to,'[]') FROM hubs`); err == nil {
 		for rows.Next() {
@@ -186,15 +182,13 @@ func placeSignals(db *sql.DB, hubs []Hub, extras registryExtras, items []PlaceIt
 		priv, originKey := itemOrigin(db, hubs, it)
 		s := itemSignals{Key: it.Key, Origin: it.Origin, Candidates: []candidate{}, GuessPool: []string{}}
 		switch {
-		case priv && env.TeamOnly:
-			s.Origin = "private"
 		case priv:
 			s.Origin = originKey
 		case s.Origin == "":
 			s.Origin = "conversation"
 		}
 		for _, h := range hubs {
-			if !writableHub(h) || env.TeamOnly && h.Name != main {
+			if !writableHub(h) {
 				continue
 			}
 			c := candidate{Hub: h.Name, Confirm: h.Confirm, Widens: priv && h.Visibility == "team", Belongs: builtinBelongs[h.Format]}
@@ -211,7 +205,7 @@ func placeSignals(db *sql.DB, hubs []Hub, extras registryExtras, items []PlaceIt
 					c.AppliesTo = append(c.AppliesTo, "repo:"+env.Repo+" is the cwd repo")
 				}
 			}
-			if cards, err := search(db, searchOpts{Query: it.Title + " " + firstWords(it.Text, 30), Limit: 3, Scope: scope{Hubs: []string{h.Name}, TeamOnly: env.TeamOnly}}); err == nil {
+			if cards, err := search(db, searchOpts{Query: it.Title + " " + firstWords(it.Text, 30), Limit: 3, Scope: scope{Hubs: []string{h.Name}}}); err == nil {
 				for _, cd := range cards {
 					c.Similar = append(c.Similar, similarNote{Key: cd.Key, Title: cd.Title, Score: float64(int(-cd.Score*100)) / 100})
 				}
@@ -233,9 +227,7 @@ func placeSignals(db *sql.DB, hubs []Hub, extras registryExtras, items []PlaceIt
 		sort.Strings(s.GuessPool)
 		switch it.Layer {
 		case "personal":
-			if !env.TeamOnly {
-				s.Fallback = def
-			}
+			s.Fallback = def
 		case "team":
 			s.Fallback = main
 		}

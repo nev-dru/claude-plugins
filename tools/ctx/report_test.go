@@ -58,16 +58,14 @@ func TestRankIgnoredNeedsThreeOffersAndNoUse(t *testing.T) {
 	}
 }
 
-func TestConfigRoundTrip(t *testing.T) {
+// ADR 0001, consequences: an old config that still carries auto_promote or review_model loses only those two
+// settings. The file still loads and its other settings are read.
+func TestOldConfigKeysAreIgnored(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	if loadConfig().AutoPromote {
-		t.Fatal("default must be off")
-	}
-	if err := saveConfig(config{AutoPromote: true}); err != nil {
-		t.Fatal(err)
-	}
-	if !loadConfig().AutoPromote {
-		t.Fatal("saved value not read back")
+	writeFile(t, configPath(), `{"auto_promote": true, "review_model": "haiku", "code_roots": ["/srv/code"]}`+"\n")
+	c := loadConfig()
+	if len(c.CodeRoots) != 1 || c.CodeRoots[0] != "/srv/code" || c.HubDir != "" {
+		t.Fatalf("the settings that remain are read from an old config: %+v", c)
 	}
 }
 
@@ -108,18 +106,15 @@ func TestReportJSONUsesSnakeCase(t *testing.T) {
 	}
 }
 
-func TestConfigHubDirAndReviewModel(t *testing.T) {
+func TestConfigHubDir(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	// The published tool assumes no hub checkout: hub_dir is empty until the person sets it.
 	if d := loadConfig().HubDir; d != "" {
 		t.Fatalf("default hub dir %q", d)
 	}
-	if err := saveConfig(config{HubDir: "/srv/hub", ReviewModel: "haiku"}); err != nil {
-		t.Fatal(err)
-	}
-	c := loadConfig()
-	if c.HubDir != "/srv/hub" || c.ReviewModel != "haiku" {
-		t.Fatalf("round trip %+v", c)
+	writeFile(t, configPath(), `{"hub_dir": "/srv/hub"}`+"\n")
+	if d := loadConfig().HubDir; d != "/srv/hub" {
+		t.Fatalf("hub dir read from the config file: %q", d)
 	}
 }
 

@@ -9,7 +9,7 @@ func TestRouteMatchesPathGlobs(t *testing.T) {
 	out, _ := buildFixture(t)
 	db, _ := OpenIndex(out)
 	defer db.Close()
-	lines, err := route(db, []string{"./src/pay/client.go", "README.md"}, "", scope{})
+	lines, err := route(db, []string{"./src/pay/client.go", "README.md"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestRouteIgnoresRepoOnlyRefs(t *testing.T) {
 	db, _ := OpenIndex(out)
 	defer db.Close()
 	// Entry D is active with only repo:rumbaw, so a regression that routes repo:/component: refs shows here.
-	lines, _ := route(db, []string{"anything/at/all.txt", "packages/log/json.py"}, "", scope{})
+	lines, _ := route(db, []string{"anything/at/all.txt", "packages/log/json.py"}, "")
 	if len(lines) != 0 {
 		t.Fatalf("repo-only refs must not route: %v", lines)
 	}
@@ -33,7 +33,7 @@ func TestRouteDedupesAcrossFiles(t *testing.T) {
 	out, _ := buildFixture(t)
 	db, _ := OpenIndex(out)
 	defer db.Close()
-	lines, _ := route(db, []string{"src/pay/a.go", "src/pay/b.go"}, "", scope{})
+	lines, _ := route(db, []string{"src/pay/a.go", "src/pay/b.go"}, "")
 	if len(lines) != 1 {
 		t.Fatalf("expected one pointer, got %v", lines)
 	}
