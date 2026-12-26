@@ -291,10 +291,7 @@ export function register(on, options) {
   // The desktop app and VS Code attach to a session that started with no surface. Whichever comes second,
   // the attach or the session start's reading of the hubs, says the hint.
   on('session.attach', async ($, e, next) => {
-    if (!sharedHub) {
-      await sayJoinHintOnce($)
-      $.ui.invalidate('ui.render')
-    }
+    if (!sharedHub) await sayJoinHintOnce($)
     return next(e)
   })
 
