@@ -246,11 +246,12 @@ async function joinSharedHub($, address) {
 
 const JOIN_HINT = "to join a shared hub: /plugin configure ctx@nev-dru"
 
-// Claude Code asks nobody for an optional setting, so a person with no team hub is told how to join one.
-// $.store outlives the session and its conditional write lands once, so the hint is said a single time.
-// It waits for a reading of the hubs and for a surface that draws: a -p or SDK run draws nowhere, and
-// would spend the one hint unseen.
-async function sayJoinHintOnce($) {
+// Claude Code asks nobody for an optional setting, so a person with no team hub is told how to join one;
+// a setting that names a hub answers for itself. $.store outlives the session and its conditional write
+// lands once, so the hint is said a single time. It waits for a reading of the hubs and for a surface that
+// draws: a -p or SDK run draws nowhere, and would spend the one hint unseen.
+async function sayJoinHintOnce($, sharedHub) {
+  if (sharedHub) return
   const h = parseJSON(await read($, health), {})
   if (!Array.isArray(h.hubs) || h.hubs.some((x) => x && x.visibility === 'team')) return
   try {
@@ -278,10 +279,8 @@ export function register(on, options) {
       else if (join?.failed) await pushFeed($, 'hub', join.failed)
     }
     await refreshIndex($, root, true)
-    if (!sharedHub) {
-      await update($, hubNote, () => '')
-      await sayJoinHintOnce($)
-    }
+    if (!sharedHub) await update($, hubNote, () => '')
+    await sayJoinHintOnce($, sharedHub)
     try {
       await $.command.register({ name: 'ctx', description: 'Live view of the team context this session uses', argumentHint: '[explain|close]' })
     } catch {}
@@ -291,7 +290,7 @@ export function register(on, options) {
   // The desktop app and VS Code attach to a session that started with no surface. Whichever comes second,
   // the attach or the session start's reading of the hubs, says the hint.
   on('session.attach', async ($, e, next) => {
-    if (!sharedHub) await sayJoinHintOnce($)
+    await sayJoinHintOnce($, sharedHub)
     return next(e)
   })
 
@@ -300,6 +299,9 @@ export function register(on, options) {
     const extra = []
     const due = Date.now() - (await read($, lastRemote)) > REMOTE_EVERY_MS
     const change = await refreshIndex($, await read($, cwd), due)
+    // The first sync after an install holds the tool's lock while it walks every repository under the code
+    // roots, so a session can start with no index to read the hubs from; the reading then comes at a prompt.
+    if (change) await sayJoinHintOnce($, sharedHub)
     if (change && (await read($, primed))) {
       const delta = typeof change.now === 'number' && typeof change.was === 'number' ? change.now - change.was : null
       await pushFeed($, 'sync', 'index ' + change.from.slice(0, 7) + ' → ' + change.to.slice(0, 7) + (delta !== null ? ' (' + (delta >= 0 ? '+' : '') + delta + ' entries)' : ''))
