@@ -22,7 +22,7 @@ const NO_BRANCH =
 // in the same home after a shared repository was joined. The home's own path is cut from memory_path.
 const STATUS_NO_TEAM_HUB = '{"build_id":"63badd37888f2be9","built_at":"2026-12-26T20:29:42Z","corpus_sha":"63badd37888f2be9","doc_count":0,"active":0,"scopes":{},"index_age_days":0,"review_due":0,"review_due_ids":[],"memory_path":"/home/dev/.claude/projects/-work/memory/MEMORY.md","memory_lines":0,"sources":[],"hubs":[{"name":"claude-memory","visibility":"private","mode":"read-only","format":"builtin:claude-memory","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"personal","visibility":"private","mode":"editable","format":"builtin:ctx-personal","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"repo-docs","visibility":"private","mode":"read-only","format":"builtin:repo-docs","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"}],"entries_hash":"e3b0c44298fc1c14","l1_tokens":0,"l2_rules":0,"local_claude_tokens":0,"global_claude_tokens":0,"personal_entries":0,"personal_projects":0,"default_hub":"personal"}\n'
 const STATUS_TEAM_HUB = '{"build_id":"75f8562764a100cc","built_at":"2026-12-26T20:29:56Z","corpus_sha":"75f8562764a100cc","doc_count":1,"active":1,"scopes":{"hub":1},"index_age_days":0,"review_due":0,"review_due_ids":[],"memory_path":"/home/dev/.claude/projects/-work/memory/MEMORY.md","memory_lines":0,"sources":[],"hubs":[{"name":"shared-notes","visibility":"team","mode":"editable","format":"builtin:ctx-agent","notes":1,"active":1,"scopes":{"hub":1},"state":"ok","last_sync":"2026-12-26T20:29:56Z","skipped":0,"entries_hash":"8fdc6c617d6a056a"},{"name":"claude-memory","visibility":"private","mode":"read-only","format":"builtin:claude-memory","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"personal","visibility":"private","mode":"editable","format":"builtin:ctx-personal","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"repo-docs","visibility":"private","mode":"read-only","format":"builtin:repo-docs","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"}],"entries_hash":"6dda3475a5f1d1fa","l1_tokens":0,"l2_rules":0,"local_claude_tokens":0,"global_claude_tokens":0,"personal_entries":0,"personal_projects":0,"main_hub":"shared-notes","default_hub":"personal"}\n'
-const JOIN_HINT = /to join your team's shared hub: \/plugin configure ctx@nev-dru/
+const JOIN_HINT = /to join a shared hub: \/plugin configure ctx@nev-dru/
 
 // What session.start carries under the REPL, and for a -p run, the SDK, the desktop app and VS Code.
 const TERMINAL_START = { surface: 'terminal', isInteractive: true, cwd: '/work' } as const
@@ -156,14 +156,14 @@ test('a person with no shared hub is told once how to join one, in the band and 
   const { hubCalls } = await start($, on, () => ({ value: { exitCode: 0, stdout: ADDED, stderr: '' } }), STATUS_NO_TEAM_HUB)
   expect(hubCalls).toEqual([])
   let band = await $.ui.mount(BAND)
-  expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^ctx · to join a shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
   await band.unmount()
   await $.session.start(TERMINAL_START)
   band = await $.ui.mount(BAND)
   expect(await band.find({ type: 'Text', text: /^ctx · pointers 0/ })).toBeDefined()
   await band.unmount()
   const pane = await $.ui.mount(PANE)
-  expect(await pane.find({ type: 'Text', text: /to join your team's shared hub: \/plugin configure ctx@nev-dru$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /to join a shared hub: \/plugin configure ctx@nev-dru$/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -198,7 +198,7 @@ test('a run that draws nowhere leaves the hint for the next session at a termina
   surfaces.push('terminal')
   await $.session.start(TERMINAL_START)
   const band = await $.ui.mount(BAND)
-  expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^ctx · to join a shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
   await band.unmount()
 })
 
@@ -209,12 +209,12 @@ test('a session the desktop app attaches to says the hint at the attach, once', 
   surfaces.push('desktop')
   await $.session.attach(DESKTOP)
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^ctx · to join a shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
   await band.unmount()
   surfaces.push('mobile')
   await $.session.attach({ surface: 'mobile', clientId: 'mobile:default' })
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await pane.find({ type: 'Text', text: /to join your team's shared hub: \/plugin configure ctx@nev-dru$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /to join a shared hub: \/plugin configure ctx@nev-dru$/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -224,7 +224,7 @@ test('a surface that attached before the hubs were read gets the hint when the s
   await $.session.attach(DESKTOP)
   await $.session.start(NO_SURFACE_START)
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^ctx · to join a shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
   await band.unmount()
 })
 

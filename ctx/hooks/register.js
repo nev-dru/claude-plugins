@@ -244,7 +244,7 @@ async function joinSharedHub($, address) {
   return { failed: 'shared hub not joined: ' + (host ? 'no git sign-in for ' + host[1] : why + flag) }
 }
 
-const JOIN_HINT = "to join your team's shared hub: /plugin configure ctx@nev-dru"
+const JOIN_HINT = "to join a shared hub: /plugin configure ctx@nev-dru"
 
 // Claude Code asks nobody for an optional setting, so a person with no team hub is told how to join one.
 // $.store outlives the session and its conditional write lands once, so the hint is said a single time.
