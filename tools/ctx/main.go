@@ -29,7 +29,6 @@ func usage() {
   ctx report [--today] [--json] [--session current] [--export PATH]
   ctx feedback KEY|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]
   ctx status [--json] [--cwd DIR]
-  ctx config auto-promote on|off | review-model NAME | get auto-promote|review-model
   ctx new [--dir HUB | --local] KIND "title"
   ctx build --hub DIR [--name team] [--format builtin:ctx-agent] --out DIR
   ctx local refresh [--background]
@@ -160,7 +159,7 @@ func main() {
 			break
 		}
 		defer h.Close()
-		sc := scope{Repo: *repo, Labels: labels, Hubs: hubsF, TeamOnly: teamOnly()}
+		sc := scope{Repo: *repo, Labels: labels, Hubs: hubsF}
 		hubsList := resolvedHubs()
 		cwd, _ := os.Getwd()
 		cards, skippedHubs, e := searchAll(h.DB, hubsList, searchOpts{Query: query, Kind: *kind, PathGlob: *pathGlob, Limit: *limit,
@@ -211,9 +210,9 @@ func main() {
 		hubsList := resolvedHubs()
 		cwd, _ := os.Getwd()
 		pref := copyPreference(preferHubs(h.DB, hubsList, cwd, repoName()), mainTeamHub(hubsList))
-		s, e := getCopy(h.DB, ref, *section, *full, *maxTok, teamOnly(), pref)
+		s, e := getCopy(h.DB, ref, *section, *full, *maxTok, pref)
 		if e != nil {
-			qs, qe := getFromQueryHub(hubsList, ref, teamOnly())
+			qs, qe := getFromQueryHub(hubsList, ref)
 			if qe != nil {
 				err = e
 				break
@@ -238,7 +237,7 @@ func main() {
 			break
 		}
 		defer h.Close()
-		sc := scope{Repo: *repo, Labels: labels, Kind: *kind, Hubs: hubsF, TeamOnly: teamOnly()}
+		sc := scope{Repo: *repo, Labels: labels, Kind: *kind, Hubs: hubsF}
 		text, e := list(h.DB, *all, sc)
 		if e != nil {
 			err = e
@@ -257,7 +256,7 @@ func main() {
 			break
 		}
 		defer h.Close()
-		lines, e := related(h.DB, refArg(args), teamOnly())
+		lines, e := related(h.DB, refArg(args))
 		if e != nil {
 			err = e
 			break
@@ -281,7 +280,7 @@ func main() {
 			break
 		}
 		defer h.Close()
-		lines, e := route(h.DB, files, repoName(), scope{TeamOnly: teamOnly()})
+		lines, e := route(h.DB, files, repoName())
 		if e != nil {
 			err = e
 			break
@@ -496,32 +495,6 @@ func main() {
 		err = placeCommand(args, indexFlag)
 	case "hub":
 		err = hubCommand(args)
-	case "config":
-		c := loadConfig()
-		switch {
-		case len(args) == 2 && args[0] == "get":
-			switch args[1] {
-			case "auto-promote":
-				fmt.Println(map[bool]string{true: "on", false: "off"}[c.AutoPromote])
-			case "review-model":
-				fmt.Println(c.ReviewModel)
-			default:
-				err = fmt.Errorf("unknown key %q (auto-promote, review-model)", args[1])
-			}
-		case len(args) == 2 && args[0] == "auto-promote" && (args[1] == "on" || args[1] == "off"):
-			c.AutoPromote = args[1] == "on"
-			if err = saveConfig(c); err == nil {
-				fmt.Println("auto-promote:", args[1])
-			}
-		case len(args) == 2 && args[0] == "review-model":
-			c.ReviewModel = args[1]
-			if err = saveConfig(c); err == nil {
-				fmt.Println("review-model:", args[1])
-			}
-		default:
-			fmt.Fprintln(os.Stderr, "usage: ctx config auto-promote on|off | review-model NAME | get auto-promote|review-model")
-			os.Exit(2)
-		}
 	case "local":
 		// Older name for `ctx sync --hub personal` (the mod and skills used it before hubs).
 		if len(args) >= 1 && args[0] == "refresh" {

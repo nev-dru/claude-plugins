@@ -32,22 +32,18 @@ func loadCard(db *sql.DB, key string) (Card, string, error) {
 }
 
 // resolveKey turns a reference into an entry key: a key (hub/ID or hub:path), an absolute file path, or an id
-// that is unique across hubs. With teamOnly, notes in private hubs do not resolve.
-func resolveKey(db *sql.DB, ref string, teamOnly bool) (string, error) {
-	vis := ""
-	if teamOnly {
-		vis = " AND visibility = 'team'"
-	}
+// that is unique across hubs.
+func resolveKey(db *sql.DB, ref string) (string, error) {
 	var key string
-	if db.QueryRow(`SELECT key FROM entries WHERE key = ?`+vis, ref).Scan(&key) == nil {
+	if db.QueryRow(`SELECT key FROM entries WHERE key = ?`, ref).Scan(&key) == nil {
 		return key, nil
 	}
 	if filepath.IsAbs(ref) {
-		if db.QueryRow(`SELECT key FROM entries WHERE path = ?`+vis, filepath.Clean(ref)).Scan(&key) == nil {
+		if db.QueryRow(`SELECT key FROM entries WHERE path = ?`, filepath.Clean(ref)).Scan(&key) == nil {
 			return key, nil
 		}
 	} else {
-		rows, err := db.Query(`SELECT key FROM entries WHERE id = ?`+vis+` ORDER BY key`, ref)
+		rows, err := db.Query(`SELECT key FROM entries WHERE id = ? ORDER BY key`, ref)
 		if err != nil {
 			return "", err
 		}
@@ -66,24 +62,17 @@ func resolveKey(db *sql.DB, ref string, teamOnly bool) (string, error) {
 			return "", fmt.Errorf("%s is in several hubs: %s (use the full key)", ref, strings.Join(keys, ", "))
 		}
 	}
-	if teamOnly {
-		var n int
-		db.QueryRow(`SELECT count(*) FROM entries WHERE key = ? OR id = ? OR path = ?`, ref, ref, ref).Scan(&n)
-		if n > 0 {
-			return "", fmt.Errorf("%s is in a private hub, which this run cannot read", ref)
-		}
-	}
 	return "", fmt.Errorf("no entry %s", ref)
 }
 
-func get(db *sql.DB, ref, section string, full bool, maxTokens int, teamOnly bool) (string, error) {
-	return getCopy(db, ref, section, full, maxTokens, teamOnly, nil)
+func get(db *sql.DB, ref, section string, full bool, maxTokens int) (string, error) {
+	return getCopy(db, ref, section, full, maxTokens, nil)
 }
 
 // getCopy reads a note; when a bare id names linked copies in several hubs it reads the preferred copy and
 // lists the others (hub routing spec §7).
-func getCopy(db *sql.DB, ref, section string, full bool, maxTokens int, teamOnly bool, prefer map[string]int) (string, error) {
-	key, others, err := resolveCopies(db, ref, teamOnly, prefer)
+func getCopy(db *sql.DB, ref, section string, full bool, maxTokens int, prefer map[string]int) (string, error) {
+	key, others, err := resolveCopies(db, ref, prefer)
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +81,7 @@ func getCopy(db *sql.DB, ref, section string, full bool, maxTokens int, teamOnly
 		return "", err
 	}
 	if c.Copy != "" {
-		c.Drift = copyDrift(copyRows(db, c.ID, teamOnly), c.Key)
+		c.Drift = copyDrift(copyRows(db, c.ID), c.Key)
 	}
 	out := renderCard(c)
 	if len(others) > 0 {
@@ -133,16 +122,12 @@ func getCopy(db *sql.DB, ref, section string, full bool, maxTokens int, teamOnly
 
 // resolveCopies is resolveKey, except that a bare id held by stamped copies in several hubs resolves to the
 // preferred one (highest weight, then hub name) and returns the other keys.
-func resolveCopies(db *sql.DB, ref string, teamOnly bool, prefer map[string]int) (string, []string, error) {
-	key, err := resolveKey(db, ref, teamOnly)
+func resolveCopies(db *sql.DB, ref string, prefer map[string]int) (string, []string, error) {
+	key, err := resolveKey(db, ref)
 	if err == nil || !strings.Contains(err.Error(), "is in several hubs") {
 		return key, nil, err
 	}
-	vis := ""
-	if teamOnly {
-		vis = " AND visibility = 'team'"
-	}
-	rows, qerr := db.Query(`SELECT hub, key, COALESCE(copy,'') FROM entries WHERE id = ?`+vis+` ORDER BY hub`, ref)
+	rows, qerr := db.Query(`SELECT hub, key, COALESCE(copy,'') FROM entries WHERE id = ? ORDER BY hub`, ref)
 	if qerr != nil {
 		return "", nil, err
 	}
@@ -168,8 +153,8 @@ func resolveCopies(db *sql.DB, ref string, teamOnly bool, prefer map[string]int)
 	return cands[0].key, others, nil
 }
 
-func related(db *sql.DB, ref string, teamOnly bool) ([]string, error) {
-	key, err := resolveKey(db, ref, teamOnly)
+func related(db *sql.DB, ref string) ([]string, error) {
+	key, err := resolveKey(db, ref)
 	if err != nil {
 		return nil, err
 	}

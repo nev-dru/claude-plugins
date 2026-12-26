@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,13 +15,14 @@ import (
 
 // PlanRow is one accepted row of plan.json (hub routing spec §5.2).
 type PlanRow struct {
-	Key       string      `json:"key"`
-	Op        string      `json:"op"` // new | update | supersede | dispute
-	Target    string      `json:"target,omitempty"`
-	Copies    []PlanCopy  `json:"copies"`
-	Confirmed bool        `json:"confirmed,omitempty"` // the user named this row: widen and every-change pass
-	Redact    []string    `json:"redact,omitempty"`    // fingerprints whose match becomes <redacted>
-	Allows    []PlanAllow `json:"allows,omitempty"`
+	Key     string      `json:"key"`
+	Op      string      `json:"op"` // new | update | supersede | dispute
+	Target  string      `json:"target,omitempty"`
+	Copies  []PlanCopy  `json:"copies"`
+	Picked  bool        `json:"picked,omitempty"`   // the user named this row: a hub set to confirm every change takes it
+	WidenOK bool        `json:"widen_ok,omitempty"` // the user said yes to this row's move from a private hub to a team one
+	Redact  []string    `json:"redact,omitempty"`   // fingerprints whose match becomes <redacted>
+	Allows  []PlanAllow `json:"allows,omitempty"`
 }
 
 // PlanAllow clears one hit, by fingerprint, with the user's reason (it goes into the commit trailer).
@@ -39,14 +39,12 @@ type refusal struct {
 type applyResult struct {
 	Written  map[string][]string `json:"written"` // hub → paths relative to its checkout
 	Refused  []refusal           `json:"refused,omitempty"`
-	Skipped  []refusal           `json:"skipped,omitempty"` // unattended runs: widening rows left for an interactive review
 	Warnings []string            `json:"warnings,omitempty"`
 }
 
 type applyEnv struct {
 	PendingDir string            // the session folder: manifests and trailers go here
 	Dirs       map[string]string // hub → checkout (a promote worktree); default: the hub's folder
-	Review     bool              // an unattended run (CTX_REVIEW)
 	Now        time.Time
 }
 
@@ -56,11 +54,6 @@ var afterApply = func(hubs []string) {
 		runDetached("refresh.log", "sync", "--hub", h, "--no-views")
 	}
 }
-
-// skipRow marks a row an unattended run leaves for the next interactive review.
-type skipRow struct{ reason string }
-
-func (s skipRow) Error() string { return s.reason }
 
 type pendingWrite struct{ Hub, Dir, Rel, Content string }
 
@@ -75,7 +68,6 @@ type applier struct {
 	hubs     []Hub
 	byName   map[string]Hub
 	extras   registryExtras
-	main     string
 	env      applyEnv
 	taken    map[string]bool
 	warnings []string
@@ -84,7 +76,7 @@ type applier struct {
 // placeApply writes each accepted row's copies, all or nothing per row (hub routing spec §5.2). A refused row
 // writes nothing and the others go ahead; the error is only for a hub lock another session holds.
 func placeApply(db *sql.DB, hubs []Hub, extras registryExtras, rows []PlanRow, env applyEnv) (applyResult, error) {
-	a := &applier{db: db, hubs: hubs, byName: map[string]Hub{}, extras: extras, main: mainTeamHub(hubs), env: env, taken: map[string]bool{}}
+	a := &applier{db: db, hubs: hubs, byName: map[string]Hub{}, extras: extras, env: env, taken: map[string]bool{}}
 	for _, h := range hubs {
 		a.byName[h.Name] = h
 	}
@@ -102,12 +94,7 @@ func placeApply(db *sql.DB, hubs []Hub, extras registryExtras, rows []PlanRow, e
 		if err == nil {
 			err = writeAll(p.writes)
 		}
-		var sk skipRow
-		switch {
-		case errors.As(err, &sk):
-			res.Skipped = append(res.Skipped, refusal{r.Key, sk.reason})
-			continue
-		case err != nil:
+		if err != nil {
 			res.Refused = append(res.Refused, refusal{r.Key, err.Error()})
 			continue
 		}
@@ -237,16 +224,6 @@ func (a *applier) row(r PlanRow) (rowPlan, error) {
 			return p, fmt.Errorf("no hub named %s", c.Hub)
 		}
 	}
-	if a.env.Review {
-		for _, c := range r.Copies {
-			if c.Hub != a.main {
-				return p, fmt.Errorf("unattended runs write only to the main team hub (%s), not %s", a.main, c.Hub)
-			}
-		}
-		if r.Confirmed || len(r.Allows) > 0 {
-			return p, fmt.Errorf("unattended runs cannot confirm or allow anything; leave it for an interactive review")
-		}
-	}
 	allowed := map[string]string{}
 	for _, al := range r.Allows {
 		allowed[al.Fingerprint] = al.Reason
@@ -257,13 +234,6 @@ func (a *applier) row(r PlanRow) (rowPlan, error) {
 		var err error
 		if target, holders, err = a.lookup(r.Target); err != nil {
 			return p, err
-		}
-		if a.env.Review {
-			for _, h := range holders {
-				if h.Hub != a.main {
-					return p, fmt.Errorf("unattended runs change notes held only by the main team hub; leave row %s for an interactive review", r.Key)
-				}
-			}
 		}
 	}
 	if r.Op == "dispute" {
@@ -391,17 +361,14 @@ func (a *applier) check(h Hub, st scanTarget, where, content, originText string,
 	}
 	if h.Visibility == "team" && originText != "" {
 		if copyOrigin(a.db, originText) {
-			switch {
-			case a.env.Review:
-				return skipRow{"widens from a private hub; left for the next interactive review"}
-			case !r.Confirmed:
+			if !r.WidenOK {
 				return fmt.Errorf("widens from a private hub into %s: needs an explicit yes for row %s", h.Name, r.Key)
 			}
 			p.trailers[h.Name] = appendUnique(p.trailers[h.Name], "Widened-From: private (confirmed)")
 			p.widened[h.Name] = true
 		}
 	}
-	if h.Confirm == "every-change" && !r.Confirmed && !a.env.Review {
+	if h.Confirm == "every-change" && !r.Picked {
 		return fmt.Errorf("hub %s needs an explicit pick for row %s (confirm: every-change)", h.Name, r.Key)
 	}
 	return nil
@@ -452,7 +419,7 @@ func (a *applier) dispute(r PlanRow, target noteRef, allowed map[string]string, 
 }
 
 // editTarget rewrites the target note's frontmatter (and appends text), scanned like a new copy. Only the added
-// text is origin-checked (the existing body may hold content widened earlier), under the row's own confirmation.
+// text is origin-checked (the existing body may hold content widened earlier), under the row's own yes to widening.
 func (a *applier) editTarget(target noteRef, set map[string]any, appendText, added string, r PlanRow, allowed map[string]string, p *rowPlan) error {
 	h := a.byName[target.Hub]
 	if !writableHub(h) {
@@ -476,9 +443,8 @@ func (a *applier) editTarget(target noteRef, set map[string]any, appendText, add
 	}
 	st := newScanTarget(h, a.hubs, a.extras.Block)
 	confirm := r
-	confirm.Confirmed = true // the target's hub already holds this note: no every-change pick needed for its edit
-	if added != "" {
-		confirm.Confirmed = r.Confirmed
+	if added == "" {
+		confirm.Picked = true // the target's hub already holds this note, and the edit adds no text to it
 	}
 	if err := a.check(h, st, rel, content, added, confirm, allowed, p); err != nil {
 		return err

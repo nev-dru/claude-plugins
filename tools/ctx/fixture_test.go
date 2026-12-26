@@ -2,9 +2,19 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 )
+
+// saveConfig writes the config file a person keeps by hand. ctx itself only reads it.
+func saveConfig(c config) error {
+	if err := os.MkdirAll(filepath.Dir(configPath()), 0o755); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(c, "", "  ")
+	return os.WriteFile(configPath(), append(b, '\n'), 0o644)
+}
 
 // fixtureEntry is one entry of the catalog-shaped JSON the tests have always used (catalogJSON).
 type fixtureEntry struct {

@@ -45,7 +45,7 @@ func placeCommand(args []string, indexFlag string) error {
 		}
 		defer h.Close()
 		cwd, _ := os.Getwd()
-		out, err := placeSignals(h.DB, resolvedHubs(), loadRegistryExtras(), items, placeEnv{Cwd: cwd, Repo: repoName(), Session: session, TeamOnly: teamOnly()})
+		out, err := placeSignals(h.DB, resolvedHubs(), loadRegistryExtras(), items, placeEnv{Cwd: cwd, Repo: repoName(), Session: session})
 		if err != nil {
 			return err
 		}
@@ -111,8 +111,7 @@ func placeApplyCommand(args []string, indexFlag, session, dir string) error {
 		return err
 	}
 	defer h.Close()
-	res, err := placeApply(h.DB, resolvedHubs(), loadRegistryExtras(), rows, applyEnv{PendingDir: dir, Dirs: dirs,
-		Review: os.Getenv("CTX_REVIEW") != "", Now: time.Now()})
+	res, err := placeApply(h.DB, resolvedHubs(), loadRegistryExtras(), rows, applyEnv{PendingDir: dir, Dirs: dirs, Now: time.Now()})
 	if err != nil {
 		return err
 	}

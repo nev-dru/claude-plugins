@@ -6,15 +6,11 @@ import (
 	"path/filepath"
 )
 
-// config is the user's local ctx settings (~/.config/ctx/config.json). auto_promote is off by default:
-// the session-close review is a model run and stays opt-in. hub_dir is a team hub's checkout: a first run
-// registers its origin as the team hub. review_model overrides the model for the session-close run
-// (empty = the session's model).
+// config is the user's local ctx settings (~/.config/ctx/config.json), a file the person edits by hand.
+// hub_dir is a team hub's checkout: a first run registers its origin as the team hub.
 type config struct {
-	AutoPromote bool     `json:"auto_promote"`
-	HubDir      string   `json:"hub_dir,omitempty"`
-	ReviewModel string   `json:"review_model,omitempty"`
-	CodeRoots   []string `json:"code_roots,omitempty"` // where the personal layer looks for git repos
+	HubDir    string   `json:"hub_dir,omitempty"`
+	CodeRoots []string `json:"code_roots,omitempty"` // where the personal layer looks for git repos
 }
 
 func configPath() string {
@@ -36,12 +32,4 @@ func loadConfig() config {
 		}
 	}
 	return c
-}
-
-func saveConfig(c config) error {
-	if err := os.MkdirAll(filepath.Dir(configPath()), 0o755); err != nil {
-		return err
-	}
-	b, _ := json.MarshalIndent(c, "", "  ")
-	return os.WriteFile(configPath(), append(b, '\n'), 0o644)
 }

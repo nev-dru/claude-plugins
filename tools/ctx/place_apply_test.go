@@ -117,7 +117,7 @@ func readFM(t *testing.T, p string) (map[string]any, string) {
 
 func TestApplyWritesEachHubInItsFormat(t *testing.T) {
 	fx := newApplyFx(t)
-	res := fx.apply(t, PlanRow{Key: "3", Op: "new", Confirmed: true, Copies: []PlanCopy{
+	res := fx.apply(t, PlanRow{Key: "3", Op: "new", Picked: true, Copies: []PlanCopy{
 		orbitCopy("Retry budget is 7 attempts", "Full jitter, capped at 90 s."),
 		teamCopy("Orbit sync retries 7 times", "Retry budget for sync pushes."),
 	}})
@@ -176,13 +176,19 @@ func TestApplyClearsHitsOnlyByAllowOrRedact(t *testing.T) {
 	}
 }
 
-func TestApplyRefusesUnconfirmedWidenAndEveryChange(t *testing.T) {
+// ADR 0001, consequences: the one "confirmed" flag became two. A pick takes a row into a hub that confirms every
+// change; only a yes to widening moves a private note's text into a team hub. Neither stands in for the other.
+func TestApplyKeepsThePickAndTheWidenYesApart(t *testing.T) {
 	fx := newApplyFx(t)
 	widen := PlanRow{Key: "5", Op: "new", Copies: []PlanCopy{teamCopy("Weekend runs", personalNoteText)}}
 	if res := fx.apply(t, widen); len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "private") {
 		t.Fatalf("%+v", res)
 	}
-	widen.Confirmed = true
+	widen.Picked = true
+	if res := fx.apply(t, widen); len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "private") || len(res.Written) != 0 {
+		t.Fatalf("a pick is not a yes to widening: %+v", res)
+	}
+	widen.Picked, widen.WidenOK = false, true
 	res := fx.apply(t, widen)
 	tr, _ := os.ReadFile(filepath.Join(fx.env.PendingDir, "team.trailers"))
 	man, _ := os.ReadFile(filepath.Join(fx.env.PendingDir, "team.manifest"))
@@ -196,27 +202,39 @@ func TestApplyRefusesUnconfirmedWidenAndEveryChange(t *testing.T) {
 	if res := fx.apply(t, pick); len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "every-change") {
 		t.Fatalf("%+v", res)
 	}
-	pick.Confirmed = true
+	pick.WidenOK = true
+	if res := fx.apply(t, pick); len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "every-change") || len(res.Written) != 0 {
+		t.Fatalf("a yes to widening is not a pick: %+v", res)
+	}
+	pick.WidenOK, pick.Picked = false, true
 	if res := fx.apply(t, pick); len(res.Written["orbit"]) == 0 {
 		t.Fatalf("%+v", res)
 	}
 }
 
-func TestApplyUnattendedRules(t *testing.T) {
+// ADR 0001, what stays: no silent skips. With the unattended run gone a row has two outcomes, written or refused
+// with its reason, and every row of the plan is in one of them.
+func TestApplyAnswersForEveryRow(t *testing.T) {
 	fx := newApplyFx(t)
-	fx.env.Review = true
 	res := fx.apply(t,
 		PlanRow{Key: "1", Op: "new", Copies: []PlanCopy{orbitCopy("A", "a")}},
-		PlanRow{Key: "2", Op: "new", Confirmed: true, Copies: []PlanCopy{teamCopy("B", "b")}},
-		PlanRow{Key: "3", Op: "new", Allows: []PlanAllow{{Fingerprint: "x", Reason: "y"}}, Copies: []PlanCopy{teamCopy("C", "c")}},
+		PlanRow{Key: "2", Op: "new", Picked: true, Copies: []PlanCopy{teamCopy("B", "b")}},
 		PlanRow{Key: "4", Op: "new", Copies: []PlanCopy{teamCopy("Weekend runs", personalNoteText)}},
 		PlanRow{Key: "5", Op: "new", Copies: []PlanCopy{teamCopy("Plain lesson", "Use make test before commits.")}},
 	)
-	if len(res.Refused) != 3 || len(res.Skipped) != 1 || res.Skipped[0].Key != "4" || len(res.Written["team"]) != 1 {
-		t.Fatalf("%+v", res)
+	if len(res.Refused) != 2 || res.Refused[0].Key != "1" || !strings.Contains(res.Refused[0].Reason, "every-change") ||
+		res.Refused[1].Key != "4" || !strings.Contains(res.Refused[1].Reason, "private") {
+		t.Fatalf("rows 1 and 4 are refused, each with its reason: %+v", res.Refused)
 	}
-	if !strings.Contains(res.Skipped[0].Reason, "next interactive review") || strings.Contains(res.Skipped[0].Reason, "personal") {
-		t.Fatalf("skip reason %q", res.Skipped[0].Reason)
+	var written []string
+	man, _ := os.ReadFile(filepath.Join(fx.env.PendingDir, "team.manifest"))
+	for _, line := range strings.Split(strings.TrimSpace(string(man)), "\n") {
+		if f := strings.Split(line, "\t"); len(f) == 3 {
+			written = append(written, f[1])
+		}
+	}
+	if strings.Join(written, ",") != "2,5" || len(res.Written["team"]) != 2 || len(res.Written["orbit"]) != 0 {
+		t.Fatalf("rows 2 and 5 are written to the team hub: manifest rows %v, %+v", written, res.Written)
 	}
 }
 
@@ -224,7 +242,7 @@ func TestApplyIsAllOrNothingPerRow(t *testing.T) {
 	fx := newApplyFx(t)
 	bad := orbitCopy("Half written", "x")
 	bad.Kind = "nope"
-	res := fx.apply(t, PlanRow{Key: "1", Op: "new", Confirmed: true, Copies: []PlanCopy{teamCopy("Half written", "x"), bad}})
+	res := fx.apply(t, PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{teamCopy("Half written", "x"), bad}})
 	ents, _ := os.ReadDir(filepath.Join(fx.teamDir, "entries"))
 	if len(res.Refused) != 1 || len(ents) != 0 {
 		t.Fatalf("one failing copy writes none of the row: %+v, %d team files", res, len(ents))
@@ -234,7 +252,7 @@ func TestApplyIsAllOrNothingPerRow(t *testing.T) {
 func TestApplyRefusesDirtyTargetAndManagedClone(t *testing.T) {
 	fx := newApplyFx(t)
 	writeFile(t, filepath.Join(fx.orbitDir, "timeline.md"), "# Timeline\nmy own unsaved edit\n")
-	res := fx.apply(t, PlanRow{Key: "1", Op: "new", Confirmed: true, Copies: []PlanCopy{orbitCopy("A decision", "a")}})
+	res := fx.apply(t, PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("A decision", "a")}})
 	if len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "uncommitted") {
 		t.Fatalf("%+v", res)
 	}
@@ -268,7 +286,7 @@ func TestApplyFailsClosedOnScannerError(t *testing.T) {
 
 func TestApplyUpdateSupersedeDispute(t *testing.T) {
 	fx := newApplyFx(t)
-	first := fx.apply(t, PlanRow{Key: "1", Op: "new", Confirmed: true, Copies: []PlanCopy{orbitCopy("Retry budget", "Seven."), teamCopy("Retry budget", "Seven.")}})
+	first := fx.apply(t, PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Retry budget", "Seven."), teamCopy("Retry budget", "Seven.")}})
 	gitIn(t, fx.orbitDir, "add", ".") // what ctx-promote commit does; apply refuses files with uncommitted changes
 	gitIn(t, fx.orbitDir, "commit", "-q", "-m", "first")
 	fx.reindex(t)
@@ -279,7 +297,7 @@ func TestApplyUpdateSupersedeDispute(t *testing.T) {
 	if res := fx.apply(t, PlanRow{Key: "2", Op: "update", Target: "team/" + id, Copies: []PlanCopy{teamCopy("Retry budget", "Eight.")}}); len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "orbit") {
 		t.Fatalf("an update needs every editable copy: %+v", res)
 	}
-	res := fx.apply(t, PlanRow{Key: "3", Op: "update", Target: "team/" + id, Confirmed: true, Copies: []PlanCopy{orbitCopy("Retry budget", "Eight."), teamCopy("Retry budget", "Eight.")}})
+	res := fx.apply(t, PlanRow{Key: "3", Op: "update", Target: "team/" + id, Picked: true, Copies: []PlanCopy{orbitCopy("Retry budget", "Eight."), teamCopy("Retry budget", "Eight.")}})
 	if len(res.Refused) != 0 {
 		t.Fatalf("%+v", res)
 	}

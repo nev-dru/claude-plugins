@@ -12,9 +12,8 @@ import (
 // route returns one pointer line per active note whose path: glob matches any of the files, then one line per
 // hub whose HUB.md applies_to names the current repo. repo: and component: refs on notes never route (they
 // would match every file).
-func route(db *sql.DB, files []string, repo string, sc scope) ([]string, error) {
-	scopeF, args := sc.sql()
-	rows, err := db.Query(`SELECT e.key, e.title, e.applies_to FROM entries e WHERE e.status='active'`+scopeF+` ORDER BY e.title`, args...)
+func route(db *sql.DB, files []string, repo string) ([]string, error) {
+	rows, err := db.Query(`SELECT e.key, e.title, e.applies_to FROM entries e WHERE e.status='active' ORDER BY e.title`)
 	if err != nil {
 		return nil, err
 	}
@@ -51,11 +50,7 @@ func route(db *sql.DB, files []string, repo string, sc scope) ([]string, error) 
 	if repo == "" {
 		return out, nil
 	}
-	vis := ""
-	if sc.TeamOnly {
-		vis = " WHERE visibility = 'team'"
-	}
-	hr, err := db.Query(`SELECT name, COALESCE(applies_to,'[]'), notes FROM hubs` + vis + ` ORDER BY name`)
+	hr, err := db.Query(`SELECT name, COALESCE(applies_to,'[]'), notes FROM hubs ORDER BY name`)
 	if err != nil {
 		return out, nil
 	}
