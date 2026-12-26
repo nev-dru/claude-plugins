@@ -83,6 +83,19 @@ git -C "$REPO" add -A
 git -C "$REPO" commit -q -m "pin the change"
 pin check || fail "check refused the new pin once it was committed: $(cat "$T/out")"
 
+# --- a change in the folder that leaves the binaries as they were still moves the tag: check fails until
+# the pin names the release this source is published under
+echo notes > "$R/NOTES.md"
+git -C "$REPO" add -A
+git -C "$REPO" commit -q -m notes
+rm -rf "$R/dist"
+make -s -C "$R" dist
+if pin check; then fail "a pin naming the earlier tag passed"; fi
+pin write || fail "pin.sh write failed after a change beside the source: $(cat "$T/out")"
+git -C "$REPO" add -A
+git -C "$REPO" commit -q -m "pin the notes"
+pin check || fail "check refused the pin of the new tag: $(cat "$T/out")"
+
 # --- a build that differs from the pin, as another Go version gives: check fails
 rm -rf "$R/dist"
 make -s -C "$R" dist TOOLCHAIN=other
