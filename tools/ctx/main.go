@@ -391,6 +391,11 @@ func main() {
 			break
 		}
 		fmt.Printf("index %s: %s\n", m.BuildID, hubSummary())
+		if hs, e := loadHubs(); e == nil {
+			for _, w := range notFetchedWarnings(hs, previousStates()) {
+				fmt.Fprintln(os.Stderr, "ctx:", w)
+			}
+		}
 		if *noViews {
 			logCall(map[string]any{"cmd": "sync", "index": m.BuildID, "files": 0})
 			break

@@ -91,6 +91,9 @@ func hubList() error {
 	default:
 		fmt.Fprintln(hubOut, "default hub: none")
 	}
+	for _, w := range notFetchedWarnings(hs, states) {
+		fmt.Fprintln(hubOut, "⚠ "+w)
+	}
 	for _, b := range badPatterns(e.Block) {
 		fmt.Fprintln(hubOut, "⚠ block pattern in hubs.yaml does not compile (writes into team hubs are refused): "+b)
 	}
@@ -197,9 +200,28 @@ func hubAdd(args []string) error {
 	if h.Name == "" && len(pos) == 1 {
 		h.Name = defaultHubName(pos[0])
 	}
+	unlock, err := lockHubAdd()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	hs, err := loadHubs()
 	if err != nil {
 		return err
+	}
+	if h.Git != "" {
+		// The same repository again, under the name and branch it has or under none: the registry stays as
+		// the person left it. Another name or branch is a second hub they asked for.
+		for _, o := range hs {
+			if o.Git == "" || repoKey(o.Git) != repoKey(h.Git) {
+				continue
+			}
+			or := o.resolved()
+			if (*name == "" || *name == o.Name) && (*branch == "" || *branch == or.Branch) {
+				fmt.Fprintf(hubOut, "hub %s already reads %s (%s, %s); nothing added\n", o.Name, o.Git, or.Mode, or.Visibility)
+				return nil
+			}
+		}
 	}
 	if findHub(hs, h.Name) != nil {
 		return fmt.Errorf("a hub named %s exists (ctx hub list)", h.Name)
@@ -216,7 +238,11 @@ func hubAdd(args []string) error {
 		}
 	}
 	if h.Git != "" {
-		if st := fetchHub(r); st != "ok" {
+		switch st := fetchHub(r); st {
+		case "ok":
+		case "auth":
+			return fmt.Errorf("could not clone %s: %s\nctx asks for no password of its own: git signs in with your SSH key or credential helper. See what git answers with: git ls-remote %s", h.Git, signInMissing(h.Git), h.Git)
+		default:
 			return fmt.Errorf("could not clone %s (%s)", h.Git, st)
 		}
 	}
