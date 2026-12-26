@@ -81,13 +81,9 @@ Every session on a machine reads the same local index (`~/.config/ctx/index/`), 
 - `/ctx:promote <lesson>` — route one lesson; a hub entry is committed and pushed straight to main (undo with `git revert`).
 - `/ctx:promote` (no argument) — review this session: lists what was used, proposes every durable lesson (no count limit; duplicates become updates), grouped by destination for you to pick, turns suspect/wrong flags into `disputed` corrections; after you confirm, commits and pushes to main. Empty is a valid result.
 
-## Session-close review (off by default)
-
-`ctx config auto-promote on` makes the plugin's `SessionEnd` hook re-enter a closed session headless (`claude -p --resume <id> "/ctx:promote --auto"`) and draft PRs you review later. Gates: at least five of your turns, at least one `ctx` lookup, once per session, never inside a review run. It spends model tokens (roughly $0.05–0.30 per qualifying session, inputs are prompt-cached), so it stays opt-in. `ctx config auto-promote off` turns it back off. Logs: `~/.config/ctx/sessions/<session>.review.log`.
-
 ## CLI (on the Bash PATH inside Claude Code)
 
-`ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx config auto-promote on|off` · `ctx new KIND "title"`.
+`ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx new KIND "title"`.
 
 `bin/ctx` is a shim that downloads the pinned release binary (`bin/ctx.version`) from the hub and verifies its checksum. The hub is private; `gh` must be authenticated.
 The program's source is in [`tools/ctx`](../tools/ctx) of this repository, which builds and tests it and publishes its releases; the shim does not download those releases yet.

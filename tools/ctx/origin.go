@@ -37,8 +37,7 @@ func overlap(a, b map[string]bool) int {
 
 // privateOrigin finds a private note whose text the given text copies (hub routing spec §6.3): half of the
 // text's 5-word shingles are in the note, or half of a note's (10+ words) are in the text, or a short text
-// (4–19 words) appears whole in the note. It reads every private hub in the index whatever the run's visibility:
-// the check must work in the unattended run, which never prints what it found.
+// (4–19 words) appears whole in the note.
 func privateOrigin(db *sql.DB, text string) (hub, key string, found bool) {
 	return privateOriginSkip(db, text, "", "")
 }

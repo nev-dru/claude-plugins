@@ -206,7 +206,7 @@ func readQueryState(name string) (string, string) {
 }
 
 // getFromQueryHub answers `ctx get <hub>/<id>` for a query hub with its get command.
-func getFromQueryHub(hubs []Hub, ref string, teamOnly bool) (string, error) {
+func getFromQueryHub(hubs []Hub, ref string) (string, error) {
 	name, id, ok := strings.Cut(ref, "/")
 	if !ok {
 		return "", fmt.Errorf("no entry %s", ref)
@@ -214,9 +214,6 @@ func getFromQueryHub(hubs []Hub, ref string, teamOnly bool) (string, error) {
 	for _, h := range hubs {
 		if h.Name != name || h.Format != "query" {
 			continue
-		}
-		if teamOnly && h.Visibility != "team" {
-			return "", fmt.Errorf("%s is in a private hub, which this run cannot read", ref)
 		}
 		if h.Get == "" {
 			return "", fmt.Errorf("hub %s has no get command", name)

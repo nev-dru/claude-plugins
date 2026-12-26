@@ -73,7 +73,7 @@ func TestDriftShowsOnCards(t *testing.T) {
 	db, _ := OpenIndex(idx)
 	defer db.Close()
 	cards := []Card{{Key: "notes/" + linkedID, ID: linkedID, Hub: "notes", Copy: "x"}}
-	annotateDrift(db, cards, false)
+	annotateDrift(db, cards)
 	if cards[0].Drift != "may be out of date (orbit copy edited)" || !strings.Contains(renderCard(cards[0]), "⚠ may be out of date") {
 		t.Fatalf("%+v", cards[0])
 	}
@@ -85,18 +85,18 @@ func TestGetPicksPreferredCopy(t *testing.T) {
 		privateHub("notes", linkedNote("Retry budget", "Seven tries.", copyStamp(genA, "Seven tries."))))
 	db, _ := OpenIndex(idx)
 	defer db.Close()
-	out, err := getCopy(db, linkedID, "", true, 0, false, map[string]int{"orbit": 3})
+	out, err := getCopy(db, linkedID, "", true, 0, map[string]int{"orbit": 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(out, "[orbit/"+linkedID+"]") || !strings.Contains(out, "Also in: notes/"+linkedID) {
 		t.Fatalf("%s", out)
 	}
-	out, _ = getCopy(db, linkedID, "", true, 0, false, map[string]int{})
+	out, _ = getCopy(db, linkedID, "", true, 0, map[string]int{})
 	if !strings.HasPrefix(out, "[notes/"+linkedID+"]") {
 		t.Fatalf("with no preference the copies go by hub name: %s", out)
 	}
-	if _, err := get(db, linkedID, "", true, 0, false); err != nil {
+	if _, err := get(db, linkedID, "", true, 0); err != nil {
 		t.Fatalf("get keeps working for linked copies: %v", err)
 	}
 	if p := copyPreference(map[string]int{"orbit": 2, "x": 1}, "team"); p["orbit"] != 3 || p["x"] != 2 || p["team"] != 1 {

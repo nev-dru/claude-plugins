@@ -57,18 +57,6 @@ func TestLinkedPersonalCopyDoesNotFlagItsTeamSibling(t *testing.T) {
 	}
 }
 
-func TestUnattendedRunCannotTouchAPrivateTarget(t *testing.T) {
-	fx := newApplyFx(t)
-	fx.env.Review = true
-	p := filepath.Join(fx.persDir, "entries", "01M4B9ABCDEFGHJKMNPQRSTVW1.md")
-	before, _ := os.ReadFile(p)
-	res := fx.apply(t, PlanRow{Key: "1", Op: "supersede", Target: "personal/01M4B9ABCDEFGHJKMNPQRSTVW1", Copies: []PlanCopy{teamCopy("New", "n")}})
-	after, _ := os.ReadFile(p)
-	if len(res.Refused) != 1 || string(before) != string(after) || strings.Contains(res.Refused[0].Reason, "personal") {
-		t.Fatalf("refused without naming the hub, file unchanged: %+v", res)
-	}
-}
-
 func TestDisputeTextIsOriginChecked(t *testing.T) {
 	fx := newApplyFx(t)
 	first := fx.apply(t, PlanRow{Key: "1", Op: "new", Copies: []PlanCopy{teamCopy("Retry budget", "Seven.")}})
@@ -100,7 +88,7 @@ func TestWritesStayInsideTheCheckout(t *testing.T) {
 	}
 }
 
-func TestBlockRuleNamesNoHubAndTeamOnlyHidesDefaultWarning(t *testing.T) {
+func TestBlockRuleNamesNoHub(t *testing.T) {
 	syncHome(t)
 	falcon := t.TempDir()
 	writeFile(t, filepath.Join(falcon, "HUB.md"), "---\nhub: falcon\nblock: ['(?i)project falcon']\n---\n")
@@ -110,22 +98,17 @@ func TestBlockRuleNamesNoHubAndTeamOnlyHidesDefaultWarning(t *testing.T) {
 	if len(hits) != 1 || strings.Contains(hits[0].Rule+hits[0].Fingerprint, "falcon") {
 		t.Fatalf("the rule never names the hub whose list matched: %+v", hits)
 	}
-	db, phubs := placeFixture(t)
-	out, err := placeSignals(db, phubs, registryExtras{DefaultHub: "secret-notes"}, []PlaceItem{{Key: "1", Layer: "team", Title: "T", Text: "x"}}, placeEnv{TeamOnly: true})
-	if err != nil || len(out.Warnings) != 0 {
-		t.Fatalf("team-only runs print no default_hub warning: %+v %v", out.Warnings, err)
-	}
 }
 
 func TestSecondRowToAnAppendHubIsWritten(t *testing.T) {
 	fx := newApplyFx(t)
 	res := fx.apply(t,
-		PlanRow{Key: "1", Op: "new", Confirmed: true, Copies: []PlanCopy{orbitCopy("First decision", "a")}},
-		PlanRow{Key: "2", Op: "new", Confirmed: true, Copies: []PlanCopy{orbitCopy("Second decision", "b")}})
+		PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("First decision", "a")}},
+		PlanRow{Key: "2", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Second decision", "b")}})
 	if len(res.Refused) != 0 || len(res.Written["orbit"]) != 3 {
 		t.Fatalf("two rows share timeline.md: %+v", res)
 	}
-	again := fx.apply(t, PlanRow{Key: "3", Op: "new", Confirmed: true, Copies: []PlanCopy{orbitCopy("Third decision", "c")}})
+	again := fx.apply(t, PlanRow{Key: "3", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Third decision", "c")}})
 	tl, _ := os.ReadFile(filepath.Join(fx.orbitDir, "timeline.md"))
 	if len(again.Refused) != 0 || strings.Count(string(tl), "\n- ") != 3 {
 		t.Fatalf("a re-apply in the same session treats ctx's own writes as clean: %+v\n%s", again, tl)
@@ -137,27 +120,6 @@ func TestBeforeSharingTakesUnconfirmedRows(t *testing.T) {
 	fx.hubs[1].Confirm = "before-sharing"
 	if res := fx.apply(t, PlanRow{Key: "1", Op: "new", Copies: []PlanCopy{orbitCopy("Picked by star", "a")}}); len(res.Refused) != 0 || len(res.Written["orbit"]) == 0 {
 		t.Fatalf("★ saves rows to a before-sharing hub: %+v", res)
-	}
-}
-
-func TestDriftHidesPrivateHubsInTeamOnlyRuns(t *testing.T) {
-	team := hubState{Hub: Hub{Name: "orbit", Visibility: "team", Mode: "editable", Format: "hub"},
-		Result: readResult{Notes: []Note{func() Note {
-			n := linkedNote("Retry budget is seven attempts", "Seven.", copyStamp(genA, "Seven."))
-			n.Hub, n.Status, n.Scope = "orbit", "active", "orbit"
-			return n
-		}()}}, Fingerprint: "f", State: "ok"}
-	idx, _ := buildFixture(t, team, privateHub("personal", linkedNote("Retry budget is seven attempts", "Eight now.", copyStamp(genA, "Seven."))))
-	db, _ := OpenIndex(idx)
-	defer db.Close()
-	out, err := getCopy(db, "orbit/"+linkedID, "", true, 0, true, nil)
-	if err != nil || strings.Contains(out, "personal") || strings.Contains(out, "out of date") {
-		t.Fatalf("team-only get shows nothing of the private copy: %v\n%s", err, out)
-	}
-	cards := []Card{{Key: "orbit/" + linkedID, ID: linkedID, Hub: "orbit", Copy: "x"}}
-	annotateDrift(db, cards, true)
-	if cards[0].Drift != "" {
-		t.Fatalf("team-only cards: %q", cards[0].Drift)
 	}
 }
 

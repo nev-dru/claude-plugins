@@ -12,12 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// teamOnly is set for unattended runs (the session-close review): only team-visibility hubs are visible.
-// CTX_NO_PERSONAL is the older name for the same switch.
-func teamOnly() bool {
-	return os.Getenv("CTX_VISIBILITY") == "team" || os.Getenv("CTX_NO_PERSONAL") != ""
-}
-
 // frontmatter reads the YAML header of a markdown file (empty map when there is none).
 func frontmatter(path string) (map[string]any, string) {
 	b, err := os.ReadFile(path)

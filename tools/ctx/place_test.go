@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,24 +106,6 @@ func TestSignalsWidenFromPrivateOrigin(t *testing.T) {
 	}
 	if !candidateFor(it, "team").Widens || !candidateFor(it, "orbit").Widens || candidateFor(it, "personal").Widens {
 		t.Fatalf("widens: %+v", it.Candidates)
-	}
-}
-
-func TestSignalsTeamOnlyLeaksNothingPrivate(t *testing.T) {
-	db, hubs := placeFixture(t)
-	out, err := placeSignals(db, hubs, registryExtras{}, []PlaceItem{{Key: "5", Layer: "team", Title: "Weekend runs", Text: personalNoteText}}, placeEnv{TeamOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := json.Marshal(out)
-	s := string(b)
-	if len(out.Items[0].Candidates) != 1 || out.Items[0].Candidates[0].Hub != "team" || out.Items[0].Origin != "private" {
-		t.Fatalf("%s", s)
-	}
-	for _, leak := range []string{"personal/", "01M4B9ABCDEFGHJKMNPQRSTVW1", "orbit"} {
-		if strings.Contains(s, leak) {
-			t.Fatalf("team-only output contains %q: %s", leak, s)
-		}
 	}
 }
 

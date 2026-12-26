@@ -49,14 +49,9 @@ func mergeCopies(cards []Card) []Card {
 
 type copyRow struct{ Hub, Key, Stamp, Body string }
 
-// copyRows lists the stamped copies of id; team-only runs see team-visibility copies only, so drift never names
-// or reflects a private hub.
-func copyRows(db *sql.DB, id string, teamOnly bool) []copyRow {
-	vis := ""
-	if teamOnly {
-		vis = " AND visibility = 'team'"
-	}
-	rows, err := db.Query(`SELECT hub, key, copy, body FROM entries WHERE id = ? AND COALESCE(copy,'') <> ''`+vis+` ORDER BY hub`, id)
+// copyRows lists the stamped copies of id.
+func copyRows(db *sql.DB, id string) []copyRow {
+	rows, err := db.Query(`SELECT hub, key, copy, body FROM entries WHERE id = ? AND COALESCE(copy,'') <> '' ORDER BY hub`, id)
 	if err != nil {
 		return nil
 	}
@@ -107,10 +102,10 @@ func copyDrift(rows []copyRow, key string) string {
 }
 
 // annotateDrift sets Drift on every stamped card.
-func annotateDrift(db *sql.DB, cards []Card, teamOnly bool) {
+func annotateDrift(db *sql.DB, cards []Card) {
 	for i := range cards {
 		if cards[i].Copy != "" {
-			cards[i].Drift = copyDrift(copyRows(db, cards[i].ID, teamOnly), cards[i].Key)
+			cards[i].Drift = copyDrift(copyRows(db, cards[i].ID), cards[i].Key)
 		}
 	}
 }

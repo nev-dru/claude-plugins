@@ -114,7 +114,7 @@ func hubStatuses(db *sql.DB) []hubStatus {
 	out := []hubStatus{}
 	rows, err := db.Query(`SELECT name, visibility, mode, format, notes, state, COALESCE(last_sync,''), skipped, COALESCE(warning,''),
 		COALESCE(entries_hash,''), COALESCE(description,''), COALESCE(applies_to,'[]') FROM hubs
-		WHERE ? = 0 OR visibility = 'team' ORDER BY (visibility='team') DESC, name`, boolInt(teamOnly()))
+		ORDER BY (visibility='team') DESC, name`)
 	if err != nil {
 		return out
 	}
@@ -203,9 +203,7 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 	s.Hubs = hubStatuses(db)
 	hubsList := registeredHubs()
 	s.MainHub = mainTeamHub(hubsList)
-	if !teamOnly() {
-		s.DefaultHub, _ = defaultHub(hubsList, loadRegistryExtras().DefaultHub)
-	}
+	s.DefaultHub, _ = defaultHub(hubsList, loadRegistryExtras().DefaultHub)
 	drift := driftCounts(db)
 	for i := range s.Hubs {
 		s.Hubs[i].Drifted = drift[s.Hubs[i].Name]
@@ -236,13 +234,6 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 func statusErrorJSON(msg string) []byte {
 	b, _ := json.Marshal(map[string]string{"error": msg})
 	return append(b, '\n')
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // pendingCount counts commits kept under refs/ctx/pending/<hub>/ in a managed clone (spec §5.4).
@@ -280,7 +271,7 @@ func driftCounts(db *sql.DB) map[string]int {
 	}
 	rows.Close()
 	for _, id := range ids {
-		cr := copyRows(db, id, teamOnly())
+		cr := copyRows(db, id)
 		for _, r := range cr {
 			if copyDrift(cr, r.Key) != "" {
 				out[r.Hub]++
