@@ -20,7 +20,8 @@ const compactions = atom({ plugin: 'ctx', key: 'compactions' }, 0)
 const primed = atom({ plugin: 'ctx', key: 'primed' }, false)
 const srcUse = atom({ plugin: 'ctx', key: 'srcUse' }, '{}')
 const lastRemote = atom({ plugin: 'ctx', key: 'lastRemote' }, 0)
-// Why the shared hub named in the plugin's settings is not joined; '' once it is, or when none is named.
+// What the band says about a shared hub: why the one the plugin's setting names is not joined, or, once,
+// how to join one; '' otherwise.
 const hubNote = atom({ plugin: 'ctx', key: 'hubNote' }, '')
 
 const FEED_CAP = 40
@@ -243,6 +244,21 @@ async function joinSharedHub($, address) {
   return { failed: 'shared hub not joined: ' + (host ? 'no git sign-in for ' + host[1] : why + flag) }
 }
 
+const JOIN_HINT = "to join your team's shared hub: /plugin configure ctx@nev-dru"
+
+// Claude Code asks nobody for an optional setting, so a person with no team hub is told how to join one.
+// $.store outlives the session and its conditional write lands once, so this answers the hint a single
+// time and '' at every later session start.
+async function joinHintOnce($) {
+  const h = parseJSON(await read($, health), {})
+  if (h.error || (Array.isArray(h.hubs) && h.hubs.some((x) => x && x.visibility === 'team'))) return ''
+  try {
+    return (await $.store.set('joinHintSaid', true, { ifVersion: 0 })).isSet ? JOIN_HINT : ''
+  } catch {
+    return ''
+  }
+}
+
 export function register(on, options) {
   const sharedHub = typeof options?.hub_address === 'string' ? options.hub_address.trim() : ''
 
@@ -258,6 +274,11 @@ export function register(on, options) {
       else if (join?.failed) await pushFeed($, 'hub', join.failed)
     }
     await refreshIndex($, root, true)
+    if (!sharedHub) {
+      const hint = await joinHintOnce($)
+      await update($, hubNote, () => hint)
+      if (hint) await pushFeed($, 'hub', hint)
+    }
     try {
       await $.command.register({ name: 'ctx', description: 'Live view of the team context this session uses', argumentHint: '[explain|close]' })
     } catch {}

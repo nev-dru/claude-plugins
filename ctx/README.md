@@ -11,7 +11,7 @@ A plugin (skills + a mod) over the `ctx` CLI and a team knowledge hub. It puts t
 
 No sign-in is needed. The first `ctx` command downloads the program for your computer (macOS on Apple silicon or Intel, Linux on x86-64) from this repository's public releases and checks it against the checksum the plugin carries.
 
-The plugin has one optional setting, **Shared hub address**: the git address of a hub your team shares. Installing does not ask for it, and while it is empty you start with your own notes only.
+The plugin has one optional setting, **Shared hub address**: the git address of a hub your team shares. Installing does not ask for it, and while it is empty you start with your own notes only. At your first session with the setting empty and no team hub, the band says once how to join one.
 
 ## Join a shared hub
 
@@ -54,7 +54,7 @@ claude-docs:
 
 ## What you see
 
-**Band** (one line above the prompt): `ctx · pointers 3 · used 1 · feed 12 · index a002757` — pointers injected this session, entries fetched, feed events, the installed index build. `· compacted` appears after a compaction; `· lessons? /ctx:promote` appears once a session has five of your turns and at least one lookup or pointer. While the shared hub named in the plugin's settings is not registered, the band starts with the reason: `ctx · shared hub not joined: no git sign-in for gitlab.com · pointers 0 …`.
+**Band** (one line above the prompt): `ctx · pointers 3 · used 1 · feed 12 · index a002757` — pointers injected this session, entries fetched, feed events, the installed index build. `· compacted` appears after a compaction; `· lessons? /ctx:promote` appears once a session has five of your turns and at least one lookup or pointer. While the shared hub named in the plugin's settings is not registered, the band starts with the reason: `ctx · shared hub not joined: no git sign-in for gitlab.com · pointers 0 …`. At the first session of someone whose setting is empty and who has no team hub, it starts with how to join one, `ctx · to join your team's shared hub: /plugin configure ctx@nev-dru · pointers 0 …`; later sessions do not repeat it.
 
 **`/ctx`** opens a compact live pane (10 rows; `Esc` or `/ctx close` closes it):
 

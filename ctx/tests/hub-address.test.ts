@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 // The plugin's setting Shared hub address (userConfig hub_address) holds a shared hub's git address, and the
 // mod registers that address as an editable hub at session start; an empty setting adds nothing. The
@@ -18,15 +18,21 @@ const NO_BRANCH =
   'ctx: could not clone git@gitlab.com:acme/shared-notes.git: it has no branch main\n' +
   'Name the branch it has: ctx hub add git@gitlab.com:acme/shared-notes.git --branch <name> --editable\n'
 
+// `ctx status --json` as the tool printed it in a fresh home, which holds only the three built-in hubs, and
+// in the same home after a shared repository was joined. The home's own path is cut from memory_path.
+const STATUS_NO_TEAM_HUB = '{"build_id":"63badd37888f2be9","built_at":"2026-12-26T20:29:42Z","corpus_sha":"63badd37888f2be9","doc_count":0,"active":0,"scopes":{},"index_age_days":0,"review_due":0,"review_due_ids":[],"memory_path":"/home/dev/.claude/projects/-work/memory/MEMORY.md","memory_lines":0,"sources":[],"hubs":[{"name":"claude-memory","visibility":"private","mode":"read-only","format":"builtin:claude-memory","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"personal","visibility":"private","mode":"editable","format":"builtin:ctx-personal","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"repo-docs","visibility":"private","mode":"read-only","format":"builtin:repo-docs","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"}],"entries_hash":"e3b0c44298fc1c14","l1_tokens":0,"l2_rules":0,"local_claude_tokens":0,"global_claude_tokens":0,"personal_entries":0,"personal_projects":0,"default_hub":"personal"}\n'
+const STATUS_TEAM_HUB = '{"build_id":"75f8562764a100cc","built_at":"2026-12-26T20:29:56Z","corpus_sha":"75f8562764a100cc","doc_count":1,"active":1,"scopes":{"hub":1},"index_age_days":0,"review_due":0,"review_due_ids":[],"memory_path":"/home/dev/.claude/projects/-work/memory/MEMORY.md","memory_lines":0,"sources":[],"hubs":[{"name":"shared-notes","visibility":"team","mode":"editable","format":"builtin:ctx-agent","notes":1,"active":1,"scopes":{"hub":1},"state":"ok","last_sync":"2026-12-26T20:29:56Z","skipped":0,"entries_hash":"8fdc6c617d6a056a"},{"name":"claude-memory","visibility":"private","mode":"read-only","format":"builtin:claude-memory","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"personal","visibility":"private","mode":"editable","format":"builtin:ctx-personal","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"},{"name":"repo-docs","visibility":"private","mode":"read-only","format":"builtin:repo-docs","notes":0,"active":0,"scopes":{},"state":"ok","skipped":0,"entries_hash":"e3b0c44298fc1c14"}],"entries_hash":"6dda3475a5f1d1fa","l1_tokens":0,"l2_rules":0,"local_claude_tokens":0,"global_claude_tokens":0,"personal_entries":0,"personal_projects":0,"main_hub":"shared-notes","default_hub":"personal"}\n'
+const JOIN_HINT = /to join your team's shared hub: \/plugin configure ctx@nev-dru/
+
 const PANE = { plugin: 'ctx', component: 'Pane', requestId: 'ctx', surface: 'terminal', viewport: { columns: 120, rows: 40 },
   props: { title: 'ctx', isFocused: true, bodyColumns: 60, placement: 'inline', scroll: { offset: 0, bodyRows: 10 }, view: {} } } as const
 const BAND = { plugin: 'ctx', component: 'AbovePrompt', requestId: 'One instance', surface: 'terminal', viewport: { columns: 120, rows: 40 },
   props: { hasSurvey: false, isWorking: false, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 3 }, view: {} } } as const
 
-// start fires session.start with the tool stubbed: `hub add` gets the given answer, every other call an
-// index line. It returns the hub commands the mod ran, every tool command in the order it ran, and the
-// commands it registered.
-async function start($, on, hubAdd) {
+// start fires session.start with the tool stubbed: `hub add` gets the given answer, `status` the given
+// reading when there is one, every other call an index line. It returns the hub commands the mod ran,
+// every tool command in the order it ran, and the commands it registered.
+async function start($, on, hubAdd, status = 'index: b1\n') {
   const hubCalls = []
   const toolCalls = []
   const registered = []
@@ -35,6 +41,7 @@ async function start($, on, hubAdd) {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('process.run', ($, e) => {
     toolCalls.push(e.argv.slice(1).join(' '))
+    if (e.argv[1] === 'status') return { value: { exitCode: 0, stdout: status, stderr: '' } }
     if (e.argv[1] !== 'hub') return { value: { exitCode: 0, stdout: 'index: b1\n', stderr: '' } }
     hubCalls.push(e.argv)
     return hubAdd()
@@ -124,4 +131,43 @@ test('a join that outlasts its time limit says so, and the session still starts'
   const band = await $.ui.mount(BAND)
   expect(await band.find({ type: 'Text', text: /^ctx · shared hub not joined yet: adding it took too long · pointers 0/ })).toBeDefined()
   await band.unmount()
+})
+
+// Chosen for this plugin when its optional setting turned out to be asked for at no install: say once, at
+// the first session, how to join a shared hub. It is said to a person whose setting is empty and who has no
+// team hub, and mock.store stands in for the plugin's store, which outlives a session.
+test('a person with no shared hub is told once how to join one, in the band and the feed', async ($, on) => {
+  mock.store(on)
+  const { hubCalls } = await start($, on, () => ({ value: { exitCode: 0, stdout: ADDED, stderr: '' } }), STATUS_NO_TEAM_HUB)
+  expect(hubCalls).toEqual([])
+  let band = await $.ui.mount(BAND)
+  expect(await band.find({ type: 'Text', text: /^ctx · to join your team's shared hub: \/plugin configure ctx@nev-dru · pointers 0/ })).toBeDefined()
+  await band.unmount()
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  band = await $.ui.mount(BAND)
+  expect(await band.find({ type: 'Text', text: /^ctx · pointers 0/ })).toBeDefined()
+  await band.unmount()
+  const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ type: 'Text', text: /to join your team's shared hub: \/plugin configure ctx@nev-dru$/ })).toBeDefined()
+  await pane.unmount()
+})
+
+test('a person who already has a team hub is not told how to join one', async ($, on) => {
+  mock.store(on)
+  await start($, on, () => ({ value: { exitCode: 0, stdout: ADDED, stderr: '' } }), STATUS_TEAM_HUB)
+  const band = await $.ui.mount(BAND)
+  expect(await band.find({ type: 'Text', text: /^ctx · pointers 0/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: JOIN_HINT })).toBeUndefined()
+  await band.unmount()
+})
+
+test('a setting that names a hub is never answered with how to join one', { options: { hub_address: ADDRESS } }, async ($, on) => {
+  mock.store(on)
+  await start($, on, () => ({ value: { exitCode: 1, stdout: '', stderr: REFUSED } }), STATUS_NO_TEAM_HUB)
+  const band = await $.ui.mount(BAND)
+  expect(await band.find({ type: 'Text', text: /^ctx · shared hub not joined: no git sign-in for gitlab\.com · pointers 0/ })).toBeDefined()
+  await band.unmount()
+  const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ type: 'Text', text: JOIN_HINT })).toBeUndefined()
+  await pane.unmount()
 })
