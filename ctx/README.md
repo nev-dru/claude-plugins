@@ -11,13 +11,13 @@ A plugin (skills + a mod) over the `ctx` CLI and a team knowledge hub. It puts t
 
 No sign-in is needed. The first `ctx` command downloads the program for your computer (macOS on Apple silicon or Intel, Linux on x86-64) from this repository's public releases and checks it against the checksum the plugin carries.
 
-When you enable the plugin it asks one optional question: the git address of a hub your team shares. Leave it empty to start with your own notes only.
+The plugin has one optional setting, **Shared hub address**: the git address of a hub your team shares. Installing does not ask for it, and while it is empty you start with your own notes only.
 
 ## Join a shared hub
 
 A hub is a git repository of notes, on GitHub, GitLab or any other host git can reach. Everyone who registers the same repository searches the same notes, and a note one person shares reaches the others at their next sync.
 
-- Give the hub's git address as the plugin's **Shared hub address**, when you enable the plugin or later with `claude plugin configure ctx@nev-dru`. The next session registers it as an editable team hub that asks before it shares a note.
+- Give the hub's git address as the plugin's **Shared hub address**: run `/plugin configure ctx@nev-dru` in Claude Code, or install from a shell with `claude plugin install ctx@nev-dru --config hub_address=<address>`. The next session registers it as an editable team hub that asks before it shares a note.
 - Or run `ctx hub add <address> --editable` yourself. Without `--editable` the hub is read-only.
 
 `ctx hub list` shows the hubs on this computer, and `ctx search "<words>"` covers all of them.
