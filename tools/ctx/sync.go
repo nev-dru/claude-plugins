@@ -157,21 +157,28 @@ func isClone(dir string) bool {
 	return dirExists(filepath.Join(dir, ".git")) || fileExists(filepath.Join(dir, ".git"))
 }
 
+// clonePrefix starts the name of a folder beside a hub's that holds its clone in the making.
+func clonePrefix(dir string) string { return "." + filepath.Base(dir) + ".clone-" }
+
+// sweepCutOffClones removes what a clone that was cut off left beside the hub's folder. It runs at every fetch,
+// because a hub that joined at the next try is never cloned again. A git that outlived its ctx may still write
+// there, so only a folder untouched for an hour goes.
+func sweepCutOffClones(dir string) {
+	parent, prefix := filepath.Dir(dir), clonePrefix(dir)
+	ents, _ := os.ReadDir(parent)
+	for _, e := range ents {
+		if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), prefix) && time.Since(info.ModTime()) > time.Hour {
+			os.RemoveAll(filepath.Join(parent, e.Name()))
+		}
+	}
+}
+
 // cloneHub clones beside the target and renames the clone once git has finished. A caller with a time limit can
 // end ctx in the middle of a clone; cloned in place, the half-written folder would read as a finished clone to
 // every later run.
 func cloneHub(h Hub, dir string) string {
-	parent, prefix := filepath.Dir(dir), "."+filepath.Base(dir)+".clone-"
+	parent, prefix := filepath.Dir(dir), clonePrefix(dir)
 	os.MkdirAll(parent, 0o755)
-	// What a clone that was cut off left behind. A git that outlived its ctx may still write there, so only a
-	// folder untouched for an hour goes.
-	if ents, err := os.ReadDir(parent); err == nil {
-		for _, e := range ents {
-			if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), prefix) && time.Since(info.ModTime()) > time.Hour {
-				os.RemoveAll(filepath.Join(parent, e.Name()))
-			}
-		}
-	}
 	tmp, err := os.MkdirTemp(parent, prefix)
 	if err != nil {
 		return "offline"
@@ -192,6 +199,7 @@ func cloneHub(h Hub, dir string) string {
 // returns the hub's state and never merges, rebases or stashes, and never moves a branch other than h.Branch.
 func fetchHub(h Hub) string {
 	dir := h.Root()
+	sweepCutOffClones(dir)
 	if !isClone(dir) {
 		if ents, _ := os.ReadDir(dir); len(ents) > 0 {
 			return "not-a-clone"

@@ -218,8 +218,8 @@ func TestHelperHubAdd(t *testing.T) {
 }
 
 // The plugin's mod ends a join at its time limit, which can stop ctx in the middle of a clone. What git had
-// written by then must not pass for the hub's clone: the next add clones afresh, and what the cut-off clone
-// left is removed once it is old.
+// written by then must not pass for the hub's clone: the next add clones afresh. What the cut-off clone left
+// stays while a git that outlived its ctx could still write there, and goes at a later fetch of the hub.
 func TestHubAddAfterACloneThatWasCutOff(t *testing.T) {
 	url, _ := gitOrigin(t, map[string]string{"a.md": "# A\nText.\n"})
 	syncHome(t)
@@ -257,22 +257,22 @@ func TestHubAddAfterACloneThatWasCutOff(t *testing.T) {
 	if len(left) != 1 {
 		t.Fatalf("the cut-off clone was expected beside the hub's folder: %v", left)
 	}
-	old := time.Now().Add(-2 * time.Hour)
-	os.Chtimes(left[0], old, old)
 	if err := hubCommand([]string{"add", url, "--name", "shared"}); err != nil {
 		t.Fatalf("add after the cut-off: %v", err)
 	}
 	if !indexKeys(t)["shared:a.md"] {
 		t.Fatal("the hub added after the cut-off is not indexed")
 	}
-	if ents, _ := os.ReadDir(hubsDir()); len(ents) == 0 {
-		t.Fatal("no hub folder")
-	} else {
-		for _, e := range ents {
-			if strings.Contains(e.Name(), ".clone-") {
-				t.Fatalf("what the cut-off clone left is still there: %s", e.Name())
-			}
-		}
+	if !dirExists(left[0]) {
+		t.Fatal("what the cut-off clone left went while a git could still write there")
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(left[0], old, old)
+	if _, err := syncHubs(syncOpts{Fetch: true}); err != nil {
+		t.Fatal(err)
+	}
+	if dirExists(left[0]) {
+		t.Fatalf("what the cut-off clone left is still there after a later fetch: %s", left[0])
 	}
 }
 
