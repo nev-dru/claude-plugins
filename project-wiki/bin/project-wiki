@@ -7,5 +7,6 @@ for version in 3.15 3.14 3.13 3.12 3.11; do
   python=$(command -v "python$version" || true)
 done
 [ -n "$python" ] || python=$(command -v python3) || { echo "project-wiki: Python 3.9 or later is needed, and there is no python3." >&2; exit 2; }
-"$python" -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "project-wiki: Python 3.9 or later is needed; $python is older." >&2; exit 2; }
-PYTHONPATH="$here/lib" PYTHONDONTWRITEBYTECODE=1 exec "$python" -m project_wiki "$@"
+"$python" -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "project-wiki: Python 3.9 or later is needed; $python is older." >&2; exit 2; }
+# -I, and not -m: the folder this runs in can hold received files, and Python would load a csv.py from there as its own.
+exec "$python" -I -B -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from project_wiki.__main__ import main; sys.exit(main())' "$here/lib" "$@"
