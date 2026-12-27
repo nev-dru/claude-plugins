@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.0
+## 0.13.0
 
 The unattended session-close review is removed. `/ctx:promote` always runs with you in the session.
 
