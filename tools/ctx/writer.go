@@ -38,7 +38,7 @@ type renderedNote struct {
 var personalKinds = []string{"preference", "fact", "note"}
 
 // reservedFields are written by ctx itself; a plan may not set them.
-var reservedFields = map[string]bool{"id": true, "title": true, "kind": true, "schema": true, "copy": true, "tier": true}
+var reservedFields = map[string]bool{"id": true, "kind": true, "schema": true, "copy": true, "tier": true}
 
 // agentFields are the kb/v1 properties a team entry may carry besides the ones ctx writes (schema.json).
 var agentFields = []string{"summary", "status", "owners", "applies_to", "labels", "sources", "date", "supersedes", "related", "cites"}
@@ -105,6 +105,12 @@ func (t writeTarget) render(c PlanCopy, id, stamp string, taken map[string]bool,
 	}
 	f := map[string]any{}
 	for k, v := range c.Fields {
+		if k == "title" { // a HUB.md lists title under require, so a plan may repeat it here
+			if v != c.Title {
+				return renderedNote{}, fmt.Errorf("fields.title differs from the copy's title: give the title once, beside kind")
+			}
+			continue
+		}
 		if reservedFields[k] {
 			return renderedNote{}, fmt.Errorf("field %q is set by ctx", k)
 		}

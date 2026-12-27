@@ -18,6 +18,7 @@ type PlanRow struct {
 	Key     string      `json:"key"`
 	Op      string      `json:"op"` // new | update | supersede | dispute
 	Target  string      `json:"target,omitempty"`
+	Origin  string      `json:"origin,omitempty"` // the origin signals gave the item: it can add a widen, never clear one
 	Copies  []PlanCopy  `json:"copies"`
 	Picked  bool        `json:"picked,omitempty"`   // the user named this row: a hub set to confirm every change takes it
 	WidenOK bool        `json:"widen_ok,omitempty"` // the user said yes to this row's move from a private hub to a team one
@@ -360,7 +361,7 @@ func (a *applier) check(h Hub, st scanTarget, where, content, originText string,
 		return fmt.Errorf("%s: %s", where, strings.Join(blocked, "; "))
 	}
 	if h.Visibility == "team" && originText != "" {
-		if copyOrigin(a.db, originText) {
+		if namesPrivateHub(a.hubs, r.Origin) || copyOrigin(a.db, originText) {
 			if !r.WidenOK {
 				return fmt.Errorf("widens from a private hub into %s: needs an explicit yes for row %s", h.Name, r.Key)
 			}
