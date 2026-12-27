@@ -1,4 +1,5 @@
-"""The rule: each source is saved unchanged with its version, date and read state. When a newer version arrives, its
+"""The rule: each source is saved unchanged with its version, date and read state. A wrong date or title is corrected
+where it stands, because the only other way would be to delete saved files. When a newer version arrives, its
 added, changed and removed pieces are listed, and each page that rests on a changed or removed one is marked.
 
 prd-v2.docx differs from prd-v1.docx by the edits that files/src/make_prd.py names, and requirements-v2.xlsx from
@@ -34,21 +35,66 @@ class Saving(WikiTest):
     def test_the_same_file_again_changes_nothing(self):
         self.add("prd-v1.docx")
         before = self.everything()
-        self.assertIn("saved already, as prd version 1", self.add("prd-v1.docx", origin="email"))
+        said = self.add("prd-v1.docx", origin="email", doc="lockers")
+        for told in ("saved already, as prd version 1. Nothing changed.", "It stays under sources/confluence/", "Its name stays 'prd'"):
+            self.assertIn(told, said)
         self.assertEqual(self.everything(), before)
+
+    def test_a_wrong_date_or_title_is_corrected_where_it_stands(self):
+        call = self.copy("meeting.txt", "call.txt")
+        self.assertIn("Dated 2026-04-01 (the file's time on disk). If the document says another date, add the file again with --date.", self.add(call, origin="meeting"))
+        run("read", self.project, "call", "all")
+        self.page("decisions/codes-work-offline.md", "Doors take a stored code [[call#p5]], from [[2026-04-01-call-v1|the weekly call]].")
+        pieces = self.pieces("call")
+        self.assertIn("'2026-3-5' is not written like 2026-03-02", run("add", self.project, call, "--origin", "meeting", "--date", "2026-3-5")[1])
+
+        right = {"date": "2026-03-05", "title": "Lockers, weekly call", "url": "https://wiki.example.org/calls", "their_version": "2"}
+        said = self.add(call, origin="meeting", **right)
+        self.assertIn("Corrected date: 2026-03-05 (before: 2026-04-01)\n  Corrected title: Lockers, weekly call (before: call)\n", said)
+        self.assertNotIn("Nothing changed", said)
+        page, = (self.project / "sources/meeting").glob("*.md")
+        self.assertEqual(page.name, "2026-03-05-call-v1.md")
+        self.assertIn("\n# Lockers, weekly call, version 1\n", page.read_text())
+        self.assertEqual({k: self.facts(page)[k] for k in ("date", "date_from", "title", "origin_url", "their_version", "read_state")}, {
+            "date": "2026-03-05", "date_from": "given after it was saved", "title": "Lockers, weekly call", "origin_url": "https://wiki.example.org/calls",
+            "their_version": "2", "read_state": "read"})
+        self.assertEqual({k: self.facts("pieces/call.md")[k] for k in ("title", "summary", "source")}, {
+            "title": "Lockers, weekly call", "summary": "Version 1 of 2026-03-05, from meeting, in 9 pieces", "source": "[[2026-03-05-call-v1]]"})
+        self.assertEqual(self.pieces("call"), pieces)
+        self.assertIn("from [[2026-03-05-call-v1|the weekly call]]", (self.project / "decisions/codes-work-offline.md").read_text())
+        self.assertEqual([name for name, data in self.everything().items() if b"2026-04-01-call-v1" in data], [], "a link to the old name is left")
+        status, said = run("check", self.project)
+        self.assertEqual(status, 0, said)
+        before = self.everything()
+        self.assertIn("Nothing changed.", self.add(call, origin="meeting", **right))
+        self.assertEqual(self.everything(), before)
+
+    def test_a_stopped_correction_is_completed_by_giving_it_again(self):
+        call = self.copy("meeting.txt", "call.txt")
+        self.add(call, origin="meeting")
+        for page in ("call.md", "timeline.md", "2026-03-05-call-v1.md"):
+            with self.subTest(stopped_before=page):
+                with self.stopped_before(page):
+                    self.add(call, origin="meeting", date="2026-03-05")
+        self.add(call, origin="meeting", date="2026-03-05")
+        self.assertEqual([p.name for p in (self.project / "sources/meeting").glob("*.md")], ["2026-03-05-call-v1.md"])
+        self.assertEqual(self.facts("sources/meeting/2026-03-05-call-v1.md")["date"], "2026-03-05")
+        self.assertEqual([name for name, data in self.everything().items() if b"2026-04-01-call-v1" in data], [])
 
     @unittest.skipUnless(READS_PDF, "the bundled PDF library needs Python 3.11")
     def test_a_pdf_saved_with_an_old_python_is_converted_by_adding_it_again(self):
+        file = self.copy("retention.pdf", "retention.pdf")
         with mock.patch("project_wiki.pdf.sys", SimpleNamespace(version_info=(3, 9, 6))):
-            self.add("retention.pdf")
+            self.assertIn("Dated 2026-04-01 (the file's time on disk)", self.add(file))
             self.page("requirements/deletion.md", "The policy [[retention#p1]] says how long.")
-            self.assertIn("Still not converted: The whole file: Reading a PDF needs Python 3.11 or later, and this is 3.9.", self.add("retention.pdf"))
-        said = self.add("retention.pdf")
+            self.assertIn("Still not converted: The whole file: Reading a PDF needs Python 3.11 or later, and this is 3.9.", self.add(file))
+        said = self.add(file)
         self.assertIn("retention.pdf: saved already, as retention version 1, and converted again now", said)
         self.assertIn("- requirements/deletion.md: p1\n", said)
         self.assertIn("RET-1", [p.get("id") for p in self.pieces("retention").values()])
         page, = (self.project / "sources/confluence").glob("*-retention-v1.md")
         self.assertNotIn("needs Python 3.11", page.read_text())
+        self.assertEqual([self.facts(page)[k] for k in ("title", "date", "date_from")], ["How long we keep pickup data", "2026-12-27", "in the file"])
         self.assertEqual((self.facts(page)["read_state"], self.facts(page)["piece_count"]), ("not read", str(len(self.pieces("retention")))))
         self.assertIn("requirements/deletion.md:8: there is no piece retention#p1", run("check", self.project)[1])
 
@@ -218,6 +264,11 @@ class NewerVersion(WikiTest):
         self.assertIn("version 1 of 2026-03-02", said)
         self.assertIn("REQ-4: The borrower gets one reminder", said)
         self.assertIn("for 48 hours", said)
+        now = self.facts("sources/confluence/2026-03-16-prd-v2.md"), self.facts("pieces/prd.md")
+        self.add("prd-v1.docx", date="2026-02-27")
+        self.assertIn("version 1 of 2026-02-27", run("show", self.project, "prd-v1#p13")[1])
+        self.assertEqual(self.facts("pieces/earlier/prd-v1.md")["source"], "[[2026-02-27-prd-v1]]")
+        self.assertEqual((self.facts("sources/confluence/2026-03-16-prd-v2.md"), self.facts("pieces/prd.md")), now)
 
     def test_a_piece_names_the_pages_that_rest_on_it(self):
         # Pages link to pieces only, so the way back from a piece has to be looked up.

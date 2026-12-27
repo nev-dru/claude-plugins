@@ -9,7 +9,7 @@ from pathlib import Path
 from . import VERSION, Problem, pages
 from .check import Result, _Sources, check, check_page
 from .pieces import Piece, ranges, read_ranges, tidy
-from .wiki import Saved, Wiki, changes_text, count_of, new, read, write
+from .wiki import ON_DISK, Saved, Wiki, changes_text, count_of, new, read, write
 
 MOST_LETTERS = 24_000  # Claude Code cuts a command's output at 30,000
 
@@ -79,7 +79,8 @@ def run_add(args) -> int:
 
 def _tell(saved: Saved) -> None:
     if saved.already:
-        print(f"{saved.file}: saved already, as {saved.doc} version {saved.version}. Nothing changed.")
+        print(f"{saved.file}: saved already, as {saved.doc} version {saved.version}." + ("" if saved.corrected else " Nothing changed."))
+        _tell_facts(saved)
         if saved.kept:
             print(f"  Converting it again now would change or drop {saved.kept}. Pages can rest on these, so the saved pieces stay as they are. "
                   f"If you want the new ones, export the document anew and add that with --replaces {saved.doc}.")
@@ -87,8 +88,8 @@ def _tell(saved: Saved) -> None:
         return
     how = f"saved already, as {saved.doc} version {saved.version}, and converted again now" if saved.again else f"saved as {saved.doc} version {saved.version}"
     print(f"{saved.file}: {how}: {count_of(saved.count, 'piece')}, in pieces/{saved.doc}.md")
-    for warning in saved.warnings:
-        print(f"  Warning: {warning}")
+    _tell_facts(saved)
+    print(f"  Dated {saved.date} ({saved.date_from})." + (" If the document says another date, add the file again with --date." if saved.date_from == ON_DISK else ""))
     if saved.notes:
         print("  Not converted:")
         print("\n".join(f"  - {note}" for note in saved.notes))
@@ -102,6 +103,13 @@ def _tell(saved: Saved) -> None:
         print("Marked check_again, because they point at pieces that changed or are gone:")
         print("\n".join(f"- {page}: {', '.join(numbers)}" for page, numbers in saved.marked.items()))
     print()
+
+
+def _tell_facts(saved: Saved) -> None:
+    for what in saved.corrected:
+        print(f"  Corrected {what}")
+    for warning in saved.warnings:
+        print(f"  Warning: {warning}")
 
 
 def _shown(piece: Piece, unread: bool = False) -> str:
@@ -251,7 +259,8 @@ def _arguments() -> argparse.ArgumentParser:
     one.add_argument("--title", required=True)
     one.add_argument("--about", required=True, help="one sentence that tells this project from others like it")
     one.add_argument("--applies-to", action="append", metavar="WHAT", help="what belongs to it, such as repo:locker-service or jira:LOCK-*; can be given again")
-    one = command("add", run_add, "Save files unchanged, cut them into numbered pieces, and compare a newer version with the one before.")
+    one = command("add", run_add, "Save files unchanged, cut them into numbered pieces, and compare a newer version with the one before. "
+                  "On a file that is saved already, --date, --title, --url and --their-version correct what its page says.")
     one.add_argument("files", nargs="+", metavar="file")
     one.add_argument("--origin", required=True, help="where the files come from, such as confluence, jama, jira, email or meeting")
     one.add_argument("--replaces", default="", metavar="DOCUMENT", help="this file is a newer version of that saved document")

@@ -73,6 +73,7 @@ A page points at a piece as `[[prd#p9]]`. The numbers stay when a newer version 
 - An old `.xls` or `.doc`, a file with a password, and any other format are saved and named as not converted. Export them again as `.xlsx`, `.docx` or PDF.
 - Struck-out words stand between `~~` marks. Where a file crosses out in a way the program cannot follow, such as an Excel rule about a cell's value, it says so. A style sheet beside an HTML page is not read. Comments and hidden text are pieces of their own, marked as such.
 - The addresses behind links are counted and not copied. The saved file has them.
+- `add` prints the date it took for each file and where from. A wrong date, title, address or version name is corrected by adding the same file again with `--date`, `--title`, `--url` or `--their-version`. The pieces and the links to them stay.
 - Add a file again after you installed a newer Python, put a missing picture beside it, or want to name its ID column: it is converted anew under the same version, and its pieces keep their numbers. When that would change the words of a saved piece, the saved pieces stay, and the program says which ones and what you can do.
 
 Each saved file's page has a list "Not converted". The program lists what it notices; look at the document itself before you rest something important on a piece.
@@ -95,7 +96,7 @@ The skill runs it for you. It also works by hand from the plugin's folder: `bin/
 | Command | What it does |
 |---|---|
 | `list`, `new` | the projects in the wiki folder; start one |
-| `add` | save files and cut them into pieces; `--replaces prd` for a newer version |
+| `add` | save files and cut them into pieces; `--replaces prd` for a newer version; the same file again to correct its date or title |
 | `pieces`, `show` | read a document's pieces; read single pieces, the pages that point at them, and two versions side by side |
 | `read`, `picture-text` | note what was read; save the words of a picture |
 | `check` | every pointer names a real piece, every quote stands in its piece, and no source was changed |

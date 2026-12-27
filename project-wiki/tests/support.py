@@ -1,11 +1,13 @@
 """A scratch wiki for the tests, driven through the program's own command line."""
 import contextlib
 import io
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -84,6 +86,8 @@ class WikiTest(unittest.TestCase):
         path = self.scratch / to
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FILES / name, path)
+        noon = datetime(2026, 4, 1, 12).timestamp()  # a checkout gives every file its own day
+        os.utime(path, (noon, noon))
         return path
 
     def changed(self, name: str, part: str, old: str, new: str) -> Path:
