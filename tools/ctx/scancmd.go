@@ -25,6 +25,7 @@ type scanInput struct {
 	Text      string
 	Allowed   map[string]bool // fingerprints the user allowed
 	Confirmed bool            // a confirmed widen: the origin check does not apply
+	Accepted  []string        // for a commit message: titles in the commit whose widen the user confirmed
 }
 
 // scanOut is where ctx scan prints its JSON; tests capture it.
@@ -40,7 +41,7 @@ func runScan(st scanTarget, db *sql.DB, ins []scanInput) ([]Hit, error) {
 			return nil, err
 		}
 		if db != nil && st.Hub.Visibility == "team" && !in.Confirmed {
-			if copyOrigin(db, in.Text) {
+			if copyOrigin(db, withoutTitles(in.Text, in.Accepted)) {
 				hits = append(hits, Hit{Check: "origin", Rule: "private-origin", Where: in.Where,
 					Excerpt: "text copied from a private hub", Fingerprint: hitFingerprint("private-origin", in.Where)})
 			}
@@ -88,19 +89,24 @@ func scanCommand(args []string, indexFlag string) (int, error) {
 		return 2, err
 	}
 	var ins []scanInput
+	var accepted []string
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			return 2, err
 		}
-		ins = append(ins, scanInput{Where: filepath.ToSlash(f), Text: string(b), Allowed: allows, Confirmed: confirmed[filepath.ToSlash(f)]})
+		in := scanInput{Where: filepath.ToSlash(f), Text: string(b), Allowed: allows, Confirmed: confirmed[filepath.ToSlash(f)]}
+		if fm, _, ok := parseFrontmatter(in.Text); ok && in.Confirmed {
+			accepted = append(accepted, str(fm["title"]))
+		}
+		ins = append(ins, in)
 	}
 	for _, f := range texts {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			return 2, err
 		}
-		ins = append(ins, scanInput{Where: "text " + filepath.Base(f), Text: string(b), Allowed: allows})
+		ins = append(ins, scanInput{Where: "text " + filepath.Base(f), Text: string(b), Allowed: allows, Accepted: accepted})
 	}
 	if *rangeDir != "" {
 		r, err := rangeInputs(*rangeDir, target.Branch)
@@ -238,7 +244,7 @@ func trailerAllows(msg string) (map[string]bool, bool) {
 				allows[f[0]] = true
 			}
 		}
-		if l == "Widened-From: private (confirmed)" {
+		if l == widenTrailer {
 			widened = true
 		}
 	}
