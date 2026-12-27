@@ -62,6 +62,23 @@ func TestParseHubSpec(t *testing.T) {
 	}
 }
 
+func TestHubSpecBlockAndBelongs(t *testing.T) {
+	s, err := parseHubSpec("---\nhub: orbit\nblock: ['(?i)project falcon']\n---\n# Orbit\n\n## What belongs here\n- Orbit decisions (ORB-*)\n- Not here: Go advice\n\n## Filing rules\n- One per file\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Block) != 1 || s.Block[0] != "(?i)project falcon" {
+		t.Fatalf("block %v", s.Block)
+	}
+	if got := s.belongs(); got != "- Orbit decisions (ORB-*)\n- Not here: Go advice" {
+		t.Fatalf("belongs %q", got)
+	}
+	var none *HubSpec
+	if none.belongs() != "" {
+		t.Fatal("nil spec")
+	}
+}
+
 func TestVaultHubReadsKindsTitlesAndWikilinks(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "HUB.md"), sampleHubMD)

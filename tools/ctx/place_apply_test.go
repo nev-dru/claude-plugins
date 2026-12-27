@@ -117,22 +117,21 @@ func readFM(t *testing.T, p string) (map[string]any, string) {
 
 func TestApplyWritesEachHubInItsFormat(t *testing.T) {
 	fx := newApplyFx(t)
-	res := fx.apply(t, PlanRow{Key: "3", Op: "new", Picked: true, Copies: []PlanCopy{
-		orbitCopy("Retry budget is 7 attempts", "Full jitter, capped at 90 s."),
-		teamCopy("Orbit sync retries 7 times", "Retry budget for sync pushes."),
-	}})
-	if len(res.Refused) != 0 || len(res.Written["orbit"]) != 2 || len(res.Written["team"]) != 1 {
+	res := fx.apply(t,
+		PlanRow{Key: "3", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Retry budget is 7 attempts", "Full jitter, capped at 90 s.")}},
+		PlanRow{Key: "4", Op: "new", Copies: []PlanCopy{teamCopy("Token rotation is monthly", "The rota names who rotates it.")}},
+		PlanRow{Key: "5", Op: "new", Copies: []PlanCopy{{Hub: "personal", Kind: "fact", Title: "Uses a standing desk", Body: "Since 2026.", Fields: map[string]any{"summary": "Standing desk."}}}})
+	if len(res.Refused) != 0 || len(res.Written["orbit"]) != 2 || len(res.Written["team"]) != 1 || len(res.Written["personal"]) != 1 {
 		t.Fatalf("%+v", res)
 	}
-	ofm, obody := readFM(t, filepath.Join(fx.orbitDir, "decisions", "2026-10-20-retry-budget-is-7-attempts.md"))
-	tfm, tbody := readFM(t, filepath.Join(fx.teamDir, res.Written["team"][0]))
-	if ofm["id"] != tfm["id"] {
-		t.Fatalf("linked copies share one id: %v %v", ofm["id"], tfm["id"])
-	}
-	og, oh, ok1 := parseCopyStamp(str(ofm["copy"]))
-	tg, th, ok2 := parseCopyStamp(str(tfm["copy"]))
-	if !ok1 || !ok2 || og != tg || oh != bodyHash(obody) || th != bodyHash(tbody) {
-		t.Fatalf("one generation, each copy's own body hash: %v %v", ofm["copy"], tfm["copy"])
+	for _, c := range []struct{ file, title, body string }{
+		{filepath.Join(fx.orbitDir, "decisions", "2026-10-20-retry-budget-is-7-attempts.md"), "Retry budget is 7 attempts", "Full jitter, capped at 90 s.\n"},
+		{filepath.Join(fx.teamDir, res.Written["team"][0]), "Token rotation is monthly", "The rota names who rotates it.\n"},
+		{filepath.Join(fx.persDir, res.Written["personal"][0]), "Uses a standing desk", "Since 2026.\n"},
+	} {
+		if fm, body := readFM(t, c.file); fm["title"] != c.title || body != c.body {
+			t.Errorf("%s holds its row's note: %v %q", c.file, fm, body)
+		}
 	}
 	tl, _ := os.ReadFile(filepath.Join(fx.orbitDir, "timeline.md"))
 	if !strings.Contains(string(tl), "- 2026-10-20 [[2026-10-20-retry-budget-is-7-attempts]] Retry budget is 7 attempts") {
@@ -141,11 +140,6 @@ func TestApplyWritesEachHubInItsFormat(t *testing.T) {
 	man, _ := os.ReadFile(filepath.Join(fx.env.PendingDir, "orbit.manifest"))
 	if !strings.Contains(string(man), filepath.Join("decisions", "2026-10-20-retry-budget-is-7-attempts.md")+"\t3\t0") || !strings.Contains(string(man), "timeline.md\t3\t0") {
 		t.Fatalf("manifest: %q", man)
-	}
-	one := fx.apply(t, PlanRow{Key: "4", Op: "new", Copies: []PlanCopy{{Hub: "personal", Kind: "fact", Title: "Uses a standing desk", Body: "Since 2026.", Fields: map[string]any{"summary": "Standing desk."}}}})
-	pfm, _ := readFM(t, filepath.Join(fx.persDir, one.Written["personal"][0]))
-	if _, has := pfm["copy"]; has {
-		t.Fatal("a single copy carries no copy stamp")
 	}
 }
 
@@ -293,14 +287,21 @@ func TestApplyAnswersForEveryRow(t *testing.T) {
 	}
 }
 
+// A row can write several files: here the replacement, its timeline line and the note it replaces, in another hub.
 func TestApplyIsAllOrNothingPerRow(t *testing.T) {
 	fx := newApplyFx(t)
-	bad := orbitCopy("Half written", "x")
-	bad.Kind = "nope"
-	res := fx.apply(t, PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{teamCopy("Half written", "x"), bad}})
+	fx.apply(t, PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Retry budget", "Seven.")}})
+	gitIn(t, fx.orbitDir, "add", ".")
+	gitIn(t, fx.orbitDir, "commit", "-q", "-m", "first")
+	fx.reindex(t)
+	old := filepath.Join(fx.orbitDir, "decisions", "2026-10-20-retry-budget.md")
+	fm, _ := readFM(t, old)
+	addToFile(t, old, "an edit of my own, not committed\n")
+	fx.env.PendingDir = t.TempDir() // another session: the file is the user's, not one this session wrote
+	res := fx.apply(t, PlanRow{Key: "2", Op: "supersede", Target: "orbit/" + str(fm["id"]), Copies: []PlanCopy{teamCopy("Retry budget is nine", "Nine.")}})
 	ents, _ := os.ReadDir(filepath.Join(fx.teamDir, "entries"))
-	if len(res.Refused) != 1 || len(ents) != 0 {
-		t.Fatalf("one failing copy writes none of the row: %+v, %d team files", res, len(ents))
+	if len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "uncommitted") || len(res.Written) != 0 || len(ents) != 0 {
+		t.Fatalf("the replacement is not written when the old note cannot be marked: %+v, %d team files", res, len(ents))
 	}
 }
 
@@ -319,14 +320,6 @@ func TestApplyRefusesDirtyTargetAndManagedClone(t *testing.T) {
 	}
 }
 
-func TestApplyRefusesDuplicateHubInRow(t *testing.T) {
-	fx := newApplyFx(t)
-	res := fx.apply(t, PlanRow{Key: "1", Op: "new", Copies: []PlanCopy{teamCopy("A", "a"), teamCopy("B", "b")}})
-	if len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "twice") {
-		t.Fatalf("%+v", res)
-	}
-}
-
 func TestApplyFailsClosedOnScannerError(t *testing.T) {
 	fx := newApplyFx(t)
 	newSecretScanner = func() (secretScanner, error) { return failingScanner{}, nil }
@@ -341,25 +334,18 @@ func TestApplyFailsClosedOnScannerError(t *testing.T) {
 
 func TestApplyUpdateSupersedeDispute(t *testing.T) {
 	fx := newApplyFx(t)
-	first := fx.apply(t, PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Retry budget", "Seven."), teamCopy("Retry budget", "Seven.")}})
-	gitIn(t, fx.orbitDir, "add", ".") // what ctx-promote commit does; apply refuses files with uncommitted changes
-	gitIn(t, fx.orbitDir, "commit", "-q", "-m", "first")
+	first := fx.apply(t, PlanRow{Key: "1", Op: "new", Copies: []PlanCopy{teamCopy("Retry budget", "Seven.")}})
 	fx.reindex(t)
 	tfm, _ := readFM(t, filepath.Join(fx.teamDir, first.Written["team"][0]))
 	id := str(tfm["id"])
-	oldGen, _, _ := parseCopyStamp(str(tfm["copy"]))
 
-	if res := fx.apply(t, PlanRow{Key: "2", Op: "update", Target: "team/" + id, Copies: []PlanCopy{teamCopy("Retry budget", "Eight.")}}); len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "orbit") {
-		t.Fatalf("an update needs every editable copy: %+v", res)
-	}
-	res := fx.apply(t, PlanRow{Key: "3", Op: "update", Target: "team/" + id, Picked: true, Copies: []PlanCopy{orbitCopy("Retry budget", "Eight."), teamCopy("Retry budget", "Eight.")}})
+	res := fx.apply(t, PlanRow{Key: "3", Op: "update", Target: "team/" + id, Copies: []PlanCopy{teamCopy("Retry budget", "Eight.")}})
 	if len(res.Refused) != 0 {
 		t.Fatalf("%+v", res)
 	}
 	tfm2, tbody := readFM(t, filepath.Join(fx.teamDir, first.Written["team"][0]))
-	newGen, h, _ := parseCopyStamp(str(tfm2["copy"]))
-	if str(tfm2["id"]) != id || newGen <= oldGen || h != bodyHash(tbody) || !strings.Contains(tbody, "Eight.") {
-		t.Fatalf("update rewrites in place with a new generation: %v", tfm2)
+	if str(tfm2["id"]) != id || tbody != "Eight.\n" {
+		t.Fatalf("update rewrites in place: %v %q", tfm2, tbody)
 	}
 	fx.reindex(t)
 

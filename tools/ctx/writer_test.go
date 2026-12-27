@@ -32,10 +32,9 @@ func orbitTarget(t *testing.T) writeTarget {
 }
 
 func TestRenderTeamEntry(t *testing.T) {
-	stamp := copyStamp("01M4C2ABCDEFGHJKMNPQRSTVWX", "Why.\n")
 	n, err := teamTarget(t).render(PlanCopy{Hub: "team", Kind: "decision", Title: "Orbit sync retries 7 times", Body: "Why.",
 		Fields: map[string]any{"summary": "Retry budget for sync pushes.", "owners": []any{"team:rumba"}, "sources": []any{"https://x/1"}}},
-		testID, stamp, map[string]bool{}, writeNow)
+		testID, map[string]bool{}, writeNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,12 +42,12 @@ func TestRenderTeamEntry(t *testing.T) {
 		t.Fatalf("rel %s", n.Rel)
 	}
 	fm, body, ok := parseFrontmatter(n.Content)
-	if !ok || fm["schema"] != "kb/v1" || fm["id"] != testID || fm["status"] != "active" || fm["copy"] != stamp || body != "Why.\n" {
+	if !ok || fm["schema"] != "kb/v1" || fm["id"] != testID || fm["status"] != "active" || body != "Why.\n" {
 		t.Fatalf("%v %q\n%s", fm, body, n.Content)
 	}
 	c := n.Content
 	if !(strings.Index(c, "schema:") < strings.Index(c, "id:") && strings.Index(c, "id:") < strings.Index(c, "kind:") &&
-		strings.Index(c, "summary:") < strings.Index(c, "status:") && strings.Index(c, "sources:") < strings.Index(c, "copy:")) {
+		strings.Index(c, "summary:") < strings.Index(c, "status:") && strings.Index(c, "status:") < strings.Index(c, "sources:")) {
 		t.Fatalf("frontmatter order:\n%s", c)
 	}
 }
@@ -66,7 +65,7 @@ func TestRenderRefusesMissingFieldsAndUnknownKinds(t *testing.T) {
 		{PlanCopy{Kind: "decision", Title: "T", Fields: map[string]any{"summary": "s", "owners": []any{"team:x"}, "sources": []any{"u"}, "id": "X"}}, `field "id" is set by ctx`},
 		{PlanCopy{Kind: "decision", Title: "  ", Fields: base}, "title is empty"},
 	} {
-		if _, err := tt.render(c.copy, testID, "", map[string]bool{}, writeNow); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := tt.render(c.copy, testID, map[string]bool{}, writeNow); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%+v: got %v, want %q", c.copy, err, c.want)
 		}
 	}
@@ -76,7 +75,7 @@ func TestRenderHubFormatPatternAndAppend(t *testing.T) {
 	ot := orbitTarget(t)
 	taken := map[string]bool{}
 	c := PlanCopy{Hub: "orbit", Kind: "decision", Title: "Retry budget is 7 attempts", Body: "Full jitter.", Fields: map[string]any{"status": "active"}}
-	n, err := ot.render(c, testID, "", taken, writeNow)
+	n, err := ot.render(c, testID, taken, writeNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,14 +90,14 @@ func TestRenderHubFormatPatternAndAppend(t *testing.T) {
 		t.Fatalf("%v", fm)
 	}
 	taken["orbit/"+n.Rel] = true
-	n2, err := ot.render(c, "01M4B9ABCDEFGHJKMNPQRSTVWY", "", taken, writeNow)
+	n2, err := ot.render(c, "01M4B9ABCDEFGHJKMNPQRSTVWY", taken, writeNow)
 	if err != nil || n2.Rel != filepath.Join("decisions", "2026-10-20-retry-budget-is-7-attempts-2.md") {
 		t.Fatalf("a taken name gets -2: %s %v", n2.Rel, err)
 	}
-	if _, err := ot.render(PlanCopy{Kind: "source", Title: "Kickoff", Fields: map[string]any{"origin_url": "https://x"}}, testID, "", taken, writeNow); err == nil || !strings.Contains(err.Error(), "origin") {
+	if _, err := ot.render(PlanCopy{Kind: "source", Title: "Kickoff", Fields: map[string]any{"origin_url": "https://x"}}, testID, taken, writeNow); err == nil || !strings.Contains(err.Error(), "origin") {
 		t.Fatalf("a {origin} folder needs fields.origin: %v", err)
 	}
-	s, err := ot.render(PlanCopy{Kind: "source", Title: "Kickoff", Fields: map[string]any{"origin_url": "https://x", "origin": "Meetings"}}, testID, "", taken, writeNow)
+	s, err := ot.render(PlanCopy{Kind: "source", Title: "Kickoff", Fields: map[string]any{"origin_url": "https://x", "origin": "Meetings"}}, testID, taken, writeNow)
 	if err != nil || s.Rel != filepath.Join("sources", "meetings", "2026-10-20-kickoff.md") {
 		t.Fatalf("%s %v", s.Rel, err)
 	}
@@ -110,7 +109,7 @@ func TestRenderPersonal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := wt.render(PlanCopy{Kind: "preference", Title: "Short answers", Body: "Lead with the answer.", Fields: map[string]any{"summary": "Answer first."}}, testID, "", map[string]bool{}, writeNow)
+	n, err := wt.render(PlanCopy{Kind: "preference", Title: "Short answers", Body: "Lead with the answer.", Fields: map[string]any{"summary": "Answer first."}}, testID, map[string]bool{}, writeNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +117,7 @@ func TestRenderPersonal(t *testing.T) {
 	if n.Rel != filepath.Join("entries", testID+".md") || fm["tier"] != "personal" || dateOf(fm["date"]) != "2026-10-20" || fm["kind"] != "preference" {
 		t.Fatalf("%s %v", n.Rel, fm)
 	}
-	if _, err := wt.render(PlanCopy{Kind: "decision", Title: "X", Fields: map[string]any{"summary": "s"}}, testID, "", map[string]bool{}, writeNow); err == nil {
+	if _, err := wt.render(PlanCopy{Kind: "decision", Title: "X", Fields: map[string]any{"summary": "s"}}, testID, map[string]bool{}, writeNow); err == nil {
 		t.Fatal("personal kinds are preference, fact, note")
 	}
 }
@@ -127,7 +126,7 @@ func TestSlugFallsBackToID(t *testing.T) {
 	if s := slugify("🚀 !!!"); s != "" {
 		t.Fatalf("slugify kept %q", s)
 	}
-	n, err := orbitTarget(t).render(PlanCopy{Kind: "decision", Title: "🚀 !!!", Fields: map[string]any{"status": "active"}}, testID, "", map[string]bool{}, writeNow)
+	n, err := orbitTarget(t).render(PlanCopy{Kind: "decision", Title: "🚀 !!!", Fields: map[string]any{"status": "active"}}, testID, map[string]bool{}, writeNow)
 	if err != nil || n.Rel != filepath.Join("decisions", "2026-10-20-"+strings.ToLower(testID)+".md") {
 		t.Fatalf("%s %v", n.Rel, err)
 	}

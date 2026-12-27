@@ -201,6 +201,18 @@ func TestSyncClonesFetchesAndIndexesGitHubs(t *testing.T) {
 	}
 }
 
+func TestCacheFromOlderReaderIsIgnored(t *testing.T) {
+	syncHome(t)
+	writeFile(t, cachePath("vault"), `{"fingerprint":"fp","result":{"notes":[]}}`)
+	if loadCache("vault") != nil {
+		t.Fatal("a cache written by an older reader must be re-read")
+	}
+	saveCache("vault", notesCache{Fingerprint: "fp"})
+	if c := loadCache("vault"); c == nil || c.Reader != readerVersion {
+		t.Fatalf("%+v", c)
+	}
+}
+
 func TestCheckRebuildsOnlyWhenSomethingChanged(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.md"), "# A\n")

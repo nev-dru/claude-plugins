@@ -18,8 +18,8 @@ type PlanRow struct {
 	Key     string      `json:"key"`
 	Op      string      `json:"op"` // new | update | supersede | dispute
 	Target  string      `json:"target,omitempty"`
-	Origin  string      `json:"origin,omitempty"` // the origin signals gave the item: it can add a widen, never clear one
-	Copies  []PlanCopy  `json:"copies"`
+	Origin  string      `json:"origin,omitempty"`   // the origin signals gave the item: it can add a widen, never clear one
+	Copies  []PlanCopy  `json:"copies"`             // exactly one: a note lives in one hub, and a row with more is refused
 	Picked  bool        `json:"picked,omitempty"`   // the user named this row: a hub set to confirm every change takes it
 	WidenOK bool        `json:"widen_ok,omitempty"` // the user said yes to this row's move from a private hub to a team one
 	Redact  []string    `json:"redact,omitempty"`   // fingerprints whose match becomes <redacted>
@@ -77,7 +77,7 @@ type applier struct {
 	warnings []string
 }
 
-// placeApply writes each accepted row's copies, all or nothing per row (hub routing spec §5.2). A refused row
+// placeApply writes each accepted row's note, all or nothing per row (hub routing spec §5.2). A refused row
 // writes nothing and the others go ahead; the error is only for a hub lock another session holds.
 func placeApply(db *sql.DB, hubs []Hub, extras registryExtras, rows []PlanRow, env applyEnv) (applyResult, error) {
 	a := &applier{db: db, hubs: hubs, byName: map[string]Hub{}, extras: extras, env: env, taken: map[string]bool{}}
@@ -148,25 +148,12 @@ func planHubs(rows []PlanRow) []string {
 
 type noteRef struct{ Hub, ID, Path string }
 
-// lookup finds a target note and every hub holding a stamped copy of it.
-func (a *applier) lookup(key string) (noteRef, []noteRef, error) {
+func (a *applier) lookup(key string) (noteRef, error) {
 	var t noteRef
 	if err := a.db.QueryRow(`SELECT hub, id, COALESCE(path,'') FROM entries WHERE key = ?`, key).Scan(&t.Hub, &t.ID, &t.Path); err != nil {
-		return t, nil, fmt.Errorf("no note %s", key)
+		return t, fmt.Errorf("no note %s", key)
 	}
-	holders := []noteRef{t}
-	rows, err := a.db.Query(`SELECT hub, id, COALESCE(path,'') FROM entries WHERE id = ? AND COALESCE(copy,'') <> '' AND hub <> ?`, t.ID, t.Hub)
-	if err != nil {
-		return t, nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var n noteRef
-		if rows.Scan(&n.Hub, &n.ID, &n.Path) == nil {
-			holders = append(holders, n)
-		}
-	}
-	return t, holders, nil
+	return t, nil
 }
 
 // checkout is where a hub's files are written: a --dir worktree, else the hub's own folder. A managed clone is
@@ -218,67 +205,53 @@ func (a *applier) row(r PlanRow) (rowPlan, error) {
 	if len(r.Copies) == 0 {
 		return p, fmt.Errorf("no copies")
 	}
-	seen := map[string]bool{}
-	for _, c := range r.Copies {
-		if seen[c.Hub] {
-			return p, fmt.Errorf("hub %s appears twice in row %s", c.Hub, r.Key)
+	if len(r.Copies) > 1 {
+		var named []string
+		for _, c := range r.Copies {
+			named = append(named, c.Hub)
 		}
-		seen[c.Hub] = true
-		if _, ok := a.byName[c.Hub]; !ok {
-			return p, fmt.Errorf("no hub named %s", c.Hub)
-		}
+		return p, fmt.Errorf("row %s has %d copies (%s), and a note lives in one hub: pick one hub and give the row one copy",
+			r.Key, len(r.Copies), strings.Join(named, ", "))
+	}
+	c := r.Copies[0]
+	if _, ok := a.byName[c.Hub]; !ok {
+		return p, fmt.Errorf("no hub named %s", c.Hub)
 	}
 	allowed := map[string]string{}
 	for _, al := range r.Allows {
 		allowed[al.Fingerprint] = al.Reason
 	}
 	var target noteRef
-	var holders []noteRef
 	if r.Op != "new" {
 		var err error
-		if target, holders, err = a.lookup(r.Target); err != nil {
+		if target, err = a.lookup(r.Target); err != nil {
 			return p, err
 		}
 	}
-	if r.Op == "dispute" {
+	// Written into another hub, an update would leave two notes with one id, of which only one is current.
+	if (r.Op == "update" || r.Op == "dispute") && c.Hub != target.Hub {
+		return p, fmt.Errorf("the copy of this %s must be for hub %s, which holds the note, not for hub %s", r.Op, target.Hub, c.Hub)
+	}
+	id, rel := ulid.Make().String(), ""
+	switch r.Op {
+	case "dispute":
 		return p, a.dispute(r, target, allowed, &p)
-	}
-	id := ulid.Make().String()
-	if r.Op == "update" {
+	case "update":
 		id = target.ID
-		for _, h := range holders {
-			if writableHub(a.byName[h.Hub]) && !seen[h.Hub] {
-				return p, fmt.Errorf("update needs a copy for hub %s, which holds this note", h.Hub)
-			}
-		}
-	}
-	gen := ""
-	if len(r.Copies) > 1 || r.Op == "update" && len(holders) > 1 {
-		gen = ulid.Make().String()
-	}
-	for _, c := range r.Copies {
-		if r.Op == "supersede" {
-			f := map[string]any{}
-			for k, v := range c.Fields {
-				f[k] = v
-			}
-			f["supersedes"] = []any{target.ID}
-			c.Fields = f
-		}
-		var rel string
-		if r.Op == "update" {
-			for _, h := range holders {
-				if h.Hub == c.Hub {
-					var err error
-					if rel, err = a.relIn(h); err != nil {
-						return p, err
-					}
-				}
-			}
-		}
-		if err := a.copyWrites(r, c, id, gen, rel, allowed, &p); err != nil {
+		var err error
+		if rel, err = a.relIn(target); err != nil {
 			return p, err
 		}
+	case "supersede":
+		f := map[string]any{}
+		for k, v := range c.Fields {
+			f[k] = v
+		}
+		f["supersedes"] = []any{target.ID}
+		c.Fields = f
+	}
+	if err := a.copyWrites(r, c, id, rel, allowed, &p); err != nil {
+		return p, err
 	}
 	if r.Op == "supersede" {
 		return p, a.editTarget(target, map[string]any{"status": "deprecated"}, "", "", r, allowed, &p)
@@ -286,8 +259,8 @@ func (a *applier) row(r PlanRow) (rowPlan, error) {
 	return p, nil
 }
 
-// copyWrites renders, redacts, scans and checks one copy, adding its file (and append line) to the row's writes.
-func (a *applier) copyWrites(r PlanRow, c PlanCopy, id, gen, rel string, allowed map[string]string, p *rowPlan) error {
+// copyWrites renders, redacts, scans and checks the row's copy, adding its file (and append line) to the row's writes.
+func (a *applier) copyWrites(r PlanRow, c PlanCopy, id, rel string, allowed map[string]string, p *rowPlan) error {
 	h := a.byName[c.Hub]
 	dir, err := a.checkout(h)
 	if err != nil {
@@ -299,11 +272,7 @@ func (a *applier) copyWrites(r PlanRow, c PlanCopy, id, gen, rel string, allowed
 	}
 	st := newScanTarget(h, a.hubs, a.extras.Block)
 	render := func(c PlanCopy) (renderedNote, error) {
-		stamp := ""
-		if gen != "" {
-			stamp = copyStamp(gen, normBody(c.Body))
-		}
-		n, err := wt.render(c, id, stamp, a.taken, a.env.Now)
+		n, err := wt.render(c, id, a.taken, a.env.Now)
 		if err == nil && rel != "" { // an update rewrites the note where it is and adds no timeline line
 			n.Rel, n.AppendRel = rel, ""
 		}
@@ -357,8 +326,8 @@ func (a *applier) copyWrites(r PlanRow, c PlanCopy, id, gen, rel string, allowed
 // note it changes, before and after ("" when the note is new). Both are judged, because ctx scan reads only what the
 // commit adds: a copied line that filed hides in a longer text would be written without a yes and stop the commit.
 func (a *applier) widens(h Hub, r PlanRow, filed, old, now string) bool {
-	return h.Visibility == "team" && (namesPrivateHub(a.hubs, r.Origin) || addsPrivate(a.db, "", filed, nil) ||
-		old != "" && addsPrivate(a.db, old, now, nil))
+	return h.Visibility == "team" && (namesPrivateHub(a.hubs, r.Origin) || addsPrivate(a.db, "", filed) ||
+		old != "" && addsPrivate(a.db, old, now))
 }
 
 // check applies the deterministic scans, the yes a row that widens needs and the hub's confirm setting to one
@@ -434,9 +403,6 @@ func redactCopy(c PlanCopy, hits []Hit, fps []string) PlanCopy {
 
 // dispute marks the target disputed and appends a dated ## Dispute section holding the row's one copy body.
 func (a *applier) dispute(r PlanRow, target noteRef, allowed map[string]string, p *rowPlan) error {
-	if len(r.Copies) != 1 || r.Copies[0].Hub != target.Hub {
-		return fmt.Errorf("a dispute has one copy, for the target's hub %s", target.Hub)
-	}
 	text := "## Dispute\n\n" + a.env.Now.Format("2006-01-02") + ": " + strings.TrimSpace(r.Copies[0].Body)
 	return a.editTarget(target, map[string]any{"status": "disputed"}, text, r.Copies[0].Body, r, allowed, p)
 }

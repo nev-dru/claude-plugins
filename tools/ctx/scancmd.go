@@ -28,11 +28,10 @@ type scanInput struct {
 	Values    []string        // for a commit's added lines: the decoded frontmatter of the note they belong to
 
 	// The rest is what the origin check alone reads, besides Text.
-	Path  string              // the file's path in the hub, "" for a commit message
-	Whole string              // for a commit's added lines: the whole file they belong to
-	Old   string              // the file before the commit, "" when it is new; for a merge, every version it brings together
-	Names []string            // for a message or an append file: noteNames of the notes in the same commit
-	Gens  map[string][]string // for a push: the generations each note id has in the commits it sends
+	Path  string   // the file's path in the hub, "" for a commit message
+	Whole string   // for a commit's added lines: the whole file they belong to
+	Old   string   // the file before the commit, "" when it is new; for a merge, every version it brings together
+	Names []string // for a message or an append file: noteNames of the notes in the same commit
 }
 
 // file is the whole file the input stands for, or the message.
@@ -46,9 +45,9 @@ func (in scanInput) file() string {
 // addsPrivate runs the private-origin check on the input.
 func (in scanInput) addsPrivate(db *sql.DB) bool {
 	if len(in.Names) > 0 {
-		return addsPrivate(db, "", withoutNames(addedText(in.Old, in.file()), in.Names), nil)
+		return addsPrivate(db, "", withoutNames(addedText(in.Old, in.file()), in.Names))
 	}
-	return addsPrivate(db, in.Old, in.file(), in.Gens)
+	return addsPrivate(db, in.Old, in.file())
 }
 
 // nameNotes gives one commit's message and append files the names of its notes, which they repeat. appends holds
@@ -298,8 +297,7 @@ func rangeInputs(dir, branch string) ([]scanInput, error) {
 }
 
 // commitInputs reads each commit of revs, its message and the lines it adds per file. A commit's own trailers carry
-// its allows and widen confirmation, and the origin check finds a note's linked siblings by the note itself, so a
-// retry after the session folder is gone still scans correctly.
+// its allows and widen confirmation, so a retry after the session folder is gone still scans correctly.
 //
 // git log shows no change of a merge commit unless asked, so what a person typed to resolve a conflict would pass
 // unread. -c compares the merge with all its parents at once. --diff-merges=remerge would not do: it shows a line the
@@ -311,7 +309,6 @@ func commitInputs(dir, revs string) ([]scanInput, error) {
 		return nil, fmt.Errorf("git log %s: %v: %s", revs, err, out)
 	}
 	var ins []scanInput
-	gens := map[string][]string{}
 	for _, chunk := range strings.Split(out, "\x00")[1:] {
 		end := strings.Index(chunk, "\x01")
 		nl := strings.Index(chunk, "\n")
@@ -324,7 +321,7 @@ func commitInputs(dir, revs string) ([]scanInput, error) {
 		ins = append(ins, scanInput{Where: "commit " + sha + " message", Text: msg, Allowed: ca, Confirmed: widened})
 		added := addedLines(chunk[end+1:])
 		for _, p := range sortedKeys(added) {
-			in := scanInput{Where: "commit " + sha + " " + p, Text: added[p].Lines, Allowed: ca, Confirmed: widened, Path: p, Gens: gens}
+			in := scanInput{Where: "commit " + sha + " " + p, Text: added[p].Lines, Allowed: ca, Confirmed: widened, Path: p}
 			if strings.HasSuffix(p, ".md") {
 				in.Whole = fileAt(dir, sha, p)
 				var old []string
@@ -338,10 +335,6 @@ func commitInputs(dir, revs string) ([]scanInput, error) {
 				if strings.Contains(in.Text, `\`) {
 					in.Values = frontmatterValues(in.Whole)
 				}
-			}
-			fm, _, _ := parseFrontmatter(in.Whole)
-			if gen, _, ok := parseCopyStamp(str(fm["copy"])); ok {
-				gens[str(fm["id"])] = appendUnique(gens[str(fm["id"])], gen)
 			}
 			ins = append(ins, in)
 		}

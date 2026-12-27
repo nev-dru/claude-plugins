@@ -283,7 +283,7 @@ func makeOldIndex(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []string{"author", "edited_by", "hidden", "copy_body"} {
+	for _, c := range []string{"author", "edited_by", "hidden"} {
 		if _, err := db.Exec(`ALTER TABLE entries DROP COLUMN ` + c); err != nil {
 			t.Fatal(err)
 		}

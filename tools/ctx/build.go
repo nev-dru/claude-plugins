@@ -23,8 +23,8 @@ CREATE TABLE hubs(name TEXT PRIMARY KEY, visibility TEXT, mode TEXT, format TEXT
   notes INTEGER, skipped INTEGER, description TEXT, applies_to TEXT, root TEXT, entries_hash TEXT, warning TEXT);
 CREATE TABLE entries(key TEXT PRIMARY KEY, hub TEXT, id TEXT, adopted INTEGER, kind TEXT, title TEXT, summary TEXT, status TEXT,
   scope TEXT, display TEXT, date TEXT, updated TEXT, review_by TEXT, superseded_by TEXT, content_hash TEXT, applies_to TEXT,
-  labels TEXT, body TEXT, sources TEXT, path TEXT, visibility TEXT, stale_days INTEGER, copy TEXT,
-  author TEXT, edited_by TEXT, hidden TEXT, copy_body TEXT);
+  labels TEXT, body TEXT, sources TEXT, path TEXT, visibility TEXT, stale_days INTEGER,
+  author TEXT, edited_by TEXT, hidden TEXT);
 CREATE INDEX entries_id ON entries(id);
 CREATE INDEX entries_path ON entries(path);
 CREATE TABLE sections(id INTEGER PRIMARY KEY, entry_key TEXT, heading TEXT, text TEXT);
@@ -103,10 +103,10 @@ func insertNote(tx *sql.Tx, n Note, visibility string) error {
 		status = "active"
 	}
 	key := n.Key()
-	if _, err := tx.Exec(`INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	if _, err := tx.Exec(`INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		key, n.Hub, n.ID, n.Adopted, n.Kind, n.Title, n.Summary, status, n.Scope, n.Display, n.Date, n.Updated,
-		n.ReviewBy, sb, n.ContentHash, string(at), string(lb), n.Body, string(srcs), n.Path, visibility, n.StaleDays, n.Copy,
-		n.Author, n.EditedBy, n.Hidden, n.copyBody); err != nil {
+		n.ReviewBy, sb, n.ContentHash, string(at), string(lb), n.Body, string(srcs), n.Path, visibility, n.StaleDays,
+		n.Author, n.EditedBy, n.Hidden); err != nil {
 		return err
 	}
 	// One entry-level row (summary) plus one row per heading, so a document-level match always exists.

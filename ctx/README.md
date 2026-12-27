@@ -32,6 +32,8 @@ A team hub in the older layout, with `entries/` and `kinds.yaml`, can also hold 
 
 `ctx hub list` shows the hubs on this computer, and `ctx search "<words>"` covers all of them.
 
+**A note lives in one hub.** File it in the hub whose people need it, and everyone who has that hub finds it. Someone who lacks the hub adds it, as above. ctx writes no second copy into another hub, because that copy goes out of date when the first is edited.
+
 ctx has no sign-in of its own. It runs git, so it reaches a hub with the access git already has: an SSH key, or a credential helper for an `https` address. When git is refused, ctx names the host, as in `git's own sign-in for gitlab.com is missing, or it cannot read this repository`, and `git ls-remote <address>` shows what git itself answers. Sign git in to that host, then start a new session or run `ctx hub add` again.
 
 ## Start a shared hub

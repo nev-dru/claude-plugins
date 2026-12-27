@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -66,13 +65,7 @@ func resolveKey(db *sql.DB, ref string) (string, error) {
 }
 
 func get(db *sql.DB, ref, section string, full bool, maxTokens int) (string, error) {
-	return getCopy(db, ref, section, full, maxTokens, nil)
-}
-
-// getCopy reads a note; when a bare id names linked copies in several hubs it reads the preferred copy and
-// lists the others (hub routing spec §7).
-func getCopy(db *sql.DB, ref, section string, full bool, maxTokens int, prefer map[string]int) (string, error) {
-	key, others, err := resolveCopies(db, ref, prefer)
+	key, err := resolveKey(db, ref)
 	if err != nil {
 		return "", err
 	}
@@ -80,13 +73,7 @@ func getCopy(db *sql.DB, ref, section string, full bool, maxTokens int, prefer m
 	if err != nil {
 		return "", err
 	}
-	if c.Copy != "" {
-		c.Drift = copyDrift(copyRows(db, c.ID), c.Key)
-	}
 	out := renderCard(c)
-	if len(others) > 0 {
-		out += "\nAlso in: " + strings.Join(others, ", ")
-	}
 	if c.SupersededBy != "" {
 		out += fmt.Sprintf("\nThis entry is superseded by %s. Read that one instead: ctx get %s", c.SupersededBy, c.SupersededBy)
 	}
@@ -118,39 +105,6 @@ func getCopy(db *sql.DB, ref, section string, full bool, maxTokens int, prefer m
 		out += "\n" + line
 	}
 	return truncate(out, maxTokens), nil
-}
-
-// resolveCopies is resolveKey, except that a bare id held by stamped copies in several hubs resolves to the
-// preferred one (highest weight, then hub name) and returns the other keys.
-func resolveCopies(db *sql.DB, ref string, prefer map[string]int) (string, []string, error) {
-	key, err := resolveKey(db, ref)
-	if err == nil || !strings.Contains(err.Error(), "is in several hubs") {
-		return key, nil, err
-	}
-	rows, qerr := db.Query(`SELECT hub, key, COALESCE(copy,'') FROM entries WHERE id = ? ORDER BY hub`, ref)
-	if qerr != nil {
-		return "", nil, err
-	}
-	defer rows.Close()
-	type cand struct{ hub, key string }
-	var cands []cand
-	for rows.Next() {
-		var c cand
-		var stamp string
-		if rows.Scan(&c.hub, &c.key, &stamp) != nil {
-			continue
-		}
-		if stamp == "" {
-			return "", nil, err // not all linked copies: keep the ambiguity error
-		}
-		cands = append(cands, c)
-	}
-	sort.SliceStable(cands, func(i, j int) bool { return prefer[cands[i].hub] > prefer[cands[j].hub] })
-	var others []string
-	for _, c := range cands[1:] {
-		others = append(others, c.key)
-	}
-	return cands[0].key, others, nil
 }
 
 func related(db *sql.DB, ref string) ([]string, error) {

@@ -23,7 +23,6 @@ type Note struct {
 	ReviewBy     string              `json:"review_by,omitempty"`
 	SupersededBy string              `json:"superseded_by,omitempty"` // key of the note that replaces this one
 	ContentHash  string              `json:"content_hash"`
-	Copy         string              `json:"copy,omitempty"` // linked-copy stamp, "<generation>:<body hash>" (copies.go)
 	AppliesTo    []string            `json:"applies_to,omitempty"`
 	Labels       map[string][]string `json:"labels,omitempty"`
 	Sources      []string            `json:"sources,omitempty"`
@@ -34,9 +33,8 @@ type Note struct {
 	StaleDays    int                 `json:"stale_days,omitempty"`
 	Links        []Link              `json:"links,omitempty"` // src and dst are keys (applies_to links carry the ref)
 
-	// markHidden sets these on the way into the index.
-	Hidden   string `json:"-"` // the hidden characters it held, "" when none
-	copyBody string // bodyHash of the body as written
+	// markHidden sets this on the way into the index.
+	Hidden string `json:"-"` // the hidden characters it held, "" when none
 }
 
 func noteKey(hub, id string, adopted bool) string {

@@ -41,13 +41,6 @@ func overlap(a, b map[string]bool) int {
 // text's 5-word shingles are in the note, or half of a note's (10+ words) are in the text, or a short text
 // (4–19 words) appears whole in the note.
 func privateOrigin(db *sql.DB, text string) (hub, key string, found bool) {
-	return privateOriginSkip(db, text, "", nil)
-}
-
-// privateOriginSkip is privateOrigin ignoring the private notes that are linked copies of the same write: same id
-// and one of skipGens, the generations it was written with (a personal + team row). The id alone is never enough,
-// or an update could launder a private note's id into a team hub.
-func privateOriginSkip(db *sql.DB, text, skipID string, skipGens []string) (hub, key string, found bool) {
 	if db == nil {
 		return "", "", false
 	}
@@ -57,17 +50,14 @@ func privateOriginSkip(db *sql.DB, text, skipID string, skipGens []string) (hub,
 	}
 	own := shingles(words, 5)
 	phrase := " " + strings.Join(words, " ") + " "
-	rows, err := db.Query(`SELECT hub, key, id, COALESCE(copy,''), title, body FROM entries WHERE visibility = 'private'`)
+	rows, err := db.Query(`SELECT hub, key, title, body FROM entries WHERE visibility = 'private'`)
 	if err != nil {
 		return "", "", false
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var h, k, id, stamp, title, body string
-		if rows.Scan(&h, &k, &id, &stamp, &title, &body) != nil {
-			continue
-		}
-		if gen, _, ok := parseCopyStamp(stamp); ok && id == skipID && slices.Contains(skipGens, gen) {
+		var h, k, title, body string
+		if rows.Scan(&h, &k, &title, &body) != nil {
 			continue
 		}
 		nw := normWords(title + " " + body)
@@ -87,12 +77,12 @@ func privateOriginSkip(db *sql.DB, text, skipID string, skipGens []string) (hub,
 // noteOrigin runs the private-origin check on a note's parts. ctx place signals (the promote list), apply and
 // ctx scan all judge a row here: a row one of them passes and another refuses would reach the user as a refusal
 // the list never flagged. Each part is judged alone as well as together, because a long body hides a copied title.
-func noteOrigin(db *sql.DB, title, summary, body, skipID string, skipGens []string) (key string, found bool) {
+func noteOrigin(db *sql.DB, title, summary, body string) (key string, found bool) {
 	for _, p := range []string{title + "\n" + body, body, summary, title} {
 		if strings.TrimSpace(p) == "" {
 			continue
 		}
-		if _, k, ok := privateOriginSkip(db, p, skipID, skipGens); ok {
+		if _, k, ok := privateOrigin(db, p); ok {
 			return k, true
 		}
 	}
@@ -114,26 +104,20 @@ func namesPrivateHub(hubs []Hub, origin string) bool {
 // addsPrivate runs the private-origin check on what now adds to old, the file as its hub already holds it ("" for a
 // new file or other new text). Words the hub holds are not asked about again: the user may have let them in
 // earlier, and an edit that only marks a note disputed or deprecated adds none. A note is judged by its parts
-// (frontmatter keys would dilute the ratios and push a short note past the short-text rule), skipping its own
-// linked siblings; gens names, by note id, further generations those may carry.
-func addsPrivate(db *sql.DB, old, now string, gens map[string][]string) bool {
+// (frontmatter keys would dilute the ratios and push a short note past the short-text rule).
+func addsPrivate(db *sql.DB, old, now string) bool {
 	fm, body, ok := parseFrontmatter(now)
 	if !ok {
 		_, _, found := privateOrigin(db, addedText(old, now))
 		return found
 	}
-	id := str(fm["id"])
-	skip := gens[id]
-	if gen, _, ok := parseCopyStamp(str(fm["copy"])); ok {
-		skip = append(slices.Clip(skip), gen)
-	}
-	if _, found := noteOrigin(db, addedText(old, str(fm["title"])), addedText(old, str(fm["summary"])), addedText(old, body), id, skip); found {
+	if _, found := noteOrigin(db, addedText(old, str(fm["title"])), addedText(old, str(fm["summary"])), addedText(old, body)); found {
 		return true
 	}
 	if old == "" {
 		return false
 	}
-	_, _, found := privateOriginSkip(db, addedText(old, now), id, skip) // an edit's other frontmatter fields too
+	_, _, found := privateOrigin(db, addedText(old, now)) // an edit's other frontmatter fields too
 	return found
 }
 

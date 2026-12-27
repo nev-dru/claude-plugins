@@ -136,7 +136,6 @@ var hiddenNames = map[string]string{"zero-width": "zero-width", "bidi-control": 
 // records in Hidden what was there. Every hub's notes pass through it on their way into the index, however they
 // reached the hub. Path keeps its characters: it has to open the file.
 func markHidden(n Note) Note {
-	n.copyBody = bodyHash(n.Body) // a copy stamp was made over the body as written
 	var found []string
 	strip := func(place string, fields ...*string) {
 		count := map[string]int{}

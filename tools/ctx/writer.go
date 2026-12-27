@@ -12,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// PlanCopy is one hub's copy of a plan row (hub routing spec §5.2).
+// PlanCopy is the note a plan row files: its hub, and the text in that hub's style.
 type PlanCopy struct {
 	Hub    string         `json:"hub"`
 	Kind   string         `json:"kind"`
@@ -29,7 +29,7 @@ type writeTarget struct {
 	Kinds map[string][]string // kind → required fields
 }
 
-// renderedNote is one copy as it will be written.
+// renderedNote is the note as it will be written.
 type renderedNote struct {
 	Hub, Rel, Content, ID, Kind, Title, Body string
 	AppendRel, AppendLine                    string // the HUB.md append file and the line to add ("" when none)
@@ -37,7 +37,8 @@ type renderedNote struct {
 
 var personalKinds = []string{"preference", "fact", "note"}
 
-// reservedFields are written by ctx itself; a plan may not set them.
+// reservedFields are written by ctx itself; a plan may not set them. No note gets a copy line any more: ctx 0.17 and
+// earlier wrote one, and a plan that repeats it from the note it updates would keep it alive.
 var reservedFields = map[string]bool{"id": true, "kind": true, "schema": true, "copy": true, "tier": true}
 
 // agentFields are the kb/v1 properties a team entry may carry besides the ones ctx writes (schema.json).
@@ -87,10 +88,10 @@ func loadWriteTarget(h Hub, dir string) (writeTarget, error) {
 	return t, nil
 }
 
-// normBody is the body as written and stamped: trimmed, ending in one newline.
+// normBody is the body as written: trimmed, ending in one newline.
 func normBody(body string) string { return strings.TrimSpace(body) + "\n" }
 
-func (t writeTarget) render(c PlanCopy, id, stamp string, taken map[string]bool, now time.Time) (renderedNote, error) {
+func (t writeTarget) render(c PlanCopy, id string, taken map[string]bool, now time.Time) (renderedNote, error) {
 	req, ok := t.Kinds[c.Kind]
 	if !ok {
 		kinds := make([]string, 0, len(t.Kinds))
@@ -164,10 +165,10 @@ func (t writeTarget) render(c PlanCopy, id, stamp string, taken map[string]bool,
 		if isEmptyField(f["status"]) {
 			f["status"] = "active"
 		}
-		fm, err = orderedYAML([]kv{{"schema", "kb/v1"}, {"id", id}, {"kind", c.Kind}, {"title", c.Title}}, f, agentFields, stamp)
+		fm, err = orderedYAML([]kv{{"schema", "kb/v1"}, {"id", id}, {"kind", c.Kind}, {"title", c.Title}}, f, agentFields)
 		n.Rel = filepath.Join("entries", id+".md")
 	case "builtin:ctx-personal":
-		fm, err = orderedYAML([]kv{{"schema", "kb/v1"}, {"id", id}, {"kind", c.Kind}, {"tier", "personal"}, {"title", c.Title}}, f, []string{"summary", "date"}, stamp)
+		fm, err = orderedYAML([]kv{{"schema", "kb/v1"}, {"id", id}, {"kind", c.Kind}, {"tier", "personal"}, {"title", c.Title}}, f, []string{"summary", "date"})
 		n.Rel = filepath.Join("entries", id+".md")
 	case "hub":
 		folder, err1 := fillPattern(pattern.Folder, f, c.Title, id)
@@ -182,7 +183,7 @@ func (t writeTarget) render(c PlanCopy, id, stamp string, taken map[string]bool,
 			file = slugOr(c.Title, id) + ".md"
 		}
 		n.Rel = uniqueRel(t, filepath.Join(folder, file), taken)
-		fm, err = orderedYAML([]kv{{"id", id}, {"title", c.Title}}, f, pattern.Require, stamp)
+		fm, err = orderedYAML([]kv{{"id", id}, {"title", c.Title}}, f, pattern.Require)
 		if a := t.Spec.Append[c.Kind]; a != "" {
 			n.AppendRel, n.AppendLine = a, appendLine(t.Spec.Links, str(f["date"]), n.Rel, c.Title, id)
 		}
@@ -218,9 +219,9 @@ type kv struct {
 	V any
 }
 
-// orderedYAML writes frontmatter with head first, then fields in order, then the remaining fields sorted, then
-// the copy stamp. yaml.v3 nodes keep the order (a map would sort it).
-func orderedYAML(head []kv, fields map[string]any, order []string, stamp string) (string, error) {
+// orderedYAML writes frontmatter with head first, then fields in order, then the remaining fields sorted.
+// yaml.v3 nodes keep the order (a map would sort it).
+func orderedYAML(head []kv, fields map[string]any, order []string) (string, error) {
 	root := &yaml.Node{Kind: yaml.MappingNode}
 	add := func(k string, v any) error {
 		var vn yaml.Node
@@ -254,11 +255,6 @@ func orderedYAML(head []kv, fields map[string]any, order []string, stamp string)
 	sort.Strings(rest)
 	for _, k := range rest {
 		if err := add(k, fields[k]); err != nil {
-			return "", err
-		}
-	}
-	if stamp != "" {
-		if err := add("copy", stamp); err != nil {
 			return "", err
 		}
 	}
