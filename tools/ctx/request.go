@@ -39,7 +39,7 @@ func publishRule(h Hub) (string, error) {
 type requestRecord struct {
 	Branch     string `json:"branch"`               // the writer's branch on the host
 	Tip        string `json:"tip"`                  // the commit that branch holds, as ctx last pushed it
-	Head       string `json:"head,omitempty"`       // the commit it ends in on the host once somebody else changed it
+	Head       string `json:"head,omitempty"`       // the last commit ctx saw there that somebody else put on it
 	Target     string `json:"target"`               // the hub's branch the request merges into
 	Host       string `json:"host,omitempty"`       // gitlab | github; "" for any other host
 	URL        string `json:"url,omitempty"`        // the request's address when Open, else the address that opens one
@@ -48,6 +48,11 @@ type requestRecord struct {
 	Changed    bool   `json:"changed,omitempty"`    // the host's branch is not as ctx left it, so ctx did not replace it
 	Merged     bool   `json:"merged,omitempty"`     // a checkout of the person's own: Target holds these commits' changes
 }
+
+// heldThere says that the branch on the host ends in somebody else's commit, so ctx neither replays nor asks about its
+// own. Changed alone does not say so: a push also marks a branch that has gone, or one an older git cannot compare,
+// and there only a replay shows what is left.
+func (r requestRecord) heldThere() bool { return r.Head != "" && r.Changed }
 
 // ownRequest is the id of the one request a checkout of the person's own has: its unpushed commits ride together.
 const ownRequest = "own"
@@ -409,11 +414,15 @@ func requestHeadRef(addr string) string {
 	return "refs/pull/" + m[3] + "/head"
 }
 
+// changedThenGone stands for a commit in what fetchRequestHeads returns: the host no longer has a branch that ctx saw
+// changed, and names no other commit for its request.
+const changedThenGone = "gone"
+
 // fetchRequestHeads asks the host, once for all of h's requests, for the commit each ends in, and fetches the ones
 // ctx did not push itself: somebody added to the writer's branch or rewrote it. It returns them by request id, with
-// "" for a branch that is as ctx left it, and leaves out a request the host says nothing new about. The branch is
-// asked first, because a host moves the request's own ref only a moment after a push; that ref answers once the
-// branch is gone.
+// "" for a branch that is as ctx left it and changedThenGone for one that went after such a change, and leaves out a
+// request the host says nothing new about. The branch is asked first, because a host moves the request's own ref
+// only a moment after a push; that ref answers once the branch is gone.
 func fetchRequestHeads(h Hub) map[string]string {
 	recs := loadWaits(h.Name).Requests
 	if len(recs) == 0 {
@@ -447,6 +456,9 @@ func fetchRequestHeads(h Hub) map[string]string {
 			ref = requestHeadRef(rec.URL)
 		}
 		if at[ref] == "" || at[ref] == rec.Tip {
+			if rec.Head != "" {
+				heads[id] = changedThenGone
+			}
 			continue
 		}
 		if _, err := gitCmd(h.Root(), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", ref); err == nil {
@@ -491,15 +503,23 @@ func requestState(dir, into, tip, head string) string {
 
 // follow brings r, whose id in heads is id, in line with into, the hub's branch as last fetched, and with what
 // fetchRequestHeads found on the host, and returns where its commits stand. What it saw of the host stays in the
-// record for the callers that do not ask it. Where git cannot tell, the record stays as the last look left it.
+// record for the callers that do not ask it. Where git cannot tell, the record stays as the last look left it. The
+// commit last seen on a branch that has gone can still show that the request merged. When it does not, because the
+// branch changed once more first, the writer's own commits count again: they are what the next push replays.
 func (r *requestRecord) follow(dir, into, id string, heads map[string]string) string {
 	head, asked := heads[id]
-	if !asked {
+	switch {
+	case head == changedThenGone:
+		head, asked, r.Changed = r.Head, false, false
+	case !asked:
 		head = r.Head
-	} else if head == r.Tip {
+	case head == r.Tip:
 		head = "" // another session pushed it between the look at the host and this lock
 	}
 	state := requestState(dir, into, r.Tip, head)
+	if head != "" && !asked && !r.Changed && state != "held" {
+		state = mergeState(dir, into, r.Tip)
+	}
 	if state == "unknown" {
 		return state
 	}
@@ -707,7 +727,7 @@ func requestCommand(h Hub, step string, a requestArgs, now time.Time) (int, erro
 			if rec, known := w.Requests[id]; ok && known {
 				state := "merges"
 				switch {
-				case rec.Head != "":
+				case rec.heldThere():
 					state = "changed"
 				case rec.Conflicted:
 					state = "conflict"

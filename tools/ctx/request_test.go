@@ -346,7 +346,8 @@ func TestALookAtARequestAsksTheHubOnce(t *testing.T) {
 
 // Requirement: ctx learns from the host what a request ends in when somebody else changed it. The writer's branch says
 // so while it is there. Once it is gone, the ref GitLab and GitHub each keep for the request does: that ref follows
-// a push only after a moment, so it does not count beside the branch.
+// a push only after a moment, so it does not count beside the branch. When neither names somebody else's commit, ctx
+// learns that the branch it saw changed is gone.
 func TestTheHostIsAskedWhatARequestEndsIn(t *testing.T) {
 	url, work := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
 	syncHome(t, &Hub{Name: "orbit", Git: url, Mode: "editable"})
@@ -375,10 +376,14 @@ func TestTheHostIsAskedWhatARequestEndsIn(t *testing.T) {
 	w.Requests["changed, with no request ctx knows of"] = requestRecord{Host: "github", Branch: "ctx/carol/4", URL: "https://github.com/acme/orbit/pull/new/ctx/carol/4", Tip: "5a6b7c8"}
 	gone := head("Chunks are hashed", "refs/pull/8/head")
 	w.Requests["merged as ctx pushed it"] = requestRecord{Host: "github", Branch: "ctx/carol/5", URL: github + "8", Open: true, Tip: gone}
+	w.Requests["changed once, then gone"] = requestRecord{Branch: "ctx/carol/6", Tip: "6b7c8d9", Head: "7c8d9e0"}
+	putBack := head("Gateways share no state", "refs/pull/9/head")
+	w.Requests["changed once, put back, then gone"] = requestRecord{Host: "github", Branch: "ctx/carol/7", URL: github + "9", Open: true, Tip: putBack, Head: "8d9e0f1"}
 	if err := saveWaits("orbit", w); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"merged on GitLab": merged, "merged on GitHub": pulled, "as ctx just pushed it": "", "changed, with no request ctx knows of": reviewed}
+	want := map[string]string{"merged on GitLab": merged, "merged on GitHub": pulled, "as ctx just pushed it": "", "changed, with no request ctx knows of": reviewed,
+		"changed once, then gone": "gone", "changed once, put back, then gone": "gone"}
 	if heads := fetchRequestHeads(h); !maps.Equal(heads, want) {
 		t.Fatalf("the requests end in %v; want %v", heads, want)
 	}

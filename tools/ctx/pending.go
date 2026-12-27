@@ -167,7 +167,7 @@ func waitingCommits(h Hub) []waitingCommit {
 		wc := waitingCommit{Commit: c.SHA[:7], Subject: c.Subject, Reason: "unsent", Why: "not pushed yet", Clears: push}
 		rec := w.Commits[c.SHA]
 		req, requested := w.Requests[c.Request]
-		if req.Head != "" {
+		if req.heldThere() {
 			rec = waitRecord{} // the host merges somebody else's commit now: an answer about ctx's own changes nothing
 		}
 		switch {

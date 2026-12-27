@@ -139,7 +139,7 @@ ctx status lists it until main holds it
 
 `ctx status` and `ctx pending` list a note that waits in a request, with the request's address, and stop listing it once `main` holds it. A merge commit, a squash and a rebase all count, also when a reviewer edited your note on the request's branch first.
 
-For an edited note, ctx reads the request's last commit from the host. GitLab keeps that commit for 14 days after the merge. When ctx first looks later than that, it lists the note as no longer merging, and `ctx-promote push <hub>` asks you which text to keep: `theirs` is the merged one.
+For an edited note, ctx reads the request's last commit from the host. GitLab keeps that commit for 14 days after the merge. When ctx looks later than that, or on a host that keeps no such commit, it can only go by what it last saw of your branch. When that does not show the merge, it lists the note as no longer merging, and `ctx-promote push <hub>` asks you which text to keep: `theirs` is the merged one.
 
 When the hub changed so that your request no longer merges, `ctx pending` says so. `ctx-promote push <hub>` then rebases ctx's own branch onto the hub and updates the request, asking you first when the same note changed on both sides. It replaces that branch only while the branch is still as ctx left it: a branch a reviewer added a commit to is left alone. When the reviewer resolves the conflict there, ctx lists your note as waiting for the merge again and asks you nothing. In a hub folder you work in yourself, ctx never rebases: pull there, then run `ctx-promote push <hub>`.
 

@@ -384,6 +384,38 @@ listed carol "$(clone carol)" "$SHA" "in merge request $MR until main holds it" 
 host_merges "$BRANCH" --squash
 nothing_waits carol
 
+# Q6: on a host with no request ctx knows of, the squash removes the branch and all it said. The reviewer's edit that ctx
+# saw while the branch was there still shows that main holds Carol's note
+host plain gitea
+share carol note "Drained gateways close last" "A gateway closes once its last chunk is stored."
+requested carol promote-drained-gateways-close-last "main is protected on this hub's host"
+reviewer_edits "$BRANCH" notes/drained-gateways-close-last.md "Draining takes 2 minutes at most."
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+host_merges "$BRANCH" --squash
+nothing_waits carol
+# and when the reviewer changed the branch once more, unseen, nothing shows it. ctx lists the note as no longer merging,
+# and her push asks: keeping theirs, the merged text, ends it
+share carol note "Clients retry on 503" "A client that reads 503 retries the chunk."
+requested carol promote-clients-retry-on-503 "main is protected on this hub's host"
+maintainer fetch -q --prune origin; maintainer checkout -q --detach "origin/$BRANCH"
+echo "It waits a second first." >> "$T/seed/notes/clients-retry-on-503.md"
+printf -- '---\ntitle: Gateway status codes\n---\nThe gateway answers 503 while it drains.\n' > "$T/seed/notes/gateway-status-codes.md"
+maintainer add -A; maintainer commit -q -m "review: say how long, and add the gateway's codes"
+MAINTAINER=1 maintainer push -q origin "HEAD:refs/heads/$BRANCH" 2> /dev/null
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+listed carol "$(clone carol)" "$SHA" "on branch $BRANCH, with no request open yet" "opening a request for that branch on the hub's host, then its merge"
+maintainer rm -q notes/gateway-status-codes.md; maintainer commit -q -m "review: the gateway's codes come in a note of their own"
+MAINTAINER=1 maintainer push -q origin "HEAD:refs/heads/$BRANCH" 2> /dev/null; maintainer checkout -q main
+host_merges "$BRANCH" --squash
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+listed carol "$(clone carol)" "$SHA" "branch $BRANCH no longer merges into main: the hub changed" "ctx-promote push orbit, which rebases ctx's own branch $BRANCH and updates the request"
+RC=0; as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
+[ "$RC" -eq 3 ] || fail "Carol's push does not ask which text to keep (status $RC): $(cat "$T/carol.out" "$T/carol.err")"
+QID="$(as carol check ctx pending | sed -n 's/^    clears: ctx-promote resolve orbit \([^ ]*\) .*/\1/p')"
+[ -n "$QID" ] || fail "Carol's pending list does not say how to answer: $(as carol check ctx pending)"
+as carol retry ctx-promote resolve orbit "$QID" theirs > /dev/null 2>&1 || fail "Carol's answer did not end the request whose branch is gone"
+nothing_waits carol
+
 # --- Q1: HUB.md says publish: request. The host would take a push to main, and none is tried
 host gitlab
 hub_says() { # hub_says <subject> [<line>…]: a maintainer gives HUB.md exactly these lines beyond the seeded ones
