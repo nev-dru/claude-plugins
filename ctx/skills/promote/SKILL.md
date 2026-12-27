@@ -53,7 +53,7 @@ ctx pending [--hub <hub>] [--json]                   # every commit not on its h
      - `dispute`: keep theirs and add mine to the note as a dated dispute, for the two writers to settle.
 
      Then `ctx-promote resolve <hub> <id> <answer>`. It pushes, or stops with status 3 again on the next question. Only the user's own words are an answer: never pick one for them, and never edit the note by hand to get past the question. If they do not answer now, say the commit waits and that `ctx pending` shows the question.
-   - Any other failure keeps the commit too. `ctx pending --hub <hub>` says why it waits and what clears it (the host refused the push, the hub could not be reached, the branch kept moving, a request no longer merges, a checkout of the user's own needs their pull): tell the user both lines. The personal hub has no git step: apply already wrote it.
+   - Any other failure keeps the commit too. `ctx pending --hub <hub>` says why it waits and what clears it (the host refused the push, the hub could not be reached, the branch kept moving, `HUB.md` holds a publish rule ctx cannot read, a request no longer merges, a checkout of the user's own needs their pull): tell the user both lines. The personal hub has no git step: apply already wrote it.
 8. Corrections: for a suspect or wrong entry with evidence from this session, a `dispute` row (target its key; one copy for its hub whose body is the evidence). A replacement is a `supersede` row. Never edit an entry without evidence from this session.
 9. Always finish with `ctx-promote cleanup <hub> <checkout>` for each hub you started, also when you stop early or a question from step 7 is still open: it keeps unpushed work and clears the session folder.
 

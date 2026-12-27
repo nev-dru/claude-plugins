@@ -34,7 +34,7 @@ EOF
 chmod +x "$T/bin/ctx"
 printf '#!/usr/bin/env bash\necho "gh $*" >> "%s/gh.log"\n' "$T" > "$T/bin/gh"; chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH" CTX_PROMOTE_NO_SYNC=1
-mkhub() { local d="$CTX_STUB/hubs/$1"; mkdir -p "$d"; echo "$1" > "$d/name"; echo "$2" > "$d/root"; echo "$3" > "$d/managed"; echo main > "$d/branch"; echo editable > "$d/mode"; }
+mkhub() { local d="$CTX_STUB/hubs/$1"; mkdir -p "$d"; echo "$1" > "$d/name"; echo "$2" > "$d/root"; echo "$3" > "$d/managed"; echo main > "$d/branch"; echo editable > "$d/mode"; echo push > "$d/publish"; }
 mkhub team "$T/team" true
 mkhub vault "$T/vault" false
 origin kb; mkhub kb "$T/kb" true

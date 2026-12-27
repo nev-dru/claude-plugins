@@ -262,9 +262,9 @@ func pendingCount(h Hub, root string) int {
 	return len(strings.Split(out, "\n"))
 }
 
-// unpushedCount counts commits in the user's checkout that its upstream does not have.
+// unpushedCount counts the commits the user's checkout holds for the hub that the host does not have.
 func unpushedCount(h Hub) int {
-	out, err := gitCmd(h.Root(), "rev-list", "--count", "@{u}..HEAD")
+	out, err := gitCmd(h.Root(), "rev-list", "--count", ownAhead(h))
 	if err != nil {
 		return 0
 	}

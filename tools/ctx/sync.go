@@ -449,8 +449,13 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 					// The fetch is what can show that the hub's branch holds a request's commits. Skipped while
 					// bin/ctx-promote holds the hub: it sweeps under its own lock.
 					if h.Mode == "editable" && isClone(h.Root()) {
+						var heads map[string]string
+						switch st.State {
+						case "ok", "other-branch", "dirty", "diverged": // the host answered
+							heads = fetchRequestHeads(h)
+						}
 						if unlock, err := hubLockWithin(h.Name, 0); err == nil {
-							sweepRequests(h)
+							sweepRequests(h, heads)
 							unlock()
 						}
 					}

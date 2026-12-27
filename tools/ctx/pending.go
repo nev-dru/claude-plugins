@@ -22,7 +22,7 @@ var pendingOut io.Writer = os.Stdout
 
 // waitRecord is why one commit waits, as the last try to push it found.
 type waitRecord struct {
-	Reason    string     `json:"reason"` // asks | refused | moved | unreachable | scan
+	Reason    string     `json:"reason"` // asks | refused | moved | unreachable | rule | scan
 	Detail    string     `json:"detail,omitempty"`
 	Conflicts []conflict `json:"conflicts,omitempty"` // asks: the files that wait for an answer
 }
@@ -101,9 +101,9 @@ func heldCommits(h Hub) []heldCommit {
 		spans = append(spans, pending...)
 	} else {
 		if rec, ok := loadWaits(h.Name).Requests[ownRequest]; ok {
-			spans = append(spans, span{"@{u}.." + rec.Tip, ownRequest})
+			spans = append(spans, span{"origin/" + h.Branch + ".." + rec.Tip, ownRequest})
 		}
-		spans = append(spans, span{"@{u}..HEAD", ""})
+		spans = append(spans, span{ownAhead(h), ""})
 	}
 	seen := map[string]bool{}
 	var out []heldCommit
@@ -124,9 +124,9 @@ func heldCommits(h Hub) []heldCommit {
 	if h.Path == "" {
 		return out
 	}
-	// A checkout of the person's own holds what is ahead of its upstream and nothing else: a commit of the
-	// request that their rebase replaced is no longer theirs to push.
-	ahead, _ := gitCmd(root, "rev-list", "@{u}..HEAD")
+	// A checkout of the person's own holds what its copy of the hub's branch is ahead by and nothing else: a commit
+	// of the request that their rebase replaced is no longer theirs to push.
+	ahead, _ := gitCmd(root, "rev-list", ownAhead(h))
 	var mine []heldCommit
 	for _, c := range out {
 		if strings.Contains("\n"+ahead+"\n", "\n"+c.SHA+"\n") {
@@ -141,7 +141,7 @@ type waitingCommit struct {
 	Hub       string     `json:"hub,omitempty"`
 	Commit    string     `json:"commit"`
 	Subject   string     `json:"subject"`
-	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | scan
+	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | rule | scan
 	Why       string     `json:"why"`
 	Clears    string     `json:"clears"`
 	Conflicts []conflict `json:"conflicts,omitempty"`
@@ -189,6 +189,8 @@ func waitingCommits(h Hub) []waitingCommit {
 			wc.Reason, wc.Why = "moved", "the hub's branch moved during every try ("+rec.Detail+")"
 		case rec.Reason == "unreachable":
 			wc.Reason, wc.Why = "unreachable", "the hub could not be reached: "+rec.Detail
+		case rec.Reason == "rule":
+			wc.Reason, wc.Why, wc.Clears = "rule", "the hub's publish rule cannot be read: "+rec.Detail, "a HUB.md on the hub that says publish: push or publish: request, then "+push
 		case rec.Reason == "scan":
 			wc.Reason, wc.Why, wc.Clears = "scan", "the scan found a problem in what would be pushed", push+", which prints the scan's hits, once the scan passes"
 		}
@@ -229,7 +231,7 @@ func waitingText(ws []waitingCommit) []string {
 // push that failed did not answer it. A commit in a request waits for its request, whatever a later push of
 // other commits met.
 func noteWait(h Hub, reason, detail string) error {
-	if err := sweepRequests(h); err != nil {
+	if _, err := sweepRequests(h, nil); err != nil {
 		return err
 	}
 	w := loadWaits(h.Name)
@@ -366,9 +368,9 @@ func pendingCommand(args []string) (int, error) {
 		return 3, nil
 	case "note":
 		switch *reason {
-		case "", "refused", "moved", "unreachable", "scan":
+		case "", "refused", "moved", "unreachable", "rule", "scan":
 		default:
-			return 2, fmt.Errorf("reason must be refused, moved, unreachable or scan, got %q", *reason)
+			return 2, fmt.Errorf("reason must be refused, moved, unreachable, rule or scan, got %q", *reason)
 		}
 		if err := noteWait(hubs[0], *reason, *detail); err != nil {
 			return 1, err
@@ -376,7 +378,7 @@ func pendingCommand(args []string) (int, error) {
 		return 0, nil
 	case "request":
 		if len(pos) != 1 {
-			return 2, fmt.Errorf("usage: ctx pending request name|open|list|refreshed|changed|landed|forget --hub H")
+			return 2, fmt.Errorf("usage: ctx pending request sweep|name|open|list|refreshed|changed|landed|forget --hub H")
 		}
 		a := requestArgs{Dir: *dir, ID: *id, Branch: *branch, Title: *title, Why: *why, Took: strings.Fields(*took)}
 		if *host == "gitlab" || *host == "github" {

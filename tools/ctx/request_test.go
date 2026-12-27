@@ -170,6 +170,17 @@ func TestWithoutGhTheAddressThatOpensThePullRequestIsPrinted(t *testing.T) {
 	if got := strings.Join(waitingText(waitingCommits(h)), "\n"); got != strings.Join(listed, "\n") {
 		t.Fatalf("the pending list reads:\n%s\nwant:\n%s", got, strings.Join(listed, "\n"))
 	}
+
+	// GitHub names that address only for a branch it has not seen: for one it has, the hub's git address gives it.
+	h.Git = "git@github.com:acme/orbit.git"
+	lines, err = openRequest(h, requestArgs{Dir: wt, ID: "20260309-102000-562", Branch: branch, Title: "promote: Sync pauses on metered networks", Host: "github",
+		Answer: "To github.com:acme/orbit.git\n \tHEAD:refs/heads/" + branch + "\t5a6b7c8..9d0e1f2\nDone\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want[1] != lines[1] {
+		t.Errorf("without an address from GitHub the person is told %q, want %q", lines[1], want[1])
+	}
 }
 
 // Requirement: a note waits in its request until the default branch holds it, however the host merged the
@@ -182,11 +193,15 @@ func TestMergeStateFollowsTheHubsBranch(t *testing.T) {
 	writeAndCommitAs(t, dir, "Carol Reyes", "carol.reyes@example.com", "promote: Park after 3 auth failures", map[string]string{
 		decision:      "---\ntitle: Park after 3 auth failures\ndate: \"2026-03-09\"\nstatus: active\n---\nAfter 3 failed sign-ins the client parks for 15 minutes.\n",
 		"timeline.md": "# Timeline\n" + line})
-	other := func(branch string) { // another writer's decision reaches the hub: one more timeline line
-		gitIn(t, dir, "checkout", "-q", "-b", branch, "main")
+	other := func(branch, from string) { // another writer's decision reaches the hub: one more timeline line
+		gitIn(t, dir, "checkout", "-q", "-b", branch, from)
+		timeline, err := os.ReadFile(filepath.Join(dir, "timeline.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		writeAndCommitAs(t, dir, "Alice Okafor", "alice.okafor@example.com", "promote: Uploads are chunked at 4 MB", map[string]string{
 			"decisions/2026-03-09-uploads-are-chunked-at-4-mb.md": "---\ntitle: Uploads are chunked at 4 MB\ndate: \"2026-03-09\"\nstatus: active\n---\nUploads are split into 4 MB chunks.\n",
-			"timeline.md": "# Timeline\n- 2026-03-09 [[2026-03-09-uploads-are-chunked-at-4-mb]] Uploads are chunked at 4 MB\n"})
+			"timeline.md": string(timeline) + "- 2026-03-09 [[2026-03-09-uploads-are-chunked-at-4-mb]] Uploads are chunked at 4 MB\n"})
 	}
 
 	if got := mergeState(dir, "main", "request"); got != "waits" {
@@ -206,7 +221,14 @@ func TestMergeStateFollowsTheHubsBranch(t *testing.T) {
 		t.Errorf("after a squash merge it reads %q, want held", got)
 	}
 
-	other("moved")
+	// The next decision reaches the hub after the squash, before the writer's next fetch: timeline.md differs from
+	// the request's again, and the request still merged.
+	other("squashed-then-moved", "squashed")
+	if got := mergeState(dir, "squashed-then-moved", "request"); got != "held" {
+		t.Errorf("after a squash merge and another decision it reads %q, want held", got)
+	}
+
+	other("moved", "main")
 	if got := mergeState(dir, "moved", "request"); got != "conflict" {
 		t.Errorf("after another decision added its own timeline line it reads %q, want conflict", got)
 	}
@@ -216,6 +238,84 @@ func TestMergeStateFollowsTheHubsBranch(t *testing.T) {
 		map[string]string{"notes/uploads-use-4-mb-chunks.md": "---\ntitle: Uploads use 4 MB chunks\n---\nUploads are split into 4 MB chunks.\n"})
 	if got := mergeState(dir, "elsewhere", "request"); got != "waits" {
 		t.Errorf("after a note that touches other files it reads %q, want waits", got)
+	}
+}
+
+// Review finding: a note a reviewer edited on the request's branch stayed listed for good after a squash, because the
+// hub's branch never held the writer's text. The request's last commit decides then, and only while it still carries
+// the writer's note: a note the hub never took must stay listed.
+func TestAReviewedRequestIsOverWhenTheHubHoldsTheReviewedNote(t *testing.T) {
+	dir := writerRepo(t)
+	const note = "notes/retries-back-off.md"
+	const text = "---\ntitle: Retries back off\n---\nA failed upload waits twice as long each time.\n"
+	commit := func(subject string, files map[string]string) {
+		writeAndCommitAs(t, dir, "Sam Reviewer", "sam.reviewer@example.com", subject, files)
+	}
+	on := func(branch, from string) { gitIn(t, dir, "checkout", "-q", "-b", branch, from) }
+	on("request", "main")
+	writeAndCommitAs(t, dir, "Carol Reyes", "carol.reyes@example.com", "promote: Retries back off", map[string]string{note: text})
+	on("reviewed", "request")
+	commit("review: name the longest wait", map[string]string{note: text + "The longest wait is 10 minutes.\n"})
+	squash := func(branch, into, from string) {
+		on(branch, into)
+		gitIn(t, dir, "merge", "-q", "--squash", from)
+		gitIn(t, dir, "commit", "-q", "-m", "promote: Retries back off (!14)")
+	}
+	expect := func(when, into, head, want string) {
+		t.Helper()
+		if got := requestState(dir, into, "request", head); got != want {
+			t.Errorf("%s: it reads %q, want %q", when, got, want)
+		}
+	}
+
+	expect("the reviewer edited the note and nobody merged it", "main", "reviewed", "waits")
+	squash("squashed", "main", "reviewed")
+	expect("the host squashed the reviewed branch", "squashed", "reviewed", "held")
+
+	on("moved", "main")
+	commit("promote: Uploads use 4 MB chunks", map[string]string{"notes/uploads-use-4-mb-chunks.md": "---\ntitle: Uploads use 4 MB chunks\n---\nUploads are split into 4 MB chunks.\n"})
+	on("rewritten", "reviewed")
+	gitIn(t, dir, "rebase", "-q", "moved")
+	squash("rewritten-and-squashed", "moved", "rewritten")
+	expect("the host rebased the reviewed branch first", "rewritten-and-squashed", "rewritten", "held")
+
+	expect("somebody reset the request's branch to the hub's", "moved", "moved", "waits")
+	on("reverted", "request")
+	gitIn(t, dir, "revert", "--no-edit", "HEAD")
+	expect("somebody reverted the note on the request's branch", "moved", "reverted", "waits")
+}
+
+// Review finding, as above: the host is asked for the commit a request ends in, under the ref GitLab and GitHub each
+// keep for it, and a head ctx pushed itself is left alone.
+func TestTheHostIsAskedWhatARequestEndsIn(t *testing.T) {
+	url, work := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
+	syncHome(t, &Hub{Name: "orbit", Git: url, Mode: "editable"})
+	h := Hub{Name: "orbit", Git: url, Mode: "editable"}.resolved()
+	os.MkdirAll(filepath.Dir(h.Root()), 0o755)
+	gitIn(t, filepath.Dir(h.Root()), "clone", "-q", url, h.Root())
+	head := func(ref, title string) string { // a request on the host whose last commit is not in ctx's clone
+		gitIn(t, work, "checkout", "-q", "--detach", "main")
+		writeAndCommitAs(t, work, "Sam Reviewer", "sam.reviewer@example.com", "review: "+title, map[string]string{"notes/review.md": "---\ntitle: " + title + "\n---\n"})
+		gitIn(t, work, "push", "-q", "origin", "HEAD:"+ref)
+		sha, _ := gitCmd(work, "rev-parse", "HEAD")
+		return sha
+	}
+	gitlab, github, own := head("refs/merge-requests/14/head", "Retries back off"), head("refs/pull/7/head", "Queues drain oldest first"), head("refs/pull/8/head", "Logs keep 30 days")
+	w := loadWaits("orbit")
+	w.Requests["a"] = requestRecord{Host: "gitlab", URL: "https://gitlab.example.com/sync/orbit/-/merge_requests/14", Open: true, Tip: "0fe1d2c"}
+	w.Requests["b"] = requestRecord{Host: "github", URL: "https://github.com/acme/orbit/pull/7", Open: true, Tip: "3c4b5a6"}
+	w.Requests["c"] = requestRecord{Host: "github", URL: "https://github.com/acme/orbit/pull/8", Open: true, Tip: own}
+	if err := saveWaits("orbit", w); err != nil {
+		t.Fatal(err)
+	}
+	heads := fetchRequestHeads(h)
+	if len(heads) != 2 || heads["a"] != gitlab || heads["b"] != github {
+		t.Fatalf("the requests end in %v; want a at %s, b at %s and nothing for c, which ctx pushed itself", heads, gitlab, github)
+	}
+	for id, sha := range heads {
+		if out, err := gitCmd(h.Root(), "cat-file", "-e", sha+"^{commit}"); err != nil {
+			t.Errorf("the last commit of request %s was not fetched: %s", id, out)
+		}
 	}
 }
 
@@ -232,5 +332,28 @@ func TestHubSpecPublishIsPushUnlessItSaysRequest(t *testing.T) {
 	}
 	if _, err := parseHubSpec(said("publish: review\n")); err == nil || !strings.Contains(err.Error(), "publish must be push or request") {
 		t.Errorf("publish: review was taken: %v", err)
+	}
+}
+
+// Review finding: a mistake in any other line of HUB.md turned a hub that says publish: request into one that takes
+// pushes. The rule is read by itself, and a rule ctx cannot tell stops the push instead of allowing it.
+func TestTheRuleHoldsWhenAnotherLineOfHubMDIsWrong(t *testing.T) {
+	said := func(lines string) string {
+		return strings.Replace(orbitHubMD, "links: wikilink\n", "links: wikilink\n"+lines, 1)
+	}
+	for name, c := range map[string]struct{ text, rule string }{
+		"a duration ctx cannot read":               {said("publish: request\nstale_after: { note: soon }\n"), "request"},
+		"a line that is not YAML":                  {said("publish: request # everyone reviews\ndescription: Orbit: sync epic\n"), "request"},
+		"frontmatter that is never closed":         {"---\nhub: orbit\npublish: \"request\"\n\n# Orbit sync\n", "request"},
+		"Windows line ends":                        {strings.ReplaceAll(said("publish: request\n"), "\n", "\r\n"), "request"},
+		"a line that is not YAML and no rule":      {said("description: Orbit: sync epic\n"), "push"},
+		"no frontmatter and no rule":               {"# Orbit sync\n\nNotes for the Orbit sync epic.\n", "push"},
+		"a rule ctx does not know, among the rest": {said("publish: review\nstale_after: { note: soon }\n"), ""},
+		"two rules that disagree":                  {said("publish: push\npublish: request\n"), ""},
+	} {
+		rule, err := publishIn(c.text)
+		if rule != c.rule || (err == nil) != (c.rule != "") {
+			t.Errorf("%s: the rule reads %q (%v), want %q", name, rule, err, c.rule)
+		}
 	}
 }

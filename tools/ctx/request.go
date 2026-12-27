@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -16,7 +17,7 @@ import (
 // publishRule is how a confirmed note reaches h's branch, as its HUB.md says: push or request. A clone ctx
 // manages answers from the hub's branch as last fetched, which bin/ctx-promote fetches before it asks: the
 // clone's own files move only at the next sync.
-func publishRule(h Hub) string {
+func publishRule(h Hub) (string, error) {
 	text := ""
 	if h.Git != "" && h.Path == "" && h.Format != "local" && h.Format != "draft" {
 		text, _ = gitText(h.Root(), "show", "origin/"+h.Branch+":HUB.md")
@@ -25,10 +26,7 @@ func publishRule(h Hub) string {
 		b, _ := os.ReadFile(hubSpecPath(h))
 		text = string(b)
 	}
-	if spec, err := parseHubSpec(text); err == nil {
-		return spec.Publish
-	}
-	return "push"
+	return publishIn(text)
 }
 
 // A confirmed note reaches some hubs through a request instead of a push: the hub's HUB.md says publish:
@@ -276,7 +274,7 @@ func openRequest(h Hub, a requestArgs) ([]string, error) {
 			gh = "gh is not installed"
 		} else if repo := ghRepo(rec.URL); repo == "" {
 			gh = "gh was not run: the address names no repository"
-		} else if addr, err := openPull(program, repo, h.Branch, a.Branch, a.Title, requestBody(a.Dir, requestBase(h))); err != nil {
+		} else if addr, err := openPull(program, repo, h.Branch, a.Branch, a.Title, requestBody(a.Dir, "origin/"+h.Branch)); err != nil {
 			gh = "gh could not open it: " + err.Error()
 		} else {
 			rec.URL, rec.Open = addr, true
@@ -314,14 +312,6 @@ func openRequest(h Hub, a requestArgs) ([]string, error) {
 	return append(lines, "ctx status lists it until "+h.Branch+" holds it"), nil
 }
 
-// requestBase is what a request's commits sit on top of: the hub's branch as last fetched.
-func requestBase(h Hub) string {
-	if h.Path != "" {
-		return "@{u}"
-	}
-	return "origin/" + h.Branch
-}
-
 // requestBody is the text of a pull request gh opens: one line per commit.
 func requestBody(dir, base string) string {
 	subjects, _ := gitCmd(dir, "log", "--reverse", "--format=- %s", base+"..HEAD")
@@ -342,67 +332,178 @@ func gitExit(dir string, args ...string) (string, int) {
 }
 
 // mergeState says where tip's commits stand against into, the hub's branch as last fetched: held when the branch
-// holds what they change (it contains them, or a squash or a rebase on the host put the same changes there),
-// conflict when they no longer merge into it, which is what a host shows on the request, and waits otherwise.
-// git merge-tree --write-tree needs git 2.38: with an older git only a branch that contains tip reads as held,
-// and bin/ctx-promote push, which replays the commits, finds the rest.
+// holds what they change, or held it at any point since they left it; conflict when they no longer merge into it,
+// which is what a host shows on the request; waits otherwise. The branch holds a merge of them by its history, and
+// a squash or a rebase on the host by its content. A later edit of the same note, or the next writer's line in the
+// same timeline, changes that content again, so the commits on the way there are asked as well as the newest one.
+// git merge-tree --write-tree needs git 2.38: with an older git only a branch that contains tip reads as held, and
+// bin/ctx-promote push, which replays the commits, finds the rest.
 func mergeState(dir, into, tip string) string {
 	if _, code := gitExit(dir, "merge-base", "--is-ancestor", tip, into); code == 0 {
 		return "held"
 	}
-	out, code := gitExit(dir, "merge-tree", "--write-tree", into, tip)
-	switch code {
-	case 1:
-		return "conflict"
-	case 0:
-		tree, _, _ := strings.Cut(out, "\n")
-		if branchTree, err := gitCmd(dir, "rev-parse", into+"^{tree}"); err == nil && tree == branchTree {
+	base, err := gitCmd(dir, "merge-base", into, tip)
+	if err != nil {
+		return "waits"
+	}
+	list, err := gitText(dir, "diff", "--name-only", "--no-renames", "-z", base, tip)
+	paths := strings.FieldsFunc(list, func(r rune) bool { return r == 0 })
+	if err != nil || len(paths) == 0 {
+		return "waits" // commits that change nothing in sum: every branch would read as holding them
+	}
+	state := "waits"
+	if _, code := gitExit(dir, "merge-tree", "--write-tree", into, tip); code == 1 {
+		state = "conflict"
+	} else if code != 0 {
+		return "waits"
+	}
+	// The bound keeps a sync quick when a request waits while hundreds of commits touch the same timeline.
+	args := append([]string{"--literal-pathspecs", "log", "--max-count=200", "--format=%H %T", base + ".." + into, "--"}, paths...)
+	on, err := gitCmd(dir, args...)
+	if err != nil {
+		return state
+	}
+	for _, l := range strings.Split(on, "\n") {
+		commit, tree, ok := strings.Cut(l, " ")
+		if !ok {
+			continue
+		}
+		out, code := gitExit(dir, "merge-tree", "--write-tree", commit, tip)
+		if merged, _, _ := strings.Cut(out, "\n"); code == 0 && merged == tree {
 			return "held"
 		}
 	}
-	return "waits"
+	return state
 }
 
-// sweepRequests brings h's requests in line with the hub's branch as last fetched. A request whose commits the
-// branch holds is over: its ref and its record go. The rest are marked when they no longer merge. A request ref
-// with no record becomes a pending ref, so its commit is pushed again and never lost. The caller holds the
-// hub's lock.
-func sweepRequests(h Hub) error {
-	root := h.Root()
+var requestNumberRe = regexp.MustCompile(`/(?:-/(merge_requests)|(pull))/(\d+)$`)
+
+// requestHeadRef is the ref under which the host keeps the commit an open request ends in, whoever pushed it: also
+// after the request merged and its branch is gone, on GitLab for 14 days. "" when addr is no request's address.
+func requestHeadRef(addr string) string {
+	m := requestNumberRe.FindStringSubmatch(addr)
+	switch {
+	case m == nil:
+		return ""
+	case m[1] != "":
+		return "refs/merge-requests/" + m[3] + "/head"
+	}
+	return "refs/pull/" + m[3] + "/head"
+}
+
+// fetchRequestHeads asks the host, once for all of h's open requests, for the commit each ends in, and fetches the
+// ones ctx did not push itself: a reviewer added to the branch or rewrote it. They are returned by request id.
+func fetchRequestHeads(h Hub) map[string]string {
+	recs := loadWaits(h.Name).Requests
+	ids := map[string]string{}
+	args := []string{"ls-remote", "origin"}
+	for id, rec := range recs {
+		if ref := requestHeadRef(rec.URL); rec.Open && ref != "" {
+			ids[ref] = id
+			args = append(args, ref)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	out, err := gitCmd(h.Root(), args...)
+	if err != nil {
+		return nil
+	}
+	heads := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		sha, ref, _ := strings.Cut(l, "\t")
+		id, ok := ids[ref]
+		if !ok || sha == recs[id].Tip {
+			continue
+		}
+		if _, err := gitCmd(h.Root(), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", ref); err == nil {
+			heads[id] = sha
+		}
+	}
+	return heads
+}
+
+// requestState is mergeState for a request whose commits end in tip as ctx pushed them, and in head on the host
+// when somebody else changed its branch ("" when nobody did). A reviewer who edits the note there makes the hub's
+// branch hold their text after a squash or a rebase, never the writer's, so the request is over when the branch
+// holds head. head counts only while it still carries the writer's commits, as they are or rebased: a branch
+// reset to the hub's own says nothing about the note, which then keeps waiting.
+func requestState(dir, into, tip, head string) string {
+	state := mergeState(dir, into, tip)
+	if state == "held" || head == "" {
+		return state
+	}
+	base, err := gitCmd(dir, "merge-base", into, tip)
+	if err != nil {
+		return state
+	}
+	stamps := func(end string) []string { // a rebase and an amend keep a commit's author and the author's time
+		out, err := gitCmd(dir, "log", "--format=%ae %at", base+".."+end)
+		if err != nil || out == "" {
+			return nil
+		}
+		return strings.Split(out, "\n")
+	}
+	mine, theirs := stamps(tip), stamps(head)
+	for _, s := range mine {
+		if !slices.Contains(theirs, s) {
+			return state
+		}
+	}
+	if len(mine) > 0 && mergeState(dir, into, head) == "held" {
+		return "held"
+	}
+	return state
+}
+
+// ownAhead is the range of commits a checkout of the person's own holds for its hub: on the hub's branch there and
+// not on the host's. It names the branch, not HEAD or its upstream, because the person may have another branch
+// checked out while ctx reads this, and ctx only ever pushes this one.
+func ownAhead(h Hub) string { return "origin/" + h.Branch + "..refs/heads/" + h.Branch }
+
+// sweepRequests brings h's requests in line with the hub's branch as last fetched, and with heads, what
+// fetchRequestHeads found on the host; nil when the caller did not ask it. A request whose commits the branch
+// holds is over: its ref and its record go, and the lines returned say so. The rest are marked when they no longer
+// merge. A request ref with no record becomes a pending ref, so its commit is pushed again and never lost. The
+// caller holds the hub's lock.
+func sweepRequests(h Hub, heads map[string]string) ([]string, error) {
+	root, into := h.Root(), "origin/"+h.Branch
 	w := loadWaits(h.Name)
 	if h.Path != "" {
 		rec, ok := w.Requests[ownRequest]
 		if !ok {
-			return nil
+			return nil, nil
 		}
-		ahead, _ := gitCmd(root, "rev-list", "@{u}..HEAD")
-		state := "waits"
-		if _, code := gitExit(root, "cat-file", "-e", rec.Tip+"^{commit}"); code == 0 {
-			state = mergeState(root, "@{u}", rec.Tip)
+		ahead, err := gitCmd(root, "rev-list", ownAhead(h))
+		if err != nil {
+			return nil, nil // no local copy of the hub's branch to compare: the record stays as it is
 		}
-		// The checkout still holds the request's commits while one of them is ahead of its upstream. After the
+		state := requestState(root, into, rec.Tip, heads[ownRequest])
+		// Once merged, a request stays merged until the next push of its branch: a later sweep may not ask the host.
+		rec.Merged = rec.Merged || state == "held"
+		rec.Conflicted = !rec.Merged && state == "conflict"
+		// The checkout still holds the request's commits while one of them is ahead of the host's branch. After the
 		// person's own rebase none is: a request the branch holds is then over, and any other stays for their
 		// next push to update.
-		in, _ := gitCmd(root, "rev-list", "@{u}.."+rec.Tip)
-		still := false
-		for _, c := range strings.Fields(in) {
-			still = still || strings.Contains("\n"+ahead+"\n", "\n"+c+"\n")
-		}
-		if ahead == "" || (state == "held" && !still) {
+		in, _ := gitCmd(root, "rev-list", into+".."+rec.Tip)
+		mine := strings.Fields(ahead)
+		still := slices.ContainsFunc(strings.Fields(in), func(c string) bool { return slices.Contains(mine, c) })
+		if len(mine) == 0 || (rec.Merged && !still) {
 			delete(w.Requests, ownRequest)
 		} else {
-			rec.Merged, rec.Conflicted = state == "held", state == "conflict"
 			w.Requests[ownRequest] = rec
 		}
-		return saveWaits(h.Name, w)
+		return nil, saveWaits(h.Name, w)
 	}
 	refs, err := gitCmd(root, "for-each-ref", "--format=%(refname) %(objectname)", requestRefs(h.Name))
 	if err != nil {
-		return fmt.Errorf("git for-each-ref in %s: %s", root, refs)
+		return nil, fmt.Errorf("git for-each-ref in %s: %s", root, refs)
 	}
 	if refs == "" && len(w.Requests) == 0 {
-		return nil
+		return nil, nil
 	}
+	var over []string
 	live := map[string]bool{}
 	for _, l := range strings.Split(refs, "\n") {
 		ref, tip, ok := strings.Cut(l, " ")
@@ -411,8 +512,11 @@ func sweepRequests(h Hub) error {
 		}
 		id := strings.TrimPrefix(ref, requestRefs(h.Name))
 		rec, known := w.Requests[id]
-		switch state := mergeState(root, "origin/"+h.Branch, tip); {
+		switch state := requestState(root, into, tip, heads[id]); {
 		case state == "held":
+			if known {
+				over = append(over, rec.over())
+			}
 			dropRequest(h, w, id)
 		case !known:
 			gitCmd(root, "update-ref", "refs/ctx/pending/"+h.Name+"/"+id, tip)
@@ -428,7 +532,20 @@ func sweepRequests(h Hub) error {
 			delete(w.Requests, id)
 		}
 	}
-	return saveWaits(h.Name, w)
+	return over, saveWaits(h.Name, w)
+}
+
+// named is what a message calls the request: its address, or the branch while no request is open for it.
+func (r requestRecord) named() string {
+	if r.Open {
+		return requestKind(r.Host) + " " + r.URL
+	}
+	return "branch " + r.Branch
+}
+
+// over is the line that tells the person their request is done.
+func (r requestRecord) over() string {
+	return "nothing of " + r.named() + " is left to merge: " + r.Target + " already holds its changes"
 }
 
 // dropRequest forgets a request of a clone ctx manages: its ref, its record, and the clone's copy of the
@@ -444,11 +561,7 @@ func dropRequest(h Hub, w waits, id string) {
 
 // requestWait is why a commit in a request waits and what clears it.
 func requestWait(h Hub, rec requestRecord) (reason, why, clears string) {
-	kind := requestKind(rec.Host)
-	where := "branch " + rec.Branch
-	if rec.Open {
-		where = kind + " " + rec.URL
-	}
+	kind, where := requestKind(rec.Host), rec.named()
 	push := "ctx-promote push " + h.Name
 	switch {
 	case rec.Merged:
@@ -473,6 +586,8 @@ func requestWait(h Hub, rec requestRecord) (reason, why, clears string) {
 
 // requestCommand is `ctx pending request <step> --hub H`, the steps bin/ctx-promote runs for a request while it
 // holds the hub's lock:
+//   - sweep: ask the host what the open requests end in and forget the ones the hub's branch holds, after
+//     bin/ctx-promote fetched it; one line for each says so;
 //   - name --dir D [--id own]: the branch and the one-line title for D's commits, and with --id own the commit
 //     the writer's branch on the host should hold, when the checkout already has a request;
 //   - open --dir D --branch B --title T [--id own] [--host K] [--why rule] [--took REFS], the host's answer to
@@ -484,14 +599,20 @@ func requestWait(h Hub, rec requestRecord) (reason, why, clears string) {
 //   - forget --id ID: the writer's branch is gone from the host.
 func requestCommand(h Hub, step string, a requestArgs, now time.Time) (int, error) {
 	switch step {
+	case "sweep":
+		over, err := sweepRequests(h, fetchRequestHeads(h))
+		for _, l := range over {
+			fmt.Fprintln(pendingOut, l)
+		}
+		if err != nil {
+			return 1, err
+		}
+		return 0, nil
 	case "name":
 		if a.Dir == "" {
 			return 2, fmt.Errorf("ctx pending request name needs --dir")
 		}
-		if err := sweepRequests(h); err != nil {
-			return 1, err
-		}
-		branch, title, err := requestName(a.Dir, requestBase(h), now)
+		branch, title, err := requestName(a.Dir, "origin/"+h.Branch, now)
 		if err != nil {
 			return 1, err
 		}
@@ -544,10 +665,6 @@ func requestCommand(h Hub, step string, a requestArgs, now time.Time) (int, erro
 		if !ok {
 			return 1, fmt.Errorf("hub %s has no request %s", h.Name, a.ID)
 		}
-		named := "branch " + rec.Branch
-		if rec.Open {
-			named = requestKind(rec.Host) + " " + rec.URL
-		}
 		switch step {
 		case "forget":
 			delete(w.Requests, a.ID)
@@ -559,7 +676,7 @@ func requestCommand(h Hub, step string, a requestArgs, now time.Time) (int, erro
 				dropRequest(h, w, a.ID)
 			}
 			delete(w.Requests, a.ID)
-			fmt.Fprintf(pendingOut, "nothing of %s is left to merge: %s already holds its changes\n", named, rec.Target)
+			fmt.Fprintln(pendingOut, rec.over())
 		default:
 			tip, err := gitCmd(a.Dir, "rev-parse", "HEAD")
 			if err != nil || a.Dir == "" {
@@ -570,7 +687,7 @@ func requestCommand(h Hub, step string, a requestArgs, now time.Time) (int, erro
 			}
 			rec.Tip, rec.Conflicted, rec.Changed = tip, false, false
 			w.Requests[a.ID] = rec
-			fmt.Fprintf(pendingOut, "rebased branch %s onto %s and pushed %s: %s merges again\n", rec.Branch, rec.Target, tip[:7], named)
+			fmt.Fprintf(pendingOut, "rebased branch %s onto %s and pushed %s: %s merges again\n", rec.Branch, rec.Target, tip[:7], rec.named())
 		}
 		return 0, saveWaits(h.Name, w)
 	}

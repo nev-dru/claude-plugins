@@ -59,11 +59,9 @@ func parseHubSpec(text string) (*HubSpec, error) {
 	if s.Links == "" {
 		s.Links = "wikilink"
 	}
-	if s.Publish == "" {
-		s.Publish = "push"
-	}
-	if s.Publish != "push" && s.Publish != "request" {
-		return nil, fmt.Errorf("HUB.md publish must be push or request, got %q", s.Publish)
+	var err error
+	if s.Publish, err = publishIn(text); err != nil {
+		return nil, err
 	}
 	for k, v := range s.StaleAfter {
 		if _, err := parseDays(v); err != nil {
@@ -72,6 +70,41 @@ func parseHubSpec(text string) (*HubSpec, error) {
 	}
 	s.Rules = strings.TrimPrefix(text[4+end+4:], "\n")
 	return &s, nil
+}
+
+var publishLineRe = regexp.MustCompile(`(?m)^\s*["']?publish["']?\s*:.*$`)
+
+// publishIn reads publish from the text of a HUB.md by itself: push when it says nothing, and an error when it says
+// anything but push or request. A mistake elsewhere in the file must not turn a hub that asks for requests into one
+// that takes pushes, so when the frontmatter cannot be read as a whole, the publish line alone is.
+func publishIn(text string) (string, error) {
+	var s struct {
+		Publish string `yaml:"publish"`
+	}
+	front, whole := text, false
+	if rest, ok := strings.CutPrefix(text, "---\n"); ok {
+		if end := strings.Index(rest, "\n---"); end >= 0 {
+			front = rest[:end]
+			whole = yaml.Unmarshal([]byte(front), &s) == nil
+		}
+	}
+	if !whole {
+		lines := publishLineRe.FindAllString(front, -1)
+		for i := range lines {
+			lines[i] = strings.TrimSpace(lines[i])
+		}
+		s.Publish = ""
+		if err := yaml.Unmarshal([]byte(strings.Join(lines, "\n")), &s); err != nil {
+			return "", fmt.Errorf("HUB.md publish: %w", err)
+		}
+	}
+	switch s.Publish {
+	case "":
+		return "push", nil
+	case "push", "request":
+		return s.Publish, nil
+	}
+	return "", fmt.Errorf("HUB.md publish must be push or request, got %q", s.Publish)
 }
 
 var daysRe = regexp.MustCompile(`^(\d+)(d|w|mo|y)$`)
