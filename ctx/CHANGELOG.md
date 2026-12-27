@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1
+
+- The promote list and the write give the same answer on private text. `ctx place signals` checks an item's title, summary and text each alone, as `ctx place apply` does, so for the same words apply no longer refuses a row the list showed without `⚠ widens from private`. The list flags more rows than before.
+- `items.json` takes a `summary`, and a `plan.json` row takes the `origin` that signals gave the item. Apply asks for the same yes when that origin is a private note, also when the text was reworded.
+- `ctx place apply` accepts `title` inside a copy's `fields` when it equals the copy's title, so a hub whose `HUB.md` requires `title` is written on the first try.
+
 ## 0.13.0
 
 The unattended session-close review is removed. `/ctx:promote` always runs with you in the session.
