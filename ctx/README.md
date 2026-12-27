@@ -125,7 +125,7 @@ How the request opens depends on the host. ctx reads which host it is from the h
 
 | Host | What ctx does | What you need |
 |---|---|---|
-| GitLab | Opens a merge request with the push itself, using git push options. Its title is your note's title, its target is the hub's branch, and the branch is removed when it merges. | `git` only |
+| GitLab | Opens a merge request with the push itself, using git push options. Its title is your commit's subject, such as `promote: Sync pauses on metered networks`; its target is the hub's branch; the branch is removed when it merges. | `git` only |
 | GitHub | Opens a pull request with `gh pr create`. When `gh` is not installed or not signed in, it prints the address that opens the pull request. | `gh` is optional |
 | Any other host | Prints the name of the branch that holds your commit, for you to open a request on. | `git` only |
 
