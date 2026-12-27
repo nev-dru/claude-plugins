@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,5 +195,241 @@ func TestAShareStopsWhenABlockListCannotBeRead(t *testing.T) {
 				t.Errorf("ctx hub list:\n%s", out.String())
 			}
 		})
+	}
+}
+
+// scanInto runs ctx scan --hub team on text, as ctx-promote does, and returns the rules it hit.
+func scanInto(t *testing.T, text string) (string, error) {
+	t.Helper()
+	note := filepath.Join(t.TempDir(), "note.md")
+	writeFile(t, note, text+"\n")
+	var out bytes.Buffer
+	scanOut = &out
+	defer func() { scanOut = os.Stdout }()
+	exit, err := scanCommand([]string{"--hub", "team", note}, "")
+	if (err != nil) != (exit == 2) {
+		t.Fatalf("exit %d with error %v", exit, err)
+	}
+	var got struct{ Hits []Hit }
+	if err == nil {
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return hitChecks(got.Hits), err
+}
+
+func hubDo(t *testing.T, args ...string) {
+	t.Helper()
+	hubOut = io.Discard
+	defer func() { hubOut = os.Stdout }()
+	if err := hubCommand(args); err != nil {
+		t.Fatalf("ctx hub %v: %v", args, err)
+	}
+}
+
+// syncOnly syncs and builds no vectors, so no model runs.
+func syncOnly(t *testing.T, fetch bool) {
+	t.Helper()
+	if _, err := syncHubs(syncOpts{Fetch: fetch, Wait: true, NoVectors: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const falconHubMD = "---\nhub: osprey\nblock: ['(?i)project falcon']\n---\n"
+
+// A hub keeps the format it was added with, so its format does not say whether it has a HUB.md today.
+func TestAHubMDThatArrivesAfterTheHubBlocksItsTerms(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		after func(t *testing.T)
+	}{
+		{"kept as a draft", map[string]string{"a.md": "# A\n"}, func(*testing.T) {}},
+		{"with its draft accepted", map[string]string{"a.md": "# A\n"}, func(t *testing.T) { hubDo(t, "draft", "osprey", "--accept") }},
+		{"added as plain", map[string]string{"a.md": "# A\n"}, func(t *testing.T) { hubDo(t, "set", "osprey", "format=plain") }},
+		{"in the older team layout", map[string]string{"kinds.yaml": "{}\n", "entries/a.md": "# A\n"}, func(*testing.T) {}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			syncHome(t, &Hub{Name: "team", Path: t.TempDir(), Visibility: "team", Format: "plain"})
+			url, work := gitOrigin(t, c.files)
+			hubDo(t, "add", url, "--name", "osprey")
+			c.after(t)
+			if got, err := scanInto(t, "Project Falcon ships"); got != "" || err != nil {
+				t.Fatalf("nothing blocks the term yet: %q %v", got, err)
+			}
+			writeFile(t, filepath.Join(work, "HUB.md"), falconHubMD)
+			gitIn(t, work, "add", ".")
+			gitIn(t, work, "commit", "-qm", "hub")
+			gitIn(t, work, "push", "-q", "origin", "HEAD:main")
+			for _, when := range []string{"the sync that brings the file", "the next sync"} {
+				syncOnly(t, true)
+				if got, err := scanInto(t, "Project Falcon ships"); got != "block:block-hub" || err != nil {
+					t.Errorf("after %s: %q %v", when, got, err)
+				}
+			}
+			writeFile(t, filepath.Join(hubsDir(), "osprey", "HUB.md"), "---\nblock: falcon\n---\n")
+			if _, err := scanInto(t, "The roadmap is ready"); err == nil || !strings.Contains(err.Error(), "hub osprey") || !strings.Contains(err.Error(), "HUB.md in "+url) {
+				t.Errorf("a list that cannot be read refuses, naming the hub and the file: %v", err)
+			}
+		})
+	}
+}
+
+func TestAnAcceptedDraftBlocksItsTerms(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.md"), "# A\n")
+	syncHome(t, &Hub{Name: "team", Path: t.TempDir(), Visibility: "team", Format: "plain"})
+	hubDo(t, "add", dir, "--name", "osprey")
+	writeFile(t, filepath.Join(hubsDir(), "osprey.draft.HUB.md"), falconHubMD)
+	hubDo(t, "draft", "osprey", "--accept")
+	if got, err := scanInto(t, "Project Falcon ships"); got != "block:block-hub" || err != nil {
+		t.Errorf("%q %v", got, err)
+	}
+	writeFile(t, filepath.Join(dir, "HUB.md"), "---\nblock: ['(?i)heron deal']\n---\n")
+	if got, err := scanInto(t, "Project Falcon ships after the Heron deal"); got != "block:block-hub,block:block-hub" || err != nil {
+		t.Errorf("until the next sync both lists hold: %q %v", got, err)
+	}
+	writeFile(t, filepath.Join(hubsDir(), "osprey.HUB.md"), "---\nblock: falcon\n---\n")
+	if _, err := scanInto(t, "The roadmap is ready"); err == nil || !strings.Contains(err.Error(), "osprey.HUB.md") {
+		t.Errorf("the refusal names the accepted draft: %v", err)
+	}
+}
+
+// awayHub is a team hub and a hub osprey whose HUB.md is hubMD, synced once. It returns osprey's folder: the person's
+// own, or ctx's clone of a repository that can no longer be reached.
+func awayHub(t *testing.T, cloned bool, hubMD string) string {
+	t.Helper()
+	syncHome(t, &Hub{Name: "team", Path: t.TempDir(), Visibility: "team", Format: "plain"})
+	files := map[string]string{"plan.md": "# Falcon plan\nThe merger closes before summer.\n", "HUB.md": hubMD}
+	if cloned {
+		url, _ := gitOrigin(t, files)
+		hubDo(t, "add", url, "--name", "osprey")
+		if err := os.RemoveAll(strings.TrimPrefix(url, "file://")); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(hubsDir(), "osprey")
+	}
+	dir := filepath.Join(t.TempDir(), "osprey")
+	for name, text := range files {
+		writeFile(t, filepath.Join(dir, name), text)
+	}
+	hubDo(t, "add", dir, "--name", "osprey")
+	return dir
+}
+
+func TestTheLastBlockListHoldsWhileTheFolderIsAway(t *testing.T) {
+	for name, cloned := range map[string]bool{"a folder of the person's own": false, "a clone that cannot be fetched again": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := awayHub(t, cloned, falconHubMD)
+			if err := os.Rename(dir, dir+"-moved"); err != nil {
+				t.Fatal(err)
+			}
+			check := func(when, want string) {
+				t.Helper()
+				if got, err := scanInto(t, "Project Falcon ships"); got != want || err != nil {
+					t.Errorf("%s: %q %v", when, got, err)
+				}
+				if got, err := scanInto(t, "The roadmap is ready"); got != "" || err != nil {
+					t.Errorf("%s, a note without the term: %q %v", when, got, err)
+				}
+			}
+			check("before the next sync", "block:block-hub")
+			syncOnly(t, true)
+			syncOnly(t, false)
+			if !indexKeys(t)["osprey:plan.md"] {
+				t.Fatal("the hub's notes must still be searchable, or this tests nothing")
+			}
+			check("after it", "block:block-hub")
+
+			if err := os.Rename(dir+"-moved", dir); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(dir, "HUB.md"), "---\nhub: osprey\n---\n")
+			syncOnly(t, false)
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			check("back once without the term, then away again", "")
+		})
+	}
+}
+
+// A drive that is not mounted can leave its empty mount point behind.
+func TestAnEmptyFolderKeepsTheListUntilItsNotesAreGone(t *testing.T) {
+	dir := awayHub(t, false, falconHubMD)
+	os.RemoveAll(dir)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := scanInto(t, "Project Falcon ships"); got != "block:block-hub" || err != nil {
+		t.Errorf("its notes are still searchable: %q %v", got, err)
+	}
+	syncOnly(t, false)
+	if got, err := scanInto(t, "Project Falcon ships"); indexKeys(t)["osprey:plan.md"] || got != "" || err != nil {
+		t.Errorf("the hub is empty now, and so is its list: %q %v", got, err)
+	}
+}
+
+func TestAMissingFolderWithoutAReadableListRefusesTheScan(t *testing.T) {
+	for _, c := range []struct {
+		name, hubMD string
+		cloned      bool
+		lose        bool // ctx kept no copy: the folder went before a version of ctx that keeps one
+		want        []string
+	}{
+		{"no list was kept", falconHubMD, false, true, []string{"bring the folder back and run ctx sync"}},
+		{"no list was kept of a clone", falconHubMD, true, true, []string{"run ctx sync to clone it again"}},
+		{"the last list was wrong", "---\nblock: falcon\n---\n", false, false, []string{"line 2", "bring the folder back and run ctx sync, then correct it"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := awayHub(t, c.cloned, c.hubMD)
+			os.RemoveAll(dir)
+			if c.lose {
+				if err := os.Remove(syncedSpecPath("osprey")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			syncOnly(t, true)
+			_, err := scanInto(t, "The roadmap is ready")
+			if err == nil {
+				t.Fatal("the scan must refuse")
+			}
+			for _, want := range append(c.want, "hub osprey", dir, "ctx hub remove osprey") {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("want %q in: %v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "falcon") {
+				t.Errorf("the refusal shows a private term: %v", err)
+			}
+			hubDo(t, "remove", "osprey")
+			if got, err := scanInto(t, "The roadmap is ready"); got != "" || err != nil {
+				t.Errorf("after the hub is removed: %q %v", got, err)
+			}
+			if fileExists(syncedSpecPath("osprey")) {
+				t.Error("removing the hub leaves its list behind")
+			}
+		})
+	}
+}
+
+// The first scan after an update to a ctx that keeps lists can run before the first sync.
+func TestAHubWithoutAHubMDRefusesNothingBeforeItsFirstSync(t *testing.T) {
+	dir := awayHub(t, false, falconHubMD)
+	os.Remove(filepath.Join(dir, "HUB.md"))
+	os.Remove(syncedSpecPath("osprey"))
+	if got, err := scanInto(t, "Project Falcon ships"); got != "" || err != nil {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
+// A hubs.yaml copied from another computer can name folders this one never had.
+func TestAFolderThatWasNeverThereRefusesNothing(t *testing.T) {
+	syncHome(t, &Hub{Name: "team", Path: t.TempDir(), Visibility: "team", Format: "plain"},
+		&Hub{Name: "osprey", Path: filepath.Join(t.TempDir(), "gone"), Format: "hub"})
+	syncOnly(t, false)
+	if got, err := scanInto(t, "Project Falcon ships"); got != "" || err != nil {
+		t.Errorf("%q %v", got, err)
 	}
 }

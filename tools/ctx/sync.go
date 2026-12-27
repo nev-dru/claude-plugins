@@ -308,9 +308,12 @@ func indexIsCurrent() bool {
 	return currentIndex(db)
 }
 
-type prevState struct{ Fingerprint, State, LastSync string }
+type prevState struct {
+	Fingerprint, State, LastSync string
+	Notes                        int
+}
 
-// previousStates reads each hub's fingerprint and state from the installed index (empty when there is none).
+// previousStates reads each hub's fingerprint, state and note count from the installed index (empty when there is none).
 func previousStates() map[string]prevState {
 	out := map[string]prevState{}
 	db, err := OpenIndex(filepath.Join(indexDir(), "index.db"))
@@ -318,7 +321,7 @@ func previousStates() map[string]prevState {
 		return out
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT name, fingerprint, state, COALESCE(last_sync,'') FROM hubs`)
+	rows, err := db.Query(`SELECT name, fingerprint, state, COALESCE(last_sync,''), notes FROM hubs`)
 	if err != nil {
 		return out
 	}
@@ -326,7 +329,7 @@ func previousStates() map[string]prevState {
 	for rows.Next() {
 		var n string
 		var p prevState
-		if rows.Scan(&n, &p.Fingerprint, &p.State, &p.LastSync) == nil {
+		if rows.Scan(&n, &p.Fingerprint, &p.State, &p.LastSync, &p.Notes) == nil {
 			out[n] = p
 		}
 	}
@@ -503,6 +506,10 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 			}
 			if st.Result.Warning != "" && st.State == "ok" {
 				st.State = "format-error"
+			}
+			// Before the index is installed: no note is searchable while its hub's list is not kept.
+			if err := keepSyncedSpec(h); err != nil {
+				return nil, fmt.Errorf("could not keep the HUB.md of hub %s: %w", h.Name, err)
 			}
 		}
 		if !had || p.Fingerprint != st.Fingerprint || p.State != st.State {

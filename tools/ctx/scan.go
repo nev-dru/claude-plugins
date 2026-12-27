@@ -188,30 +188,69 @@ func hubSpecQuiet(h Hub) *HubSpec {
 }
 
 // hubBlockList is the terms a hub's HUB.md says must not leave it (hub routing spec §4.3), also when another line of
-// the file is wrong. Its error names the file to correct and never a term, because the terms are private.
+// the file is wrong. The format does not matter: it is set when the hub is added, and a HUB.md can reach the hub later.
+// Its error names the file to correct and never a term, because the terms are private.
 func hubBlockList(h Hub) ([]string, error) {
-	if h.Format != "hub" && h.Format != "local" {
-		return nil, nil
+	fail := func(format string, args ...any) ([]string, error) {
+		return nil, fmt.Errorf("the terms that must not leave hub %s cannot be read: "+format, append([]any{h.Name}, args...)...)
 	}
-	p := hubSpecPath(h)
+	var accepted []string
+	if h.Format == "local" { // the person's accepted draft counts until a sync replaces it with the hub's own HUB.md
+		p := hubSpecPath(h)
+		b, err := os.ReadFile(p)
+		if err != nil && !os.IsNotExist(err) {
+			return fail("%w", err)
+		}
+		if accepted, err = blockListOf(string(b)); err != nil {
+			return fail("correct %s: %w", p, err)
+		}
+	}
+	root := h.Root()
+	if root == "" { // a search tool or the code roots: no folder of its own
+		return accepted, nil
+	}
+	p, managed := filepath.Join(root, "HUB.md"), h.Git != "" && h.Path == ""
 	b, err := os.ReadFile(p)
-	if os.IsNotExist(err) {
-		return nil, nil
+	if err == nil {
+		l, err := blockListOf(string(b))
+		if err != nil {
+			if managed { // an edit in ctx's own clone reaches nobody and stops the clone's updates
+				p = "HUB.md in " + shownAddress(h.Git) + " (ctx reads its copy, " + p + ")"
+			}
+			return fail("correct %s: %w", p, err)
+		}
+		return append(accepted, l...), nil
 	}
-	if err != nil {
-		return nil, fmt.Errorf("the terms that must not leave hub %s cannot be read: %w", h.Name, err)
+	if !os.IsNotExist(err) {
+		return fail("%w", err)
 	}
-	if spec, err := parseHubSpec(string(b)); err == nil {
+	back := "bring the folder back and run ctx sync"
+	if managed {
+		back = "run ctx sync to clone it again"
+	}
+	gone := "if the hub is gone for good, run ctx hub remove " + h.Name
+	b, err = os.ReadFile(syncedSpecPath(h.Name))
+	switch {
+	case err == nil:
+		l, err := blockListOf(string(b))
+		if err != nil {
+			return fail("HUB.md is not in %s, and the last one ctx read there is wrong (%w); %s, then correct it; %s", root, err, back, gone)
+		}
+		return append(accepted, l...), nil
+	case !os.IsNotExist(err):
+		return fail("%w", err)
+	case dirExists(root) || previousStates()[h.Name].Notes == 0:
+		return accepted, nil
+	}
+	return fail("its folder %s is not there, and ctx has not kept the list; %s; %s", root, back, gone)
+}
+
+// blockListOf is the block list of a HUB.md's text; text that is empty or holds no list blocks nothing.
+func blockListOf(text string) ([]string, error) {
+	if spec, err := parseHubSpec(text); err == nil {
 		return spec.Block, nil
 	}
-	l, err := blockTerms(string(b))
-	if err == nil {
-		return l, nil
-	}
-	if h.Format == "hub" && h.Path == "" { // an edit in ctx's own clone reaches nobody and stops the clone's updates
-		p = "HUB.md in " + shownAddress(h.Git) + " (ctx reads its copy, " + p + ")"
-	}
-	return nil, fmt.Errorf("the terms that must not leave hub %s cannot be read: correct %s: %w", h.Name, p, err)
+	return blockTerms(text)
 }
 
 var (
