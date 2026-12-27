@@ -32,6 +32,9 @@ type PlanAllow struct {
 	Reason      string `json:"reason"`
 }
 
+// widenTrailer marks a commit that holds a row the user let move from a private hub to a team one.
+const widenTrailer = "Widened-From: private (confirmed)"
+
 type refusal struct {
 	Key    string `json:"key"`
 	Reason string `json:"reason"`
@@ -365,7 +368,7 @@ func (a *applier) check(h Hub, st scanTarget, where, content, originText string,
 			if !r.WidenOK {
 				return fmt.Errorf("widens from a private hub into %s: needs an explicit yes for row %s", h.Name, r.Key)
 			}
-			p.trailers[h.Name] = appendUnique(p.trailers[h.Name], "Widened-From: private (confirmed)")
+			p.trailers[h.Name] = appendUnique(p.trailers[h.Name], widenTrailer)
 			p.widened[h.Name] = true
 		}
 	}

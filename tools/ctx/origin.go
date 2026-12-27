@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -122,4 +123,37 @@ func copyOrigin(db *sql.DB, content string) bool {
 	gen, _, _ := parseCopyStamp(str(fm["copy"]))
 	_, found := noteOrigin(db, str(fm["title"]), str(fm["summary"]), body, id, gen)
 	return found
+}
+
+// withoutTitles is a commit message as the private-origin check reads it: its words without the titles the user
+// accepted into a team hub and without the trailer their yes adds. Passing the whole message instead would let a
+// private title nobody accepted ride along, and leaving the accepted words in would hide it, because the check
+// weighs copied words against the length of the text. Titles under 4 words stay: the check never judges so few,
+// and cutting them would break up other titles that use the same words.
+func withoutTitles(msg string, titles []string) string {
+	if len(titles) == 0 {
+		return msg
+	}
+	words := normWords(strings.ReplaceAll(msg, widenTrailer, ""))
+	cut := make([]bool, len(words))
+	for _, title := range titles {
+		t := normWords(title)
+		if len(t) < 4 {
+			continue
+		}
+		for i := 0; i+len(t) <= len(words); i++ {
+			if slices.Equal(words[i:i+len(t)], t) {
+				for j := range t {
+					cut[i+j] = true
+				}
+			}
+		}
+	}
+	var rest []string
+	for i, w := range words {
+		if !cut[i] {
+			rest = append(rest, w)
+		}
+	}
+	return strings.Join(rest, " ")
 }
