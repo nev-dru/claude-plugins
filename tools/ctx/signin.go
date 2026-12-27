@@ -66,6 +66,8 @@ func refusalWords(addr, branch, state string) string {
 		return "ssh did not accept the host key of " + gitHost(addr) + ". If this is your first connection to it, answer ssh's question once yourself: git ls-remote " + shownAddress(addr)
 	case "no-branch":
 		return "it has no branch " + branch
+	case "no-origin":
+		return "its folder has no git remote named origin yet; there, run git remote add origin " + shownAddress(addr)
 	}
 	return ""
 }

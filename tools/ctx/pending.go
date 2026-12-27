@@ -158,6 +158,9 @@ func waitingCommits(h Hub) []waitingCommit {
 	}
 	w := loadWaits(h.Name)
 	push := "ctx-promote push " + h.Name
+	if h.Path != "" && neverPushed(h) {
+		push = "the hub's first push, which is yours to make: " + firstPush(h)
+	}
 	asking, group := "", ""
 	var out []waitingCommit
 	for _, c := range held {

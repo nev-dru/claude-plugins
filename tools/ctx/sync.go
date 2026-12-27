@@ -208,6 +208,9 @@ func fetchHub(h Hub) string {
 		return cloneHub(h, dir)
 	}
 	if out, err := gitCmd(dir, "fetch", "--quiet", "origin", h.Branch); err != nil {
+		if git(dir, "remote", "get-url", "origin") == "" {
+			return "no-origin" // a hub ctx hub new made, before its first push
+		}
 		return gitFailure(out)
 	}
 	if cur, err := gitCmd(dir, "symbolic-ref", "--quiet", "--short", "HEAD"); err != nil || cur != h.Branch {

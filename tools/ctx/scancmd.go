@@ -217,10 +217,10 @@ func scanSince(dir, since string) (int, error) {
 		return 2, err
 	}
 	if len(hits) == 0 {
-		fmt.Fprintf(scanOut, "ctx scan: nothing in %s has to stay out of a shared hub\n", span)
+		fmt.Fprintf(scanOut, "ctx scan: checked %s; nothing has to stay out of a shared hub\n", span)
 		return 0, nil
 	}
-	fmt.Fprintf(scanOut, "ctx scan: %s in %s must stay out of a shared hub:\n\n", countOf(len(hits), "piece of text", "pieces of text"), span)
+	fmt.Fprintf(scanOut, "ctx scan: checked %s; %s must stay out of a shared hub:\n\n", span, countOf(len(hits), "piece of text", "pieces of text"))
 	for _, h := range hits {
 		fmt.Fprintf(scanOut, "  %s\n    %s (%s): %s\n    fingerprint %s\n", h.Where, h.Check, h.Rule, h.Excerpt, h.Fingerprint)
 	}

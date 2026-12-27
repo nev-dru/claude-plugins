@@ -46,7 +46,7 @@ func TestTheHostJudgesWhatAChangeAdds(t *testing.T) {
 	_, work := gitOrigin(t, map[string]string{"HUB.md": "---\nhub: payments\nformat: 1\n---\n\n## What belongs here\n\nHow the card payments retry.\n"})
 	first := headOf(t, work)
 	pushFile(t, work, "notes/retry.md", "---\ntitle: Retry a card payment twice\n---\n\nThe bank answers 503 for about a minute after a deploy.\n")
-	if exit, out := hostScan(t, work, first); exit != 0 || !strings.Contains(out, "nothing in the commits since "+first[:7]) {
+	if exit, out := hostScan(t, work, first); exit != 0 || !strings.Contains(out, "checked the commits since "+first[:7]+"; nothing has to stay out") {
 		t.Fatalf("a clean note passes: exit %d\n%s", exit, out)
 	}
 

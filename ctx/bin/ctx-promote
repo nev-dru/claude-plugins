@@ -318,6 +318,10 @@ own_request() { # own_request <hub> <checkout> <why>: the hub takes no direct pu
 own_push() { # own_push <hub> <checkout>: push the user's own checkout as it is and say what happened. ctx never pulls
   # or rebases it, so a branch that moved goes back to the user.
   local hub="$1" co="$2" br reason=rule; br="$(field "$hub" branch)"
+  # A hub ctx hub new made has nothing on its host until the user pushes it. Its first push may create the
+  # repository there, so ctx leaves it to them.
+  git -C "$co" rev-parse -q --verify "refs/remotes/origin/$br" > /dev/null || git -C "$co" fetch -q origin "$br" 2> /dev/null \
+    || die "hub $hub was never pushed from here, and the first push is yours; the commit stays in $co (ctx pending --hub $hub prints the command)"
   scan "$hub" "$co" --range "$co" || die "the scan found problems (above); nothing was pushed"
   rule "$hub" || { why "$hub" --reason rule --detail "$WHY"; die "nothing was pushed ($WHY); the commit stays in $co: correct HUB.md, then run ctx-promote push $hub"; }
   if [ "$RULE" != request ]; then
