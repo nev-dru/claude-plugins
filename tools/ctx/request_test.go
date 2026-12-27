@@ -55,8 +55,8 @@ func writerRepo(t *testing.T) string {
 	return dir
 }
 
-// commitAs commits files in dir as that author.
-func commitAs(t *testing.T, dir, name, email, subject string, files map[string]string) {
+// writeAndCommitAs commits files in dir as that author.
+func writeAndCommitAs(t *testing.T, dir, name, email, subject string, files map[string]string) {
 	t.Helper()
 	for p, c := range files {
 		writeFile(t, filepath.Join(dir, p), c)
@@ -70,7 +70,7 @@ func commitAs(t *testing.T, dir, name, email, subject string, files map[string]s
 func TestRequestNameIsTheWritersOwnBranchAndAOneLineTitle(t *testing.T) {
 	now := time.Date(2026, 3, 9, 10, 15, 0, 0, time.UTC)
 	dir := writerRepo(t)
-	commitAs(t, dir, "Carol Reyes", "carol.reyes@example.com", "promote: Sync pauses on metered networks",
+	writeAndCommitAs(t, dir, "Carol Reyes", "carol.reyes@example.com", "promote: Sync pauses on metered networks",
 		map[string]string{"notes/sync-pauses-on-metered-networks.md": "---\ntitle: Sync pauses on metered networks\n---\nThe client does not upload on a metered network.\n"})
 	branch, title, err := requestName(dir, "main", now)
 	if err != nil {
@@ -84,7 +84,7 @@ func TestRequestNameIsTheWritersOwnBranchAndAOneLineTitle(t *testing.T) {
 	}
 
 	// A second commit, whose subject holds a tab: the title names the first and counts the rest.
-	commitAs(t, dir, "Carol Reyes", "carol.reyes@example.com", "promote: Logs keep\t30 days",
+	writeAndCommitAs(t, dir, "Carol Reyes", "carol.reyes@example.com", "promote: Logs keep\t30 days",
 		map[string]string{"notes/logs-keep-30-days.md": "---\ntitle: Logs keep 30 days\n---\nSync logs are kept for 30 days.\n"})
 	if _, title, _ = requestName(dir, "main", now); title != "promote: Sync pauses on metered networks (and 1 more)" {
 		t.Errorf("the title of two commits is %q", title)
@@ -94,7 +94,7 @@ func TestRequestNameIsTheWritersOwnBranchAndAOneLineTitle(t *testing.T) {
 	}
 
 	// An author with no usable name is known by the name part of their email.
-	commitAs(t, dir, "王芳", "wang.fang@example.com", "promote: Queues drain oldest first",
+	writeAndCommitAs(t, dir, "王芳", "wang.fang@example.com", "promote: Queues drain oldest first",
 		map[string]string{"notes/queues-drain-oldest-first.md": "---\ntitle: Queues drain oldest first\n---\nA device uploads its oldest queued file first.\n"})
 	if branch, _, _ = requestName(dir, "HEAD~1", now); branch != "ctx/wang-fang/20260309-101500-promote-queues-drain-oldest-first" {
 		t.Errorf("the branch of an author named in another script is %q", branch)
@@ -137,7 +137,7 @@ func TestWithoutGhTheAddressThatOpensThePullRequestIsPrinted(t *testing.T) {
 	os.MkdirAll(filepath.Dir(clone), 0o755)
 	gitIn(t, filepath.Dir(clone), "clone", "-q", url, clone)
 	gitIn(t, clone, "checkout", "-q", "--detach", "origin/main")
-	commitAs(t, clone, "Carol Reyes", "carol.reyes@example.com", "promote: Sync pauses on metered networks",
+	writeAndCommitAs(t, clone, "Carol Reyes", "carol.reyes@example.com", "promote: Sync pauses on metered networks",
 		map[string]string{"notes/sync-pauses-on-metered-networks.md": "---\ntitle: Sync pauses on metered networks\n---\nThe client does not upload on a metered network.\n"})
 	sha, _ := gitCmd(clone, "rev-parse", "HEAD")
 	gitIn(t, clone, "checkout", "-q", "--detach", "origin/main")
@@ -179,12 +179,12 @@ func TestMergeStateFollowsTheHubsBranch(t *testing.T) {
 	const decision = "decisions/2026-03-09-park-after-3-auth-failures.md"
 	const line = "- 2026-03-09 [[2026-03-09-park-after-3-auth-failures]] Park after 3 auth failures\n"
 	gitIn(t, dir, "checkout", "-q", "-b", "request", "main")
-	commitAs(t, dir, "Carol Reyes", "carol.reyes@example.com", "promote: Park after 3 auth failures", map[string]string{
+	writeAndCommitAs(t, dir, "Carol Reyes", "carol.reyes@example.com", "promote: Park after 3 auth failures", map[string]string{
 		decision:      "---\ntitle: Park after 3 auth failures\ndate: \"2026-03-09\"\nstatus: active\n---\nAfter 3 failed sign-ins the client parks for 15 minutes.\n",
 		"timeline.md": "# Timeline\n" + line})
 	other := func(branch string) { // another writer's decision reaches the hub: one more timeline line
 		gitIn(t, dir, "checkout", "-q", "-b", branch, "main")
-		commitAs(t, dir, "Alice Okafor", "alice.okafor@example.com", "promote: Uploads are chunked at 4 MB", map[string]string{
+		writeAndCommitAs(t, dir, "Alice Okafor", "alice.okafor@example.com", "promote: Uploads are chunked at 4 MB", map[string]string{
 			"decisions/2026-03-09-uploads-are-chunked-at-4-mb.md": "---\ntitle: Uploads are chunked at 4 MB\ndate: \"2026-03-09\"\nstatus: active\n---\nUploads are split into 4 MB chunks.\n",
 			"timeline.md": "# Timeline\n- 2026-03-09 [[2026-03-09-uploads-are-chunked-at-4-mb]] Uploads are chunked at 4 MB\n"})
 	}
@@ -212,7 +212,7 @@ func TestMergeStateFollowsTheHubsBranch(t *testing.T) {
 	}
 
 	gitIn(t, dir, "checkout", "-q", "-b", "elsewhere", "main")
-	commitAs(t, dir, "Alice Okafor", "alice.okafor@example.com", "promote: Uploads use 4 MB chunks",
+	writeAndCommitAs(t, dir, "Alice Okafor", "alice.okafor@example.com", "promote: Uploads use 4 MB chunks",
 		map[string]string{"notes/uploads-use-4-mb-chunks.md": "---\ntitle: Uploads use 4 MB chunks\n---\nUploads are split into 4 MB chunks.\n"})
 	if got := mergeState(dir, "elsewhere", "request"); got != "waits" {
 		t.Errorf("after a note that touches other files it reads %q, want waits", got)
