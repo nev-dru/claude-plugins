@@ -2,7 +2,9 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -174,6 +176,35 @@ func hubSpecPath(h Hub) string {
 		return filepath.Join(hubsDir(), h.Name+".draft.HUB.md")
 	}
 	return filepath.Join(h.Root(), "HUB.md")
+}
+
+// syncedSpecPath is ctx's copy of the HUB.md that was in the hub's folder at the last sync, empty when there was none.
+// The notes of that sync stay searchable while the folder is away, and the copy says what must not leave the hub.
+func syncedSpecPath(name string) string { return filepath.Join(hubsDir(), name+".synced.HUB.md") }
+
+// keepSyncedSpec brings the copy up to date. While the folder is away, or its HUB.md cannot be opened, the last copy
+// stays.
+func keepSyncedSpec(h Hub) error {
+	root := h.Root()
+	if root == "" {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(root, "HUB.md"))
+	// The folder is looked at after the read: a drive that goes away in between is not a hub without a HUB.md.
+	if err != nil && !(os.IsNotExist(err) && dirExists(root)) {
+		return nil
+	}
+	p := syncedSpecPath(h.Name)
+	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, b) {
+		return nil
+	}
+	if err := os.MkdirAll(hubsDir(), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p+".tmp", b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(p+".tmp", p)
 }
 
 // belongs is the body's "## What belongs here" section without its heading (hub routing spec §4.2), for the
