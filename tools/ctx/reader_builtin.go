@@ -3,7 +3,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -15,6 +14,14 @@ import (
 // readHub reads one hub with the reader its (resolved) format names. A HUB.md that is missing or cannot be
 // parsed falls back to the plain reader with a warning, so the hub stays searchable.
 func readHub(h Hub) readResult {
+	res := readNotes(h)
+	if h.Format != "builtin:ctx-agent" && hasHistory(h) { // readAgentHub reads the history itself, for its dates
+		setAuthors(res.Notes, h.Root(), gitHistory(h.Root()))
+	}
+	return res
+}
+
+func readNotes(h Hub) readResult {
 	switch h.Format {
 	case "builtin:ctx-agent":
 		return readAgentHub(h)
@@ -73,35 +80,6 @@ func readRoots(h Hub) []string {
 	return h.Roots()
 }
 
-type fileDates struct{ created, updated string }
-
-// gitFileDates maps each file name under dir to its first and last commit dates, from one git log.
-func gitFileDates(repo, dir string) map[string]fileDates {
-	out := map[string]fileDates{}
-	b, err := exec.Command("git", "-C", repo, "log", "--format=%x00%cs", "--name-only", "--", dir).Output()
-	if err != nil {
-		return out
-	}
-	date := ""
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(line, "\x00") {
-			date = line[1:]
-			continue
-		}
-		if line = strings.TrimSpace(line); line == "" || date == "" {
-			continue
-		}
-		name := filepath.Base(line)
-		d := out[name]
-		if d.updated == "" {
-			d.updated = date // the log is newest first
-		}
-		d.created = date
-		out[name] = d
-	}
-	return out
-}
-
 // agentScope groups a team entry: its component, else its first domain label, else its repo, else "hub".
 func agentScope(fm map[string]any) string {
 	refs := stringList(fm["applies_to"])
@@ -132,7 +110,7 @@ func readAgentHub(h Hub) readResult {
 	if b, err := os.ReadFile(filepath.Join(root, "kinds.yaml")); err == nil {
 		yaml.Unmarshal(b, &kinds)
 	}
-	dates := gitFileDates(root, "entries")
+	history := gitHistory(root)
 	today := time.Now().Format("2006-01-02")
 	files, _ := filepath.Glob(filepath.Join(root, "entries", "*.md"))
 	sort.Strings(files)
@@ -156,14 +134,15 @@ func readAgentHub(h Hub) readResult {
 			res.Skipped = append(res.Skipped, p+" (duplicate id "+id+")")
 			continue
 		}
-		d, ok := dates[filepath.Base(p)]
+		d, ok := history["entries/"+filepath.Base(p)]
 		if !ok {
-			d = fileDates{today, today}
+			d = fileHistory{created: today, updated: today}
 		}
 		n := Note{Hub: h.Name, ID: id, Path: p, Body: body, Kind: str(fm["kind"]), Title: str(fm["title"]),
 			Summary: str(fm["summary"]), Status: statusOf(fm), Scope: agentScope(fm), Date: dateOf(fm["date"]),
 			Updated: d.updated, AppliesTo: stringList(fm["applies_to"]), Labels: labelsOf(fm["labels"]),
-			Sources: stringList(fm["sources"]), ContentHash: hashBody(body), Copy: str(fm["copy"]), StaleDays: 365}
+			Sources: stringList(fm["sources"]), ContentHash: hashBody(body), Copy: str(fm["copy"]), StaleDays: 365,
+			Author: d.first, EditedBy: d.last}
 		if n.Date == "" {
 			n.Date = d.updated // the card falls back to the last git update
 		}

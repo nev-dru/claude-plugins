@@ -15,24 +15,24 @@ func linkedNote(title, body, stamp string) Note {
 
 func TestCopyDrift(t *testing.T) {
 	rows := []copyRow{
-		{Hub: "orbit", Key: "orbit/X", Stamp: copyStamp(genA, "Seven."), Body: "Seven."},
-		{Hub: "team", Key: "team/X", Stamp: copyStamp(genA, "Seven tries."), Body: "Seven tries."},
+		{Hub: "orbit", Key: "orbit/X", Stamp: copyStamp(genA, "Seven."), BodyHash: bodyHash("Seven.")},
+		{Hub: "team", Key: "team/X", Stamp: copyStamp(genA, "Seven tries."), BodyHash: bodyHash("Seven tries.")},
 	}
 	if d := copyDrift(rows, "team/X"); d != "" {
 		t.Fatalf("in step: %q", d)
 	}
-	rows[0].Body = "Eight." // edited on its own in Obsidian
+	rows[0].BodyHash = bodyHash("Eight.") // edited on its own in Obsidian
 	if d := copyDrift(rows, "team/X"); d != "may be out of date (orbit copy edited)" {
 		t.Fatalf("%q", d)
 	}
 	if d := copyDrift(rows, "orbit/X"); d != "" {
 		t.Fatalf("the edited copy itself is not flagged: %q", d)
 	}
-	rows[0] = copyRow{Hub: "orbit", Key: "orbit/X", Stamp: copyStamp(genB, "Eight."), Body: "Eight."}
+	rows[0] = copyRow{Hub: "orbit", Key: "orbit/X", Stamp: copyStamp(genB, "Eight."), BodyHash: bodyHash("Eight.")}
 	if d := copyDrift(rows, "team/X"); d != "out of date: a newer copy exists" {
 		t.Fatalf("an older generation is out of date: %q", d)
 	}
-	rows[1].Body = "Seven  tries.\r\n"
+	rows[1].BodyHash = bodyHash("Seven  tries.\r\n")
 	rows[1].Stamp = copyStamp(genB, "Seven tries.")
 	if d := copyDrift(rows, "orbit/X"); d != "" {
 		t.Fatalf("whitespace is not an edit: %q", d)

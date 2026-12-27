@@ -73,9 +73,23 @@ func splitArgs(fs *flag.FlagSet, args []string) (flags, pos []string) {
 }
 
 // openFromFlag resolves the index (--index → ./.ctx → ~/.config/ctx/index) and refuses one whose hash
-// does not match its manifest.
+// does not match its manifest. An installed index that another ctx version wrote is rebuilt first.
 func openFromFlag(indexFlag string) (db dbHandle, m *Manifest, err error) {
-	return openFromFlagWithRetry(indexFlag)
+	db, m, err = openFromFlagWithRetry(indexFlag)
+	if err != nil || currentIndex(db.DB) {
+		return db, m, err
+	}
+	db.Close()
+	if indexFlag == "" {
+		if _, err := syncHubs(syncOpts{Wait: true}); err != nil {
+			return dbHandle{}, nil, err
+		}
+		if db, m, err = openFromFlagWithRetry(""); err != nil || currentIndex(db.DB) {
+			return db, m, err
+		}
+		db.Close()
+	}
+	return dbHandle{}, nil, fmt.Errorf("the index was written by another ctx version (run `ctx sync`)")
 }
 
 // openFromFlagWithRetry retries briefly: another session may be swapping a freshly synced index in.

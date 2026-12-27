@@ -17,7 +17,7 @@ import (
 
 // Hit is one finding that blocks a write or a push until it is cleared (hub routing spec §6.1).
 type Hit struct {
-	Check       string `json:"check"` // secret | path | block | origin
+	Check       string `json:"check"` // secret | hidden | path | block | origin
 	Rule        string `json:"rule"`
 	Where       string `json:"where"`
 	Line        int    `json:"line,omitempty"`
@@ -190,7 +190,7 @@ func teamBlockList(root string) ([]string, error) {
 	return l, nil
 }
 
-// scan returns every deterministic hit in text bound for st.Hub: secrets in every hub; home paths and block
+// scan returns every deterministic hit in text bound for st.Hub: secrets and hidden characters in every hub; home paths and block
 // lists in team-visibility hubs. An error means the text could not be checked: callers refuse writes to
 // team-visibility hubs (fail closed).
 func (st scanTarget) scan(where, text string) ([]Hit, error) {
@@ -205,6 +205,7 @@ func (st scanTarget) scan(where, text string) ([]Hit, error) {
 	for _, s := range secrets {
 		hits = append(hits, newHit("secret", s.Rule, where, text, s.Match))
 	}
+	hits = append(hits, hiddenHits(where, text, frontmatterValues(text))...)
 	if st.Hub.Visibility != "team" {
 		return hits, nil
 	}

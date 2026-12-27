@@ -225,7 +225,7 @@ func fetchHub(h Hub) string {
 // excludes, the HUB.md, and the path, size and modification time of every .md and .yaml file under its roots.
 func fingerprint(h Hub, roots []string) string {
 	sum := sha256.New()
-	if h.Git != "" {
+	if hasHistory(h) { // a commit names a note's author without touching its file
 		if head, err := gitCmd(h.Root(), "rev-parse", "HEAD"); err == nil {
 			fmt.Fprintln(sum, head)
 		}
@@ -258,8 +258,8 @@ func fingerprint(h Hub, roots []string) string {
 
 // notesCache is one hub's parsed notes under the fingerprint they were read at.
 // readerVersion changes when readers produce different notes from the same files; a cache from another
-// version is re-read. 2: frontmatter ids in every format, copy stamps (hub routing).
-const readerVersion = 2
+// version is re-read. 2: frontmatter ids in every format, copy stamps (hub routing). 3: author names.
+const readerVersion = 3
 
 type notesCache struct {
 	Reader      int        `json:"reader"`
@@ -296,6 +296,16 @@ func saveCache(name string, c notesCache) {
 	if os.WriteFile(tmp, b, 0o644) == nil {
 		os.Rename(tmp, cachePath(name))
 	}
+}
+
+// indexIsCurrent: the installed index has the columns this ctx reads.
+func indexIsCurrent() bool {
+	db, err := OpenIndex(filepath.Join(indexDir(), "index.db"))
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	return currentIndex(db)
 }
 
 type prevState struct{ Fingerprint, State, LastSync string }
@@ -417,7 +427,7 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 		all[i] = h.resolved()
 	}
 	prev := previousStates()
-	changed := o.Force || !fileExists(filepath.Join(indexDir(), "index.db")) || len(prev) != len(all)
+	changed := o.Force || !indexIsCurrent() || !fileExists(filepath.Join(indexDir(), "index.db")) || len(prev) != len(all)
 	now := time.Now().UTC().Format(time.RFC3339)
 	var states []hubState
 	var vectors []vectorJob

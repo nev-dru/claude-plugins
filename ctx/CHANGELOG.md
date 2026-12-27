@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.0
+
+A teammate's note shows who wrote it, and text a reviewer cannot see does not reach an agent.
+
+- Search cards, `ctx get` and the pointers added to a prompt show the note's first author and, when someone else changed it last, that person: `by Dana Reyes, edited by Sam Okafor`. The names come from the hub's git history. Email addresses are never shown, and a note git has no history for shows no author.
+- **A write that holds zero-width, bidirectional control or Unicode tag characters is refused**, in `ctx place apply` and `ctx scan`, for every hub. The replies are the ones the other blocks take: `redact N` files the note without the characters, `allow N <reason>` files it as it is.
+- An emoji built from several, such as 👩‍💻, holds a zero-width character and is refused too, as are some spellings in Persian and Indic scripts. `allow N <reason>` files them.
+- A note that reached a hub another way, such as a plain `git push`, is marked at sync. Its card says which characters it held and where, ctx leaves them out of everything it prints, and the note is not suggested in a prompt, in `docs/ctx/INDEX.md` or in `.claude/rules/ctx-*.md`.
+- The first command after the update rebuilds the index.
+
 ## 0.14.1
 
 - `ctx-promote commit` takes a row you accepted with `yes N` when its commit message repeats the title copied from a private note. Before, a copied title of about 11 words or more refused the commit.

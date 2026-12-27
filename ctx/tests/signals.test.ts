@@ -9,6 +9,13 @@ test('parseCards reads ctx search and get output', async () => {
   ])
 })
 
+// Shared-hub plan, "Show who wrote each note": a pointer names the author, and the pane still shows the title alone.
+test('parseCards reads a pointer that names its author', async () => {
+  expect(parseCards('[orbit:notes/upload-retries.md] Upload retries stop after 7 attempts  (by Dana Reyes, edited by Sam Okafor) → ctx get orbit:notes/upload-retries.md')).toEqual([
+    { id: 'orbit:notes/upload-retries.md', title: 'Upload retries stop after 7 attempts' },
+  ])
+})
+
 test('distinctiveTerms keeps identifiers and drops common words', async () => {
   const terms = distinctiveTerms('Always pass Idempotency-Key. RUMBA_REPORT_MARKDOWN is read in docs/ci.md; the default version requires python:3.12 and build_prefix.')
   expect(terms).toContain('Idempotency-Key')
