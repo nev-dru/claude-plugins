@@ -335,12 +335,17 @@ own_push() { # own_push <hub> <checkout>: push the user's own checkout as it is 
 
 synced() { [ -n "${CTX_PROMOTE_NO_SYNC:-}" ] || ctx sync --hub "$1" --no-views > /dev/null 2>&1 || true; }
 
+left_alone() { # left_alone <branch>: tell the user why ctx did not bring that request up to date
+  echo "ctx-promote: branch $1 is not as ctx left it on the host (someone added to it, or it is gone), so ctx did not replace it; its request stays as it is" >&2
+}
+
 refresh_requests() { # refresh_requests <hub>: bring this writer's requests in a managed clone in line with the hub's
   # branch. Each is replayed onto the branch in a worktree of ctx's own. Nothing left to replay: the branch holds
   # its changes, and the request is over. A conflict ctx settled, or a request recorded as no longer merging: the
   # replayed commits replace ctx's own branch on the host. A note that changed on both sides asks, as in any
-  # replay: REQ_ASK keeps the first such question. Any other request stays as it is. SAID is set once a line told
-  # the user what happened, and UNDONE when a request could not be brought up to date, which fails the push.
+  # replay: REQ_ASK keeps the first such question. A branch somebody else changed on the host is never replaced, so
+  # nothing is replayed or asked for it. Any other request stays as it is. SAID is set once a line told the user
+  # what happened, and UNDONE when a request could not be brought up to date, which fails the push.
   local hub="$1" r br list id b tip state wt base n=0 out
   r="$(field "$hub" root)"; br="$(field "$hub" branch)"
   REQ_ASK="" SAID="" UNDONE=""
@@ -357,6 +362,7 @@ refresh_requests() { # refresh_requests <hub>: bring this writer's requests in a
   mkdir -p "$PROMOTE"
   while IFS=$'\t' read -r id b tip state <&3; do
     [ -n "$id" ] || continue
+    if [ "$state" = changed ]; then left_alone "$b"; SAID=1; continue; fi
     n=$((n + 1)); wt="$PROMOTE/$hub-request-$(date +%Y%m%d-%H%M%S)-$$-$n"
     git -C "$r" worktree add -q --detach "$wt" "origin/$br"
     base="$(git -C "$wt" rev-parse HEAD)"
@@ -376,7 +382,7 @@ refresh_requests() { # refresh_requests <hub>: bring this writer's requests in a
           ok) ctx pending request refreshed --hub "$hub" --dir "$wt" --id "$id" ;;
           changed)
             ctx pending request changed --hub "$hub" --id "$id"
-            echo "ctx-promote: branch $b is not as ctx left it on the host (someone added to it, or it is gone), so ctx did not replace it; its request stays as it is" >&2 ;;
+            left_alone "$b" ;;
           *) echo "ctx-promote: could not update branch $b ($WHY); its request stays as it is" >&2; UNDONE=1 ;;
         esac
       fi

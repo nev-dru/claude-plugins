@@ -74,12 +74,13 @@ func parseHubSpec(text string) (*HubSpec, error) {
 
 var publishLineRe = regexp.MustCompile(`(?m)^\s*["']?publish["']?\s*:.*$`)
 
-// publishIn reads publish from the text of a HUB.md by itself: push when it says nothing, and an error when it says
-// anything but push or request. A mistake elsewhere in the file must not turn a hub that asks for requests into one
-// that takes pushes, so when the frontmatter cannot be read as a whole, the publish line alone is.
+// publishIn reads publish from the text of a HUB.md by itself: push when no line names it, and an error when it says
+// anything but push or request, nothing at all included. A mistake elsewhere in the file must not turn a hub that
+// asks for requests into one that takes pushes, so when the frontmatter cannot be read as a whole, the publish line
+// alone is, and a value that is not on that line cannot be read.
 func publishIn(text string) (string, error) {
 	var s struct {
-		Publish string `yaml:"publish"`
+		Publish yaml.Node `yaml:"publish"` // a node tells publish with no value from no publish at all
 	}
 	front, whole := text, false
 	if rest, ok := strings.CutPrefix(text, "---\n"); ok {
@@ -93,18 +94,21 @@ func publishIn(text string) (string, error) {
 		for i := range lines {
 			lines[i] = strings.TrimSpace(lines[i])
 		}
-		s.Publish = ""
+		s.Publish = yaml.Node{}
 		if err := yaml.Unmarshal([]byte(strings.Join(lines, "\n")), &s); err != nil {
 			return "", fmt.Errorf("HUB.md publish: %w", err)
 		}
 	}
-	switch s.Publish {
-	case "":
+	switch said := s.Publish; {
+	case said.IsZero():
 		return "push", nil
-	case "push", "request":
-		return s.Publish, nil
+	case said.Kind != yaml.ScalarNode || said.Value == "":
+		return "", fmt.Errorf("HUB.md publish must be push or request on the same line, as in publish: request")
+	case said.Value != "push" && said.Value != "request":
+		return "", fmt.Errorf("HUB.md publish must be push or request, got %q", said.Value)
+	default:
+		return said.Value, nil
 	}
-	return "", fmt.Errorf("HUB.md publish must be push or request, got %q", s.Publish)
 }
 
 var daysRe = regexp.MustCompile(`^(\d+)(d|w|mo|y)$`)

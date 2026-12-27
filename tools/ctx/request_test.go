@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -241,9 +242,9 @@ func TestMergeStateFollowsTheHubsBranch(t *testing.T) {
 	}
 }
 
-// Review finding: a note a reviewer edited on the request's branch stayed listed for good after a squash, because the
-// hub's branch never held the writer's text. The request's last commit decides then, and only while it still carries
-// the writer's note: a note the hub never took must stay listed.
+// Requirement: a note waits in its request until the default branch holds it, also when a reviewer changed the
+// request's branch. What the branch ends in decides then, and only while it still carries the writer's note: a note
+// the hub never took must stay listed.
 func TestAReviewedRequestIsOverWhenTheHubHoldsTheReviewedNote(t *testing.T) {
 	dir := writerRepo(t)
 	const note = "notes/retries-back-off.md"
@@ -283,38 +284,107 @@ func TestAReviewedRequestIsOverWhenTheHubHoldsTheReviewedNote(t *testing.T) {
 	on("reverted", "request")
 	gitIn(t, dir, "revert", "--no-edit", "HEAD")
 	expect("somebody reverted the note on the request's branch", "moved", "reverted", "waits")
+
+	// Another writer files the same note, so the request no longer merges until somebody settles it on its branch.
+	on("taken", "main")
+	commit("promote: Retries back off", map[string]string{note: "---\ntitle: Retries back off\n---\nA failed upload waits a minute.\n"})
+	expect("the hub took another writer's note under the same name", "taken", "", "conflict")
+	expect("the reviewer edited the note and left the conflict", "taken", "reviewed", "conflict")
+	on("resolved", "request")
+	gitIn(t, dir, "merge", "-q", "-s", "ours", "--no-commit", "taken")
+	commit("Merge branch 'main' into the request", map[string]string{note: text + "The first wait is a minute.\n"})
+	expect("the reviewer resolved the conflict on the request's branch", "taken", "resolved", "waits")
+	squash("resolved-and-squashed", "taken", "resolved")
+	expect("the host squashed the resolved branch", "resolved-and-squashed", "resolved", "held")
 }
 
-// Review finding, as above: the host is asked for the commit a request ends in, under the ref GitLab and GitHub each
-// keep for it, and a head ctx pushed itself is left alone.
+// Requirement: while ctx looks whether the hub took a request, it holds the hub's lock, and another session's publish
+// waits at most 10 seconds for that. A clone ctx manages holds no old versions of the hub's files, so the ones the
+// look needs come in one call, however many decisions reached the hub.
+func TestALookAtARequestAsksTheHubOnce(t *testing.T) {
+	url, work := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
+	base := t.TempDir()
+	calls, serve, clone := filepath.Join(base, "calls"), filepath.Join(base, "upload-pack"), filepath.Join(base, "orbit")
+	gitIn(t, strings.TrimPrefix(url, "file://"), "config", "uploadpack.allowFilter", "true")
+	writeFile(t, serve, "#!/bin/sh\necho call >> '"+calls+"'\nexec git-upload-pack \"$@\"\n")
+	if err := os.Chmod(serve, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, base, "clone", "-q", "--filter=blob:none", url, clone)
+	gitIn(t, clone, "config", "remote.origin.uploadpack", "'"+serve+"'")
+	decide := func(dir, who, title, slug string) {
+		timeline, err := os.ReadFile(filepath.Join(dir, "timeline.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeAndCommitAs(t, dir, who, strings.ToLower(who)+"@example.com", "promote: "+title, map[string]string{
+			"decisions/2026-03-09-" + slug + ".md": "---\ntitle: " + title + "\ndate: \"2026-03-09\"\nstatus: active\n---\n" + title + ".\n",
+			"timeline.md":                          string(timeline) + "- 2026-03-09 [[2026-03-09-" + slug + "]] " + title + "\n"})
+	}
+	gitIn(t, clone, "checkout", "-q", "-b", "request")
+	decide(clone, "Carol", "Park after 3 auth failures", "park-after-3-auth-failures")
+	for _, slug := range []string{"uploads-are-chunked", "backoff-is-jittered", "downloads-come-first", "logs-keep-30-days",
+		"tokens-rotate-daily", "chunks-are-hashed", "clocks-are-not-trusted", "queues-drain-oldest-first"} {
+		decide(work, "Alice", strings.ReplaceAll(slug, "-", " "), slug)
+	}
+	gitIn(t, work, "push", "-q", "origin", "main")
+	gitIn(t, clone, "fetch", "-q", "origin", "main")
+	if err := os.WriteFile(calls, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := mergeState(clone, "origin/main", "request"); got != "conflict" {
+		t.Errorf("after 8 decisions by others it reads %q, want conflict", got)
+	}
+	asked, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(asked), "call"); n != 1 {
+		t.Errorf("the hub was asked %d times for the versions of 8 commits, want once", n)
+	}
+}
+
+// Requirement: ctx learns from the host what a request ends in when somebody else changed it. The writer's branch says
+// so while it is there. Once it is gone, the ref GitLab and GitHub each keep for the request does: that ref follows
+// a push only after a moment, so it does not count beside the branch.
 func TestTheHostIsAskedWhatARequestEndsIn(t *testing.T) {
 	url, work := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
 	syncHome(t, &Hub{Name: "orbit", Git: url, Mode: "editable"})
 	h := Hub{Name: "orbit", Git: url, Mode: "editable"}.resolved()
 	os.MkdirAll(filepath.Dir(h.Root()), 0o755)
 	gitIn(t, filepath.Dir(h.Root()), "clone", "-q", url, h.Root())
-	head := func(ref, title string) string { // a request on the host whose last commit is not in ctx's clone
+	head := func(title string, refs ...string) string { // a commit on the host that is not in ctx's clone
 		gitIn(t, work, "checkout", "-q", "--detach", "main")
 		writeAndCommitAs(t, work, "Sam Reviewer", "sam.reviewer@example.com", "review: "+title, map[string]string{"notes/review.md": "---\ntitle: " + title + "\n---\n"})
-		gitIn(t, work, "push", "-q", "origin", "HEAD:"+ref)
+		for _, ref := range refs {
+			gitIn(t, work, "push", "-q", "origin", "HEAD:"+ref)
+		}
 		sha, _ := gitCmd(work, "rev-parse", "HEAD")
 		return sha
 	}
-	gitlab, github, own := head("refs/merge-requests/14/head", "Retries back off"), head("refs/pull/7/head", "Queues drain oldest first"), head("refs/pull/8/head", "Logs keep 30 days")
+	const gitlab, github = "https://gitlab.example.com/sync/orbit/-/merge_requests/", "https://github.com/acme/orbit/pull/"
 	w := loadWaits("orbit")
-	w.Requests["a"] = requestRecord{Host: "gitlab", URL: "https://gitlab.example.com/sync/orbit/-/merge_requests/14", Open: true, Tip: "0fe1d2c"}
-	w.Requests["b"] = requestRecord{Host: "github", URL: "https://github.com/acme/orbit/pull/7", Open: true, Tip: "3c4b5a6"}
-	w.Requests["c"] = requestRecord{Host: "github", URL: "https://github.com/acme/orbit/pull/8", Open: true, Tip: own}
+	merged := head("Retries back off", "refs/merge-requests/14/head")
+	w.Requests["merged on GitLab"] = requestRecord{Host: "gitlab", Branch: "ctx/carol/1", URL: gitlab + "14", Open: true, Tip: "0fe1d2c"}
+	pulled := head("Queues drain oldest first", "refs/pull/7/head")
+	w.Requests["merged on GitHub"] = requestRecord{Host: "github", Branch: "ctx/carol/2", URL: github + "7", Open: true, Tip: "3c4b5a6"}
+	before := head("Logs keep 30 days", "refs/merge-requests/15/head")
+	pushed := head("Logs keep 30 days, then go", "refs/heads/ctx/carol/3")
+	w.Requests["as ctx just pushed it"] = requestRecord{Host: "gitlab", Branch: "ctx/carol/3", URL: gitlab + "15", Open: true, Tip: pushed}
+	reviewed := head("Tokens rotate daily", "refs/heads/ctx/carol/4")
+	w.Requests["changed, with no request ctx knows of"] = requestRecord{Host: "github", Branch: "ctx/carol/4", URL: "https://github.com/acme/orbit/pull/new/ctx/carol/4", Tip: "5a6b7c8"}
+	gone := head("Chunks are hashed", "refs/pull/8/head")
+	w.Requests["merged as ctx pushed it"] = requestRecord{Host: "github", Branch: "ctx/carol/5", URL: github + "8", Open: true, Tip: gone}
 	if err := saveWaits("orbit", w); err != nil {
 		t.Fatal(err)
 	}
-	heads := fetchRequestHeads(h)
-	if len(heads) != 2 || heads["a"] != gitlab || heads["b"] != github {
-		t.Fatalf("the requests end in %v; want a at %s, b at %s and nothing for c, which ctx pushed itself", heads, gitlab, github)
+	want := map[string]string{"merged on GitLab": merged, "merged on GitHub": pulled, "as ctx just pushed it": "", "changed, with no request ctx knows of": reviewed}
+	if heads := fetchRequestHeads(h); !maps.Equal(heads, want) {
+		t.Fatalf("the requests end in %v; want %v", heads, want)
 	}
-	for id, sha := range heads {
-		if out, err := gitCmd(h.Root(), "cat-file", "-e", sha+"^{commit}"); err != nil {
-			t.Errorf("the last commit of request %s was not fetched: %s", id, out)
+	for sha, fetched := range map[string]bool{merged: true, pulled: true, reviewed: true, before: false, gone: false} {
+		if _, err := gitCmd(h.Root(), "cat-file", "-e", sha+"^{commit}"); (err == nil) != fetched {
+			t.Errorf("commit %s is in ctx's clone: %v, want %v", sha, err == nil, fetched)
 		}
 	}
 }
@@ -335,8 +405,8 @@ func TestHubSpecPublishIsPushUnlessItSaysRequest(t *testing.T) {
 	}
 }
 
-// Review finding: a mistake in any other line of HUB.md turned a hub that says publish: request into one that takes
-// pushes. The rule is read by itself, and a rule ctx cannot tell stops the push instead of allowing it.
+// Requirement: any value but push and request stops the push, and a mistake in another line of HUB.md does not switch
+// the rule off (README, Hubs that take requests).
 func TestTheRuleHoldsWhenAnotherLineOfHubMDIsWrong(t *testing.T) {
 	said := func(lines string) string {
 		return strings.Replace(orbitHubMD, "links: wikilink\n", "links: wikilink\n"+lines, 1)
@@ -350,6 +420,11 @@ func TestTheRuleHoldsWhenAnotherLineOfHubMDIsWrong(t *testing.T) {
 		"no frontmatter and no rule":               {"# Orbit sync\n\nNotes for the Orbit sync epic.\n", "push"},
 		"a rule ctx does not know, among the rest": {said("publish: review\nstale_after: { note: soon }\n"), ""},
 		"two rules that disagree":                  {said("publish: push\npublish: request\n"), ""},
+		"a list":                                   {said("publish:\n  - request\n"), ""},
+		"a map":                                    {said("publish:\n  mode: request\n"), ""},
+		"no value":                                 {said("publish:\n"), ""},
+		"the rule on the next line":                {said("publish:\n  request\n"), "request"},
+		"the rule on the next line, among a line that is not YAML": {said("publish:\n  request\ndescription: Orbit: sync epic\n"), ""},
 	} {
 		rule, err := publishIn(c.text)
 		if rule != c.rule || (err == nil) != (c.rule != "") {

@@ -39,6 +39,7 @@ func publishRule(h Hub) (string, error) {
 type requestRecord struct {
 	Branch     string `json:"branch"`               // the writer's branch on the host
 	Tip        string `json:"tip"`                  // the commit that branch holds, as ctx last pushed it
+	Head       string `json:"head,omitempty"`       // the commit it ends in on the host once somebody else changed it
 	Target     string `json:"target"`               // the hub's branch the request merges into
 	Host       string `json:"host,omitempty"`       // gitlab | github; "" for any other host
 	URL        string `json:"url,omitempty"`        // the request's address when Open, else the address that opens one
@@ -264,7 +265,7 @@ func openRequest(h Hub, a requestArgs) ([]string, error) {
 	if open || (addr != "" && !rec.Open) {
 		rec.URL, rec.Open = addr, open
 	}
-	rec.Tip, rec.Conflicted, rec.Changed, rec.Merged = tip, false, false, false
+	rec.Tip, rec.Head, rec.Conflicted, rec.Changed, rec.Merged = tip, "", false, false, false
 	gh := ""
 	if rec.Host == "github" && !rec.Open {
 		if rec.URL == "" {
@@ -336,8 +337,9 @@ func gitExit(dir string, args ...string) (string, int) {
 // which is what a host shows on the request; waits otherwise. The branch holds a merge of them by its history, and
 // a squash or a rebase on the host by its content. A later edit of the same note, or the next writer's line in the
 // same timeline, changes that content again, so the commits on the way there are asked as well as the newest one.
-// git merge-tree --write-tree needs git 2.38: with an older git only a branch that contains tip reads as held, and
-// bin/ctx-promote push, which replays the commits, finds the rest.
+// It is unknown when git cannot tell: git merge-tree --write-tree needs git 2.38, and the files' versions need the
+// hub. An older git still reads a branch that contains tip as held, and bin/ctx-promote push, which replays the
+// commits, finds the rest.
 func mergeState(dir, into, tip string) string {
 	if _, code := gitExit(dir, "merge-base", "--is-ancestor", tip, into); code == 0 {
 		return "held"
@@ -351,15 +353,31 @@ func mergeState(dir, into, tip string) string {
 	if err != nil || len(paths) == 0 {
 		return "waits" // commits that change nothing in sum: every branch would read as holding them
 	}
+	// The bound keeps a sync quick when a request waits while hundreds of commits touch the same timeline.
+	walk := func(cmd string, flags ...string) []string {
+		return append(append([]string{"--literal-pathspecs", cmd, "--max-count=200"}, flags...), paths...)
+	}
+	// A clone ctx manages holds no old versions of the hub's files, and git fetches each one it misses in a call of
+	// its own. Fetched together here, the commits below cost the hub one call while the caller holds the hub's lock.
+	objects, _ := gitCmd(dir, walk("rev-list", "--objects", "--missing=print", into, tip, "^"+base, "--")...)
+	var missing []string
+	for _, l := range strings.Split(objects, "\n") {
+		if sha, ok := strings.CutPrefix(l, "?"); ok {
+			missing = append(missing, sha)
+		}
+	}
+	if len(missing) > 0 {
+		if _, err := gitCmd(dir, append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin"}, missing...)...); err != nil {
+			return "unknown"
+		}
+	}
 	state := "waits"
 	if _, code := gitExit(dir, "merge-tree", "--write-tree", into, tip); code == 1 {
 		state = "conflict"
 	} else if code != 0 {
-		return "waits"
+		return "unknown"
 	}
-	// The bound keeps a sync quick when a request waits while hundreds of commits touch the same timeline.
-	args := append([]string{"--literal-pathspecs", "log", "--max-count=200", "--format=%H %T", base + ".." + into, "--"}, paths...)
-	on, err := gitCmd(dir, args...)
+	on, err := gitCmd(dir, walk("log", "--format=%H %T", base+".."+into, "--")...)
 	if err != nil {
 		return state
 	}
@@ -391,44 +409,58 @@ func requestHeadRef(addr string) string {
 	return "refs/pull/" + m[3] + "/head"
 }
 
-// fetchRequestHeads asks the host, once for all of h's open requests, for the commit each ends in, and fetches the
-// ones ctx did not push itself: a reviewer added to the branch or rewrote it. They are returned by request id.
+// fetchRequestHeads asks the host, once for all of h's requests, for the commit each ends in, and fetches the ones
+// ctx did not push itself: somebody added to the writer's branch or rewrote it. It returns them by request id, with
+// "" for a branch that is as ctx left it, and leaves out a request the host says nothing new about. The branch is
+// asked first, because a host moves the request's own ref only a moment after a push; that ref answers once the
+// branch is gone.
 func fetchRequestHeads(h Hub) map[string]string {
 	recs := loadWaits(h.Name).Requests
-	ids := map[string]string{}
+	if len(recs) == 0 {
+		return nil
+	}
 	args := []string{"ls-remote", "origin"}
-	for id, rec := range recs {
+	for _, rec := range recs {
+		args = append(args, "refs/heads/"+rec.Branch)
 		if ref := requestHeadRef(rec.URL); rec.Open && ref != "" {
-			ids[ref] = id
 			args = append(args, ref)
 		}
-	}
-	if len(ids) == 0 {
-		return nil
 	}
 	out, err := gitCmd(h.Root(), args...)
 	if err != nil {
 		return nil
 	}
-	heads := map[string]string{}
+	at := map[string]string{}
 	for _, l := range strings.Split(out, "\n") {
-		sha, ref, _ := strings.Cut(l, "\t")
-		id, ok := ids[ref]
-		if !ok || sha == recs[id].Tip {
+		if sha, ref, ok := strings.Cut(l, "\t"); ok {
+			at[ref] = sha
+		}
+	}
+	heads := map[string]string{}
+	for id, rec := range recs {
+		ref := "refs/heads/" + rec.Branch
+		if at[ref] == rec.Tip {
+			heads[id] = ""
+			continue
+		}
+		if at[ref] == "" && rec.Open {
+			ref = requestHeadRef(rec.URL)
+		}
+		if at[ref] == "" || at[ref] == rec.Tip {
 			continue
 		}
 		if _, err := gitCmd(h.Root(), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", ref); err == nil {
-			heads[id] = sha
+			heads[id] = at[ref]
 		}
 	}
 	return heads
 }
 
 // requestState is mergeState for a request whose commits end in tip as ctx pushed them, and in head on the host
-// when somebody else changed its branch ("" when nobody did). A reviewer who edits the note there makes the hub's
-// branch hold their text after a squash or a rebase, never the writer's, so the request is over when the branch
-// holds head. head counts only while it still carries the writer's commits, as they are or rebased: a branch
-// reset to the hub's own says nothing about the note, which then keeps waiting.
+// when somebody else changed its branch ("" when nobody did). The host merges head: a reviewer who edits the note
+// there makes the hub's branch hold their text, never the writer's, and one who resolves a conflict there leaves
+// nothing for the writer to do. head counts only while it still carries the writer's commits, as they are or
+// rebased: a branch reset to the hub's own says nothing about the note, which then keeps waiting.
 func requestState(dir, into, tip, head string) string {
 	state := mergeState(dir, into, tip)
 	if state == "held" || head == "" {
@@ -451,8 +483,29 @@ func requestState(dir, into, tip, head string) string {
 			return state
 		}
 	}
-	if len(mine) > 0 && mergeState(dir, into, head) == "held" {
-		return "held"
+	if len(mine) == 0 {
+		return state
+	}
+	return mergeState(dir, into, head)
+}
+
+// follow brings r, whose id in heads is id, in line with into, the hub's branch as last fetched, and with what
+// fetchRequestHeads found on the host, and returns where its commits stand. What it saw of the host stays in the
+// record for the callers that do not ask it. Where git cannot tell, the record stays as the last look left it.
+func (r *requestRecord) follow(dir, into, id string, heads map[string]string) string {
+	head, asked := heads[id]
+	if !asked {
+		head = r.Head
+	} else if head == r.Tip {
+		head = "" // another session pushed it between the look at the host and this lock
+	}
+	state := requestState(dir, into, r.Tip, head)
+	if state == "unknown" {
+		return state
+	}
+	r.Conflicted = state == "conflict"
+	if asked {
+		r.Head, r.Changed = head, head != ""
 	}
 	return state
 }
@@ -479,10 +532,10 @@ func sweepRequests(h Hub, heads map[string]string) ([]string, error) {
 		if err != nil {
 			return nil, nil // no local copy of the hub's branch to compare: the record stays as it is
 		}
-		state := requestState(root, into, rec.Tip, heads[ownRequest])
+		state := rec.follow(root, into, ownRequest, heads)
 		// Once merged, a request stays merged until the next push of its branch: a later sweep may not ask the host.
 		rec.Merged = rec.Merged || state == "held"
-		rec.Conflicted = !rec.Merged && state == "conflict"
+		rec.Conflicted = rec.Conflicted && !rec.Merged
 		// The checkout still holds the request's commits while one of them is ahead of the host's branch. After the
 		// person's own rebase none is: a request the branch holds is then over, and any other stays for their
 		// next push to update.
@@ -512,7 +565,8 @@ func sweepRequests(h Hub, heads map[string]string) ([]string, error) {
 		}
 		id := strings.TrimPrefix(ref, requestRefs(h.Name))
 		rec, known := w.Requests[id]
-		switch state := requestState(root, into, tip, heads[id]); {
+		rec.Tip = tip
+		switch state := rec.follow(root, into, id, heads); {
 		case state == "held":
 			if known {
 				over = append(over, rec.over())
@@ -522,7 +576,6 @@ func sweepRequests(h Hub, heads map[string]string) ([]string, error) {
 			gitCmd(root, "update-ref", "refs/ctx/pending/"+h.Name+"/"+id, tip)
 			gitCmd(root, "update-ref", "-d", ref)
 		default:
-			rec.Tip, rec.Conflicted = tip, state == "conflict"
 			w.Requests[id] = rec
 			live[id] = true
 		}
@@ -592,7 +645,8 @@ func requestWait(h Hub, rec requestRecord) (reason, why, clears string) {
 //     the writer's branch on the host should hold, when the checkout already has a request;
 //   - open --dir D --branch B --title T [--id own] [--host K] [--why rule] [--took REFS], the host's answer to
 //     the push on standard input: open the request where the push did not, record it, say what happened;
-//   - list: the requests of a clone ctx manages, as id, branch, commit and whether it no longer merges;
+//   - list: the requests of a clone ctx manages, as id, branch, commit and merges, conflict, or changed when
+//     somebody else changed the branch on the host, so that replaying ctx's commits is of no use;
 //   - refreshed --dir D --id ID: D's rebased commits replaced the writer's branch;
 //   - changed --id ID: the writer's branch is not as ctx left it on the host, so ctx did not replace it;
 //   - landed --id ID: the hub's branch holds the request's commits;
@@ -652,7 +706,10 @@ func requestCommand(h Hub, step string, a requestArgs, now time.Time) (int, erro
 			id := strings.TrimPrefix(ref, requestRefs(h.Name))
 			if rec, known := w.Requests[id]; ok && known {
 				state := "merges"
-				if rec.Conflicted {
+				switch {
+				case rec.Head != "":
+					state = "changed"
+				case rec.Conflicted:
 					state = "conflict"
 				}
 				fmt.Fprintf(pendingOut, "%s\t%s\t%s\t%s\n", id, rec.Branch, tip, state)
@@ -685,7 +742,7 @@ func requestCommand(h Hub, step string, a requestArgs, now time.Time) (int, erro
 			if out, err := gitCmd(a.Dir, "update-ref", requestRefs(h.Name)+a.ID, tip); err != nil {
 				return 1, fmt.Errorf("git update-ref: %s", out)
 			}
-			rec.Tip, rec.Conflicted, rec.Changed = tip, false, false
+			rec.Tip, rec.Head, rec.Conflicted, rec.Changed = tip, "", false, false
 			w.Requests[a.ID] = rec
 			fmt.Fprintf(pendingOut, "rebased branch %s onto %s and pushed %s: %s merges again\n", rec.Branch, rec.Target, tip[:7], rec.named())
 		}

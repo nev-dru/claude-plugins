@@ -119,7 +119,7 @@ After your confirm, `ctx-promote` publishes by the hub's rule:
 
 - It pushes to `main` when the host accepts that.
 - When the host refuses the push as protected, it pushes your commit to a branch of your own, `ctx/<your name>/<date>-<title>`, and opens a request for it.
-- A hub can ask for requests from the start: `publish: request` in its `HUB.md`. Then `main` is never tried. The default is `publish: push`. Any other value stops the push, and a mistake in another line of the file does not switch the rule off.
+- A hub can ask for requests from the start: `publish: request` in its `HUB.md`. Then `main` is never tried. The default, without a `publish` line, is to push. Any value but `push` and `request`, or a `publish` line with no value, stops the push, and a mistake in another line of the file does not switch the rule off.
 
 How the request opens depends on the host. ctx reads which host it is from the host's own answer to the push, not from the hub's address, so a GitLab or GitHub of your own works the same way.
 
@@ -141,7 +141,7 @@ ctx status lists it until main holds it
 
 For an edited note, ctx reads the request's last commit from the host. GitLab keeps that commit for 14 days after the merge. When ctx first looks later than that, it lists the note as no longer merging, and `ctx-promote push <hub>` asks you which text to keep: `theirs` is the merged one.
 
-When the hub changed so that your request no longer merges, `ctx pending` says so. `ctx-promote push <hub>` then rebases ctx's own branch onto the hub and updates the request, asking you first when the same note changed on both sides. It replaces that branch only while the branch is still as ctx left it: a branch a reviewer added a commit to is left alone. In a hub folder you work in yourself, ctx never rebases: pull there, then run `ctx-promote push <hub>`.
+When the hub changed so that your request no longer merges, `ctx pending` says so. `ctx-promote push <hub>` then rebases ctx's own branch onto the hub and updates the request, asking you first when the same note changed on both sides. It replaces that branch only while the branch is still as ctx left it: a branch a reviewer added a commit to is left alone. When the reviewer resolves the conflict there, ctx lists your note as waiting for the merge again and asks you nothing. In a hub folder you work in yourself, ctx never rebases: pull there, then run `ctx-promote push <hub>`.
 
 Noticing a squash merge or a request that no longer merges without a push needs git 2.38 or later. With an older git, `ctx-promote push <hub>` finds both.
 

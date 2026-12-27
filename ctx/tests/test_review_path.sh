@@ -14,7 +14,6 @@
 #   Q5  the refusal is read from git's report and the host's message, never from the hub's address
 #   Q6  ctx status lists a note that waits in a request until the hub's branch holds it, then clears it; a request
 #       that no longer merges is refreshed by rebasing ctx's own branch
-# A case marked R tests a bug the review of this change found.
 # No case reaches a real host: the addresses the stand-ins print end in .invalid, and gh is a stand-in first on
 # the PATH. tools/ctx/request_test.go owns the case with no gh at all. ctx is built from tools/ctx, which needs
 # Go, or is the built binary CTX_BIN names.
@@ -178,17 +177,17 @@ for p in bob carol; do
 done
 
 N=0
-stage() { # stage <person> <kind> <title> <body>: commit one confirmed new note where that person's ctx works on the
-  # hub, without pushing it. SES is the session and WT the checkout it used.
+stage() { # stage <person> <kind> <title> <body> [<entry>]: commit one confirmed new note, or an edit of that entry,
+  # where that person's ctx works on the hub, without pushing it. SES is the session and WT the checkout it used.
   local p="$1" s; N=$((N + 1)); SES="$p-$N"
   s="$(as "$p" "$SES" ctx place session)"
-  printf '[{"key":"1","op":"new","target":"","origin":"conversation","copies":[{"hub":"orbit","kind":"%s","title":"%s","body":"%s","fields":{"date":"2026-03-09","status":"active"}}],"picked":true,"redact":[],"allows":[]}]\n' \
-    "$2" "$3" "$4" > "$s/plan.json"
+  printf '[{"key":"1","op":"%s","target":"%s","origin":"conversation","copies":[{"hub":"orbit","kind":"%s","title":"%s","body":"%s","fields":{"date":"2026-03-09","status":"active"}}],"picked":true,"redact":[],"allows":[]}]\n' \
+    "$([ -n "${5:-}" ] && echo update || echo new)" "${5:+orbit/$5}" "$2" "$3" "$4" > "$s/plan.json"
   WT="$(as "$p" "$SES" ctx-promote start orbit)"
   as "$p" "$SES" ctx place apply --dir "orbit=$WT" > /dev/null
   as "$p" "$SES" ctx-promote commit orbit "$WT" "promote: $3" > /dev/null
 }
-share() { # share <person> <kind> <title> <body>: stage it and publish it, as after the person's confirm. RC is the
+share() { # share <person> <kind> <title> <body> [<entry>]: stage it and publish it, as after the person's confirm. RC is the
   # status of ctx-promote publish; it printed to $T/<person>.out and $T/<person>.err. The session then ends.
   stage "$@"
   RC=0; as "$1" "$SES" ctx-promote publish orbit "$WT" main > "$T/$1.out" 2> "$T/$1.err" || RC=$?
@@ -261,7 +260,7 @@ host_merges "$BRANCH" --squash
 if hub merge-base --is-ancestor "$SHA" main; then fail "the fixture did not squash: main contains Carol's own commit"; fi
 nothing_waits carol
 
-# R, Q6: a reviewer edited Carol's note on the request's branch before the squash, so main holds the edited note and
+# Q6: a reviewer edited Carol's note on the request's branch before the squash, so main holds the edited note and
 # never her text. The request is over all the same: at her next fetch
 share carol note "Retries back off" "A failed upload waits twice as long each time."
 requested carol promote-retries-back-off "main is protected on this hub's host"
@@ -279,6 +278,30 @@ RC=0; SAID="$(as carol retry ctx-promote push orbit 2>&1)" || RC=$?
 [ "$SAID" = "nothing of merge request $MR is left to merge: main already holds its changes" ] || fail "a push after the edited request merged says: $SAID"
 nothing_waits carol
 
+# Q6: git before 2.38 cannot try a merge, so a sync cannot tell that the edited note merged. The push still asks Carol
+# which text to keep, and keeping theirs, the merged one, ends it
+mkdir -p "$T/old-git"; NEWER="$PATH"
+cat > "$T/old-git/git" <<EOF
+#!/bin/sh
+case " \$* " in *" merge-tree --write-tree "*) echo "usage: git merge-tree <base-tree> <branch1> <branch2>" >&2; exit 129 ;; esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$T/old-git/git"; PATH="$T/old-git:$PATH"
+share carol note "Sleeping devices hold no lock" "A device drops its lock before it sleeps."
+requested carol promote-sleeping-devices-hold-no-lock "main is protected on this hub's host"
+MR="$(sed -n 's/^opened merge request //p' "$T/carol.out")"
+reviewer_edits "$BRANCH" notes/sleeping-devices-hold-no-lock.md "The gateway frees a lock after a minute."
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+host_merges "$BRANCH" --squash
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+listed carol "$(clone carol)" "$SHA" "in merge request $MR until main holds it" "the merge request merging on the host"
+RC=0; ASKED="$(as carol retry ctx-promote push orbit 2> "$T/carol.err")" || RC=$?
+[ "$RC" -eq 3 ] || fail "with an older git Carol's push ends with status $RC: $ASKED $(cat "$T/carol.err")"
+QID="$(as carol check ctx pending | sed -n 's/^    clears: ctx-promote resolve orbit \([^ ]*\) .*/\1/p')"
+as carol retry ctx-promote resolve orbit "$QID" theirs > /dev/null 2>&1 || fail "Carol's answer did not end her request with an older git"
+nothing_waits carol
+PATH="$NEWER"
+
 # --- Q6: another decision reaches the hub, so Carol's request no longer merges: both add a line to timeline.md.
 # ctx status says so, and her push rebases ctx's own branch
 share carol decision "Park after 3 auth failures" "After 3 failed sign-ins the client parks for 15 minutes."
@@ -287,7 +310,7 @@ MR="$(sed -n 's/^opened merge request //p' "$T/carol.out")"
 hub_gets_decision "Uploads are chunked at 4 MB" uploads-are-chunked-at-4-mb
 as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
 listed carol "$(clone carol)" "$SHA" "merge request $MR no longer merges into main: the hub changed" "ctx-promote push orbit, which rebases ctx's own branch $BRANCH and updates the request"
-# R: while the hub is out of reach, that push says so and fails
+# Q4: while the hub is out of reach, that push says so and fails
 mv "$REMOTE" "$REMOTE.away"
 RC=0; as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
 mv "$REMOTE.away" "$REMOTE"
@@ -308,7 +331,7 @@ listed carol "$(clone carol)" "$NEW" "in merge request $MR until main holds it" 
 host_merges "$BRANCH"
 nothing_waits carol
 
-# R, Q6: a squashed decision clears as well when the next decision, with a timeline line of its own, reached main
+# Q6: a squashed decision clears as well when the next decision, with a timeline line of its own, reached main
 # before Carol's next fetch
 share carol decision "Uploads stop on low battery" "The client stops uploads below 2 percent battery."
 requested carol promote-uploads-stop-on-low-battery "main is protected on this hub's host"
@@ -328,6 +351,38 @@ as bob retry ctx-promote push orbit > "$T/bob.out" 2> "$T/bob.err" || fail "Bob'
 [ "$(hub rev-parse "$BRANCH")" = "$REVIEWED" ] || fail "ctx replaced a branch that holds a reviewer's commit"
 has "$(cat "$T/bob.err")" "branch $BRANCH is not as ctx left it on the host" || fail "Bob is not told why his branch was left: $(cat "$T/bob.err")"
 listed bob "$(clone bob)" "$SHA" "merge request $MR no longer merges into main, and branch $BRANCH is not as ctx left it on the host, so ctx does not replace it" "a rebase of that branch by whoever changed it, or the request merging on the host"
+
+# Q6: Carol and another writer edited the same note, so her request no longer merges and her push asks which text to
+# keep. A reviewer settles that on the request's branch first: the request merges again, her question is gone, and her
+# push leaves the branch as it is
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+CHUNKS=notes/uploads-use-4-mb-chunks.md
+share carol note "Uploads use 4 MB chunks" "Uploads are split into 4 MB chunks, 8 MB on Wi-Fi." "$(on_hub "$CHUNKS" | sed -n 's/^id: //p')"
+requested carol promote-uploads-use-4-mb-chunks "main is protected on this hub's host"
+MR="$(sed -n 's/^opened merge request //p' "$T/carol.out")"
+maintainer fetch -q --prune origin; maintainer reset -q --hard origin/main
+settles() { # settles <text>: the maintainer's clone gives the note that text
+  sed "s/^Uploads are split into .*/$1/" "$T/seed/$CHUNKS" > "$T/chunks.md"; cp "$T/chunks.md" "$T/seed/$CHUNKS"
+}
+settles "Uploads are split into 4 MB chunks, 1 MB on a metered network."
+maintainer commit -q -am "promote: Uploads use 4 MB chunks"; MAINTAINER=1 maintainer push -q origin HEAD:main 2> /dev/null
+RC=0; as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
+[ "$RC" -eq 3 ] || fail "the fixture holds no conflict to settle: Carol's push ends with status $RC: $(cat "$T/carol.out" "$T/carol.err")"
+has "$(as carol check ctx pending)" "$CHUNKS changed on the hub and here" || fail "Carol's pending list does not ask: $(as carol check ctx pending)"
+maintainer checkout -q --detach "origin/$BRANCH"
+maintainer merge -q -s ours -m "Merge branch 'main' into '$BRANCH'" origin/main
+settles "Uploads are split into 4 MB chunks, 8 MB on Wi-Fi and 1 MB on a metered network."
+maintainer commit -q --amend -a --no-edit; REVIEWED="$(maintainer rev-parse HEAD)"
+MAINTAINER=1 maintainer push -q origin "HEAD:refs/heads/$BRANCH" 2> /dev/null; maintainer checkout -q main
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+listed carol "$(clone carol)" "$SHA" "in merge request $MR until main holds it" "the merge request merging on the host"
+RC=0; as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
+[ "$RC" -eq 0 ] || fail "Carol is asked about a conflict a reviewer settled (status $RC): $(cat "$T/carol.out" "$T/carol.err")"
+has "$(cat "$T/carol.err")" "branch $BRANCH is not as ctx left it on the host" || fail "Carol is not told why her branch was left: $(cat "$T/carol.err")"
+[ "$(hub rev-parse "$BRANCH")" = "$REVIEWED" ] || fail "ctx replaced the branch a reviewer settled"
+listed carol "$(clone carol)" "$SHA" "in merge request $MR until main holds it" "the merge request merging on the host"
+host_merges "$BRANCH" --squash
+nothing_waits carol
 
 # --- Q1: HUB.md says publish: request. The host would take a push to main, and none is tried
 host gitlab
@@ -349,7 +404,7 @@ if hub cat-file -e main:notes/tokens-rotate-daily.md 2> /dev/null; then fail "Ca
 host_merges "$BRANCH"
 nothing_waits carol
 
-# R, Q1: another line of HUB.md is wrong. A commit that already waits still goes through a request, never to main,
+# Q1: another line of HUB.md is wrong. A commit that already waits still goes through a request, never to main,
 # which this host would let it reach
 stage carol note "Clocks are not trusted" "The gateway stamps each chunk with its own clock."
 as carol "$SES" ctx-promote cleanup orbit "$WT" > /dev/null 2>&1
@@ -474,7 +529,7 @@ MR="$(sed -n 's/^opened merge request //p' "$T/dave.out")"; [ -n "$MR" ] || fail
 [ "$(git -C "$OWN" symbolic-ref --short HEAD)" = main ] || fail "ctx switched the branch of Dave's own checkout"
 listed dave "$OWN" "$SHA" "in merge request $MR until main holds it" "the merge request merging on the host"
 FIRST="$BRANCH"
-# R: Dave works on a branch of his own with nothing to push when ctx syncs in the background. His request is still
+# Q6: Dave works on a branch of his own with nothing to push when ctx syncs in the background. His request is still
 # listed, and his next note updates it instead of opening a second one
 git -C "$OWN" checkout -q -b drafts --track origin/main
 as dave sync ctx sync --hub orbit --no-views > /dev/null 2>&1 || true
@@ -503,7 +558,7 @@ WANT="orbit: 1 commit not pushed"$'\n'"  ${SHA:0:7} promote: Wake retries are sp
 as dave pull git -C "$OWN" pull -q --rebase origin main 2> /dev/null
 nothing_waits dave
 
-# R: the same where HUB.md asks for requests, so no push to main tells Dave that it moved: his push before his next
+# Q1: the same where HUB.md asks for requests, so no push to main tells Dave that it moved: his push before his next
 # sync opens no second request for a note main holds
 hub_says "notes arrive through requests" "publish: request"
 as dave pull git -C "$OWN" pull -q --rebase origin main 2> /dev/null
