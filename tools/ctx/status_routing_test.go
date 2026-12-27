@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestStatusDescribesHubsAndFiltersTeamOnly(t *testing.T) {
+func TestStatusDescribesHubs(t *testing.T) {
 	syncHome(t)
 	orbit := hubState{Hub: Hub{Name: "orbit", Visibility: "team", Mode: "editable", Format: "hub"},
 		Result: readResult{Extras: hubExtras{Description: "Orbit sync epic", AppliesTo: []string{"jira:ORB-*"}}}, Fingerprint: "f", State: "ok"}
@@ -27,12 +27,6 @@ func TestStatusDescribesHubsAndFiltersTeamOnly(t *testing.T) {
 	}
 	if o == nil || o.Description != "Orbit sync epic" || len(o.AppliesTo) != 1 {
 		t.Fatalf("%+v", s.Hubs)
-	}
-	t.Setenv("CTX_VISIBILITY", "team")
-	for _, h := range status(db, m, time.Now(), t.TempDir()).Hubs {
-		if h.Visibility != "team" {
-			t.Fatalf("team-only status lists private hub %s", h.Name)
-		}
 	}
 }
 

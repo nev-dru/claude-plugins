@@ -2,7 +2,8 @@
 # bin/ctx-promote: every hub commit and push goes through it. Managed clones work in a private worktree (rebased
 # before a push, pending refs when a push fails); the user's own checkout is never pulled, rebased or stashed and
 # must be on the hub's branch; only the files ctx place apply wrote are staged; ctx scan runs before every commit
-# and push; unattended runs never push to the branch.
+# and push. ADR 0001 removed the unattended run: the variable it set (CTX_REVIEW) changes nothing, publish takes
+# main only, and ctx-promote never calls gh.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; P="$HERE/../bin/ctx-promote"
 T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"; export HOME="$T/home"; mkdir -p "$HOME"
@@ -17,7 +18,7 @@ origin() {  # origin <name>: a bare repo with one commit on main, and a clone of
 origin team; origin vault
 printf '#!/usr/bin/env bash\necho OK\n' > "$T/team/scripts/validate.sh"; chmod +x "$T/team/scripts/validate.sh"
 
-# stand-ins for ctx and gh
+# stand-ins for ctx and gh (gh only records a call, so the test can show none was made)
 export CTX_STUB="$T/stub"; mkdir -p "$T/bin" "$CTX_STUB/hubs"
 cat > "$T/bin/ctx" <<'EOF'
 #!/usr/bin/env bash
@@ -31,10 +32,10 @@ case "$1 $2" in
 esac
 EOF
 chmod +x "$T/bin/ctx"
-printf '#!/usr/bin/env bash\necho "gh $*" >> "%s/gh.log"; echo https://example/pr/1\n' "$T" > "$T/bin/gh"; chmod +x "$T/bin/gh"
+printf '#!/usr/bin/env bash\necho "gh $*" >> "%s/gh.log"\n' "$T" > "$T/bin/gh"; chmod +x "$T/bin/gh"
 export PATH="$T/bin:$PATH" CTX_PROMOTE_NO_SYNC=1
-mkhub() { local d="$CTX_STUB/hubs/$1"; mkdir -p "$d"; echo "$1" > "$d/name"; echo "$2" > "$d/root"; echo "$3" > "$d/managed"; echo main > "$d/branch"; echo editable > "$d/mode"; echo "${4:-false}" > "$d/main"; }
-mkhub team "$T/team" true true
+mkhub() { local d="$CTX_STUB/hubs/$1"; mkdir -p "$d"; echo "$1" > "$d/name"; echo "$2" > "$d/root"; echo "$3" > "$d/managed"; echo main > "$d/branch"; echo editable > "$d/mode"; }
+mkhub team "$T/team" true
 mkhub vault "$T/vault" false
 origin kb; mkhub kb "$T/kb" true
 SESS="$CTX_STUB/sess"; mkdir -p "$SESS"
@@ -61,22 +62,17 @@ if "$P" commit team "$WT" "promote: two" >/dev/null 2>&1; then fail "committed d
 rm "$CTX_STUB/scan-fail"; git -C "$WT" clean -qf entries/two.md; : > "$SESS/team.manifest"
 
 # argument shapes that are refused
-if CTX_REVIEW=1 "$P" publish team "$WT" main >/dev/null 2>&1; then fail "pushed to main inside an unattended run"; fi
-echo "body" > "$WT/.promote-body.md"
-if "$P" publish team "$WT" pr "x;rm -rf /" "t" "$WT/.promote-body.md" >/dev/null 2>&1; then fail "bad slug accepted"; fi
 if "$P" commit team "$HOME/.config/ctx/promote/../../../team" "m" >/dev/null 2>&1; then fail "traversal out of the promote dir accepted"; fi
 if "$P" commit team "$T/team" "m" >/dev/null 2>&1; then fail "the managed clone accepted as a checkout"; fi
 if "$P" start "Bad Name" >/dev/null 2>&1; then fail "bad hub name accepted"; fi
 
-# the unattended run opens a draft PR and scans the title and body
-CTX_REVIEW=1 "$P" publish team "$WT" pr "add-entry" "promote: 1 entry" "$WT/.promote-body.md" >/dev/null
-[[ "$(git -C "$T/team.git" branch --list 'promote/*')" == *"add-entry"* ]] || fail "promote branch not pushed"
-grep -q -- "--draft" "$T/gh.log" || fail "PR not a draft"
-grep -q "pr-title.txt" "$CTX_STUB/scan.log" && grep -q ".promote-body.md" "$CTX_STUB/scan.log" || fail "PR title and body not scanned"
+# the draft-PR mode went with the unattended run (ADR 0001): publish takes main only and pushes no promote branch
+echo "body" > "$WT/.promote-body.md"
+if "$P" publish team "$WT" pr "add-entry" "promote: 1 entry" "$WT/.promote-body.md" >/dev/null 2>&1; then fail "publish still has a pr mode"; fi
+[ -z "$(git -C "$T/team.git" branch --list 'promote/*')" ] || fail "a promote branch was pushed"
+rm "$WT/.promote-body.md"
 
-# unattended runs touch the main team hub only; a worktree belongs to its own hub; read-only managed hubs are refused
-if CTX_REVIEW=1 "$P" start vault >/dev/null 2>&1; then fail "an unattended run started a hub other than the main team hub"; fi
-if CTX_REVIEW=1 "$P" start kb >/dev/null 2>&1; then fail "an unattended run started a non-main managed hub"; fi
+# a worktree belongs to its own hub; read-only managed hubs are refused
 KBWT="$("$P" start kb)"
 if "$P" commit team "$KBWT" "m" >/dev/null 2>&1; then fail "another hub's worktree accepted as team's checkout"; fi
 "$P" cleanup kb "$KBWT"; mkdir -p "$SESS"
@@ -84,7 +80,7 @@ echo read-only > "$CTX_STUB/hubs/kb/mode"
 if "$P" start kb >/dev/null 2>&1; then fail "a read-only managed hub was started"; fi
 echo editable > "$CTX_STUB/hubs/kb/mode"
 
-# an interactive publish goes to main after a range scan
+# publish goes to main after a range scan
 "$P" publish team "$WT" main >"$T/pub.out" 2>&1 || { cat "$T/pub.out"; fail "publish main failed"; }
 [[ "$(git -C "$T/team.git" log --oneline main)" == *"promote: 1 entry"* ]] || fail "not pushed to main"
 grep -q -- "--range" "$CTX_STUB/scan.log" || fail "publish did not scan the commit range"
@@ -110,15 +106,18 @@ echo "four" > "$WT/entries/four.md"; printf 'entries/four.md\t4\t0\n' > "$SESS/t
 "$P" cleanup team "$WT" 2>/dev/null
 [ -n "$(git -C "$T/team" for-each-ref 'refs/ctx/pending/team/')" ] || fail "cleanup lost an unpushed commit"
 
-# a draft PR is the review: cleanup after it keeps no pending ref, so a later push never sends it to main
+# ADR 0001: the variable the removed unattended run set changes nothing. With it set, a hub other than the main
+# team hub still starts, cleanup still keeps an unpushed commit as a pending ref, and push still sends it.
 git -C "$T/team" for-each-ref --format='%(refname)' 'refs/ctx/pending/team/' | while read -r r; do git -C "$T/team" update-ref -d "$r"; done
+KBWT="$(CTX_REVIEW=1 "$P" start kb 2>/dev/null)" || fail "CTX_REVIEW still refuses a hub that is not the main team hub"
+CTX_REVIEW=1 "$P" cleanup kb "$KBWT"
 WT="$(CTX_REVIEW=1 "$P" start team)"; mkdir -p "$SESS"
 echo "five" > "$WT/entries/five.md"; printf 'entries/five.md\t5\t0\n' > "$SESS/team.manifest"
 CTX_REVIEW=1 "$P" commit team "$WT" "promote: five" >/dev/null
-echo body > "$WT/.promote-body.md"
-CTX_REVIEW=1 "$P" publish team "$WT" pr "five" "promote: five" "$WT/.promote-body.md" >/dev/null
 CTX_REVIEW=1 "$P" cleanup team "$WT" 2>/dev/null
-[ -z "$(git -C "$T/team" for-each-ref 'refs/ctx/pending/team/')" ] || fail "a commit already in a draft PR was kept as pending"
+[ -n "$(git -C "$T/team" for-each-ref 'refs/ctx/pending/team/')" ] || fail "CTX_REVIEW still drops an unpushed commit at cleanup"
+CTX_REVIEW=1 "$P" push team >/dev/null 2>&1 || fail "CTX_REVIEW still refuses a push"
+[[ "$(git -C "$T/team.git" log --oneline main)" == *"promote: five"* ]] || fail "the pending commit is not on main"
 
 # --- the user's own checkout: written in place, never pulled or rebased, must be on the hub's branch
 VAULT="$(cd "$T/vault" && pwd -P)"
@@ -140,4 +139,5 @@ git -C "$T/vault" pull -q --no-rebase origin main 2>/dev/null
 [[ "$(git -C "$T/vault.git" log --oneline main)" == *"notes: a"* ]] || fail "vault commit not pushed"
 if "$P" commit vault "$T/team" "m" >/dev/null 2>&1; then fail "another folder accepted as the vault's checkout"; fi
 "$P" cleanup vault "$T/vault"; [ -d "$T/vault" ] || fail "cleanup removed the user's checkout"
+[ ! -e "$T/gh.log" ] || fail "ctx-promote called gh: $(cat "$T/gh.log")"
 echo "OK ctx-promote"

@@ -8,8 +8,7 @@
 #
 #   ctx-promote start <hub>                                  → prints the checkout to write into
 #   ctx-promote commit <hub> <checkout> <message>            → scan, validate, stage the manifest's files, commit
-#   ctx-promote publish <hub> <checkout> main                → push to the hub's branch (refused in unattended runs)
-#   ctx-promote publish <hub> <checkout> pr <slug> <title> <body-file>   → push promote/<date>-<slug>, draft PR (GitHub)
+#   ctx-promote publish <hub> <checkout> main                → push to the hub's branch
 #   ctx-promote push <hub>                                   → retry pending (managed) or unpushed (own checkout) commits
 #   ctx-promote cleanup <hub> <checkout>                     → keep unpushed work as a pending ref, remove the worktree,
 #                                                              clear the session folder
@@ -21,7 +20,6 @@ field() { ctx hub show "$1" --field "$2"; }
 hubname() {
   [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "bad hub name: ${1:-}"
   field "$1" name >/dev/null 2>&1 || die "no hub named $1 (ctx hub list)"
-  if [ -n "${CTX_REVIEW:-}" ] && [ "$(field "$1" main)" != true ]; then die "an unattended run writes only to the main team hub"; fi
   [ "$(field "$1" mode)" = editable ] || die "hub $1 is read-only"
   printf '%s' "$1"
 }
@@ -75,10 +73,8 @@ scan() { # scan <hub> <checkout> <ctx scan args…>: refuse on any hit or error
 
 keep_pending() { # keep_pending <hub> <checkout>: save HEAD under refs/ctx/pending/<hub>/ when the remote lacks it
   local br; br="$(field "$1" branch)"
-  # An unattended run's output is its draft PR (the review); a pending ref would let a later push send it to main.
-  [ -z "${CTX_REVIEW:-}" ] || return 0
   if git -C "$2" merge-base --is-ancestor HEAD "origin/$br" 2>/dev/null; then return 0; fi
-  if [ -n "$(git -C "$2" branch -r --contains HEAD 2>/dev/null)" ]; then return 0; fi # pushed already (a promote/ branch)
+  if [ -n "$(git -C "$2" branch -r --contains HEAD 2>/dev/null)" ]; then return 0; fi # on another remote branch already
   if [ -n "$(git -C "$2" for-each-ref --points-at HEAD "refs/ctx/pending/$1/")" ]; then return 0; fi # already kept
   git -C "$2" update-ref "refs/ctx/pending/$1/$(date +%Y%m%d-%H%M%S)-$$" HEAD
   echo "kept the unpushed commit as a pending ref; push it later with: ctx-promote push $1" >&2
@@ -113,43 +109,23 @@ case "$cmd" in
     : > "$MAN"; : > "$S/$HUB.trailers"   # committed: the trailers live in the commit now
     git -C "$CO" rev-parse --short HEAD ;;
   publish)
-    [ $# -ge 3 ] || die "usage: ctx-promote publish <hub> <checkout> main | pr <slug> <title> <body-file>"
-    HUB="$(hubname "$1")"; CO="$(check_co "$HUB" "$2")"; MODE="$3"; BR="$(field "$HUB" branch)"; lock "$HUB"
-    case "$MODE" in
-      main)
-        [ $# -eq 3 ] || die "usage: ctx-promote publish <hub> <checkout> main"
-        [ -z "${CTX_REVIEW:-}" ] || die "an unattended run may not push to $BR; use: publish $HUB <checkout> pr …"
-        if managed "$HUB" && ! git -C "$CO" pull -q --rebase origin "$BR"; then
-          git -C "$CO" rebase --abort 2>/dev/null || true
-          keep_pending "$HUB" "$CO"; die "could not rebase onto origin/$BR; nothing pushed"
-        fi
-        scan "$HUB" "$CO" --range "$CO"
-        if ! git -C "$CO" push -q origin "HEAD:refs/heads/$BR"; then
-          if managed "$HUB"; then keep_pending "$HUB" "$CO"; die "push rejected; nothing pushed"; fi
-          die "push rejected; the commit stays in $CO — pull there yourself, then run: ctx-promote push $HUB"
-        fi
-        SHA="$(git -C "$CO" rev-parse --short HEAD)"
-        [ -n "${CTX_PROMOTE_NO_SYNC:-}" ] || ctx sync --hub "$HUB" --no-views >/dev/null 2>&1 || true
-        echo "pushed $SHA to $BR" ;;
-      pr)
-        [ $# -eq 6 ] || die "usage: ctx-promote publish <hub> <checkout> pr <slug> <title> <body-file>"
-        SLUG="$4"; TITLE="$5"; BODY="$6"
-        [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "slug must be lowercase letters, digits and dashes"
-        BODYR="$(cd "$(dirname "$BODY")" 2>/dev/null && pwd -P)/$(basename "$BODY")"
-        S="$(real "$(ctx place session)")"
-        case "$BODYR" in "$CO"/*|"$S"/*) ;; *) die "the PR body must be a file inside the checkout or the session folder";; esac
-        printf '%s\n' "$TITLE" > "$S/pr-title.txt"
-        scan "$HUB" "$CO" --range "$CO" --text "$S/pr-title.txt" --text "$BODYR"
-        BRANCH="promote/$(date +%Y-%m-%d)-$SLUG"
-        git -C "$CO" push -q origin "HEAD:refs/heads/$BRANCH"
-        REPO="$(git -C "$CO" remote get-url origin | sed -E 's#^(git@[^:]+:|https?://[^/]+/)##; s#\.git$##')"
-        gh pr create --repo "$REPO" --head "$BRANCH" --base "$BR" --draft --title "$TITLE" --body-file "$BODYR" ;;
-      *) die "publish mode must be main or pr" ;;
-    esac ;;
+    [ $# -eq 3 ] && [ "$3" = main ] || die "usage: ctx-promote publish <hub> <checkout> main"
+    HUB="$(hubname "$1")"; CO="$(check_co "$HUB" "$2")"; BR="$(field "$HUB" branch)"; lock "$HUB"
+    if managed "$HUB" && ! git -C "$CO" pull -q --rebase origin "$BR"; then
+      git -C "$CO" rebase --abort 2>/dev/null || true
+      keep_pending "$HUB" "$CO"; die "could not rebase onto origin/$BR; nothing pushed"
+    fi
+    scan "$HUB" "$CO" --range "$CO"
+    if ! git -C "$CO" push -q origin "HEAD:refs/heads/$BR"; then
+      if managed "$HUB"; then keep_pending "$HUB" "$CO"; die "push rejected; nothing pushed"; fi
+      die "push rejected; the commit stays in $CO — pull there yourself, then run: ctx-promote push $HUB"
+    fi
+    SHA="$(git -C "$CO" rev-parse --short HEAD)"
+    [ -n "${CTX_PROMOTE_NO_SYNC:-}" ] || ctx sync --hub "$HUB" --no-views >/dev/null 2>&1 || true
+    echo "pushed $SHA to $BR" ;;
   push)
     [ $# -eq 1 ] || die "usage: ctx-promote push <hub>"
     HUB="$(hubname "$1")"; BR="$(field "$HUB" branch)"; lock "$HUB"
-    [ -z "${CTX_REVIEW:-}" ] || die "an unattended run may not push to $BR"
     if managed "$HUB"; then
       R="$(field "$HUB" root)"; git -C "$R" fetch -q origin
       REFS="$(git -C "$R" for-each-ref --sort=refname --format='%(refname)' "refs/ctx/pending/$HUB/")"

@@ -9,11 +9,10 @@ import (
 // per project instead of as a whole. It filters in SQL: a filter applied after the top-N would silently
 // drop matches once the hub is large.
 type scope struct {
-	Repo     string    // repo:<Repo> or any path:<Repo>//… in applies_to
-	Labels   []labelKV // every one must match (AND)
-	Kind     string    // entry kind
-	Hubs     []string  // only these hubs (none = every hub)
-	TeamOnly bool      // leave out private hubs (unattended runs)
+	Repo   string    // repo:<Repo> or any path:<Repo>//… in applies_to
+	Labels []labelKV // every one must match (AND)
+	Kind   string    // entry kind
+	Hubs   []string  // only these hubs (none = every hub)
 }
 
 type labelKV struct{ Key, Value string }
@@ -61,9 +60,6 @@ func (s scope) sql() (string, []any) {
 		for _, h := range s.Hubs {
 			args = append(args, h)
 		}
-	}
-	if s.TeamOnly {
-		b.WriteString(" AND e.visibility = 'team'")
 	}
 	return b.String(), args
 }

@@ -9,11 +9,8 @@ import (
 	"sync"
 )
 
-// hubSelected says whether a hub takes part in a search: team-only runs see team hubs, and --hub narrows.
+// hubSelected says whether a hub takes part in a search: every hub does unless --hub narrows.
 func hubSelected(h Hub, sc scope) bool {
-	if sc.TeamOnly && h.Visibility != "team" {
-		return false
-	}
 	if len(sc.Hubs) == 0 {
 		return true
 	}
@@ -124,7 +121,7 @@ func searchAll(db *sql.DB, hubs []Hub, o searchOpts) ([]Card, []string, error) {
 				wg.Add(1)
 				go func(h Hub) {
 					defer wg.Done()
-					cards := cardsForPaths(db, vectorSearch(h, o.Query, 20), scope{Hubs: []string{h.Name}, TeamOnly: o.Scope.TeamOnly})
+					cards := cardsForPaths(db, vectorSearch(h, o.Query, 20), scope{Hubs: []string{h.Name}})
 					mu.Lock()
 					byHub[h.Name] = cards
 					mu.Unlock()
@@ -153,7 +150,7 @@ func searchAll(db *sql.DB, hubs []Hub, o searchOpts) ([]Card, []string, error) {
 	if len(merged) > limit {
 		merged = merged[:limit]
 	}
-	annotateDrift(db, merged, o.Scope.TeamOnly)
+	annotateDrift(db, merged)
 	return merged, notes, nil
 }
 

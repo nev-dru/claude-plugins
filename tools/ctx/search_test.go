@@ -79,18 +79,18 @@ func TestGetDefaultIsCardSummaryTOC(t *testing.T) {
 	out, _ := buildFixture(t)
 	db, _ := OpenIndex(out)
 	defer db.Close()
-	s, err := get(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0A", "", false, 1500, false)
+	s, err := get(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0A", "", false, 1500)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(s, "Contents: Why, Do") || strings.Contains(s, "Pass the key.") {
 		t.Fatalf("default get should show TOC not body:\n%s", s)
 	}
-	s, _ = get(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0A", "Do", false, 1500, false)
+	s, _ = get(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0A", "Do", false, 1500)
 	if !strings.Contains(s, "Pass the key.") {
 		t.Fatalf("section get:\n%s", s)
 	}
-	s, _ = get(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0A", "", true, 5, false)
+	s, _ = get(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0A", "", true, 5)
 	if !strings.Contains(s, "[truncated") {
 		t.Fatalf("max-tokens truncation marker missing:\n%s", s)
 	}
@@ -100,7 +100,7 @@ func TestGetSupersededRedirects(t *testing.T) {
 	out, _ := buildFixture(t)
 	db, _ := OpenIndex(out)
 	defer db.Close()
-	s, _ := get(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0B", "", false, 1500, false)
+	s, _ := get(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0B", "", false, 1500)
 	if !strings.Contains(s, "superseded by team/01J9ZK3Q7R8M2V5X1B4N6D8F0A") {
 		t.Fatalf("redirect missing:\n%s", s)
 	}
@@ -110,7 +110,7 @@ func TestRelatedListsLinksBothWays(t *testing.T) {
 	out, _ := buildFixture(t)
 	db, _ := OpenIndex(out)
 	defer db.Close()
-	lines, _ := related(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0B", false)
+	lines, _ := related(db, "01J9ZK3Q7R8M2V5X1B4N6D8F0B")
 	if len(lines) != 1 || !strings.Contains(lines[0], "superseded_by") {
 		t.Fatalf("related: %v", lines)
 	}

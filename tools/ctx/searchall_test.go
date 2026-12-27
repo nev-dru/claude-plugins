@@ -110,12 +110,9 @@ func TestQueryHubOutputIsCapped(t *testing.T) {
 func TestQueryHubGet(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	h := helperHub(t, "echo")
-	s, err := getFromQueryHub([]Hub{h}, "my-data/r1", false)
+	s, err := getFromQueryHub([]Hub{h}, "my-data/r1")
 	if err != nil || !strings.Contains(s, "[my-data/r1] args") || !strings.Contains(s, "r1") {
 		t.Fatalf("get: %v\n%s", err, s)
-	}
-	if _, err := getFromQueryHub([]Hub{h}, "my-data/r1", true); err == nil {
-		t.Fatal("a private query hub is closed to team-only runs")
 	}
 }
 
@@ -148,10 +145,6 @@ func TestVectorHitsMergeWithKeywordHits(t *testing.T) {
 	cards, _, _ = searchAll(db, hubs, searchOpts{Query: "idempotency charges", Limit: 10, Scope: scope{Repo: "rumbaw"}})
 	if strings.Contains(keys(cards), "personal") {
 		t.Fatal("a narrowed search leaves vectors out")
-	}
-	cards, _, _ = searchAll(db, hubs, searchOpts{Query: "idempotency charges", Limit: 10, Scope: scope{TeamOnly: true}})
-	if strings.Contains(keys(cards), "personal") {
-		t.Fatal("team-only leaves private vectors out")
 	}
 }
 
