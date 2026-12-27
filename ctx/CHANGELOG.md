@@ -11,6 +11,7 @@ You can share a note into a hub whose `main` you may not push to. That is GitLab
 - `ctx status` and `ctx pending` list a note that waits in a request, with its address, and clear it once `main` holds it, also after a squash or a rebase. `ctx status --json` gains a `requested` count per hub.
 - When the hub changed so that a request no longer merges, `ctx pending` says so, and `ctx-promote push <hub>` rebases ctx's own branch and updates the request. It leaves a branch that someone else added to.
 - **A push the host refuses as protected is no longer kept pending with the host's words.** A script that waited for that message sees the request lines and exit status 0. Any other refusal is kept pending as before.
+- When GitLab ends a push because your role may push nothing, ctx says that the host refused it, with GitLab's words. Before, it said the hub could not be reached.
 - ctx needs git 2.38 or later to notice a squash merge or a request that no longer merges without a push. With an older git, `ctx-promote push <hub>` finds both.
 
 ## 0.15.3

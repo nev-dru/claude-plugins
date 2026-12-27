@@ -325,6 +325,29 @@ listed carol "$(clone carol)" "$SHA" "in merge request $MR until main holds it" 
 host_merges "$BRANCH"
 nothing_waits carol
 
+# --- Q4, Q5: GitLab ends the push before git reports on any branch, as it does to a Reporter, who may push nothing.
+# That is the host's refusal in its own words, not a hub out of reach, and it opens no request. The stand-in for ssh
+# answers as gitlab-shell does (its internal/console/console.go)
+cat > "$T/ssh-reporter" <<'EOF'
+#!/bin/sh
+ruler="========================================================================"
+printf 'remote: \nremote: %s\nremote: \nremote: You are not allowed to push code to this project.\nremote: \nremote: %s\nremote: \n' "$ruler" "$ruler" >&2
+exit 1
+EOF
+chmod +x "$T/ssh-reporter"
+host gitlab
+git -C "$(clone carol)" config remote.origin.pushurl git@gitlab.invalid:sync/orbit.git
+export GIT_SSH_COMMAND="$T/ssh-reporter"
+share carol note "Hashes are checked on arrival" "The gateway checks the SHA-256 of each chunk."
+unset GIT_SSH_COMMAND
+[ "$RC" -eq 2 ] || fail "a publish GitLab ends must fail with status 2, got $RC: $(cat "$T/carol.out")"
+[ "$(cat "$T/carol.err")" = "ctx-promote: the host refused the push (You are not allowed to push code to this project.); the commit stays pending" ] || fail "Carol is not told GitLab's words: $(cat "$T/carol.err")"
+has "$(as carol check ctx pending)" "waits: the host refused the push: You are not allowed to push code to this project." || fail "the pending list does not say GitLab refused: $(as carol check ctx pending)"
+[ -z "$(refs carol request)" ] || fail "a request is recorded although GitLab took nothing from Carol"
+git -C "$(clone carol)" config --unset remote.origin.pushurl
+as carol retry ctx-promote push orbit > /dev/null 2>&1 || fail "Carol's push failed once GitLab let her push"
+nothing_waits carol
+
 # --- Q3, Q4, Q5: GitHub refuses the push with GH006. gh opens the pull request, and GitLab's push options are not sent
 host github github; echo opens > "$T/gh"
 share carol note "Queues drain oldest first" "A device uploads its oldest queued file first."

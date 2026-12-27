@@ -108,8 +108,15 @@ why() { local hub="$1"; shift; ctx pending note --hub "$hub" "$@" > /dev/null 2>
 TRIES=5 # pushes tried while the hub's branch keeps moving under them
 
 oneline() { tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; } # git pads a host's lines to the terminal's width
-said() { # said <git's output>: what the host itself said, on one line
-  printf '%s\n' "$1" | sed -n 's/^remote: *//p' | oneline
+said() { # said <git's output>: what the host itself said, on one line. GitLab frames an answer over ssh in rulers.
+  printf '%s\n' "$1" | sed -n '/^remote: *==*[[:space:]]*$/d; s/^remote: *//p' | oneline
+}
+ended() { # ended <git's output>: a push ended before git reported on the branch. ENDED is refused when the host said
+  # why, as GitLab does to a person whose role may push nothing, and unreachable when it said nothing. WHY holds
+  # the host's words, or git's.
+  ENDED=refused WHY="$(said "$1")"
+  [ -z "$WHY" ] || return 0
+  ENDED=unreachable WHY="$(printf '%s\n' "$1" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$1" | tail -n 1)"
 }
 
 HOST="" # the host a refusal named: gitlab, github or other; empty while no refusal said
@@ -133,7 +140,7 @@ push_once() { # push_once <checkout> <branch>: one push, never forced. PUSHED is
       PUSHED=refused
       WHY="$(said "$out")"
       [ -n "$WHY" ] || WHY="${line##*$'\t'}" ;;
-    *) PUSHED=unreachable; WHY="$(printf '%s\n' "$out" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$out" | tail -n 1)" ;;
+    *) ended "$out"; PUSHED="$ENDED" ;;
   esac
 }
 
@@ -162,7 +169,7 @@ branch_push() { # branch_push <checkout> <branch> <target> <title> [<held>]: pus
       BPUSH=refused
       WHY="$(said "$ANSWER")"
       [ -n "$WHY" ] || WHY="${line##*$'\t'}" ;;
-    *) BPUSH=unreachable; WHY="$(printf '%s\n' "$ANSWER" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$ANSWER" | tail -n 1)" ;;
+    *) ended "$ANSWER"; BPUSH="$ENDED" ;;
   esac
 }
 
