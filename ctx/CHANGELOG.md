@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.1
+
+A term that a hub's `main` blocks from leaving is caught also when the hub's folder on your computer cannot follow `main`.
+
+- ctx reads a git hub from a folder, and a sync leaves that folder alone while it is on another branch, has uncommitted changes or has diverged. A `block:` list that a teammate had pushed to `main` was then fetched and ignored, and a blocked term could reach a team hub. Each fetch now keeps a copy of the `HUB.md` on the hub's branch, and its list holds from that sync on.
+- The `HUB.md` in the folder still counts as well: while the two differ, the terms of both are blocked. **Taking a term off the list in your checkout alone no longer lets it go.** It is let go at the sync after the hub's branch drops it.
+- When the list on the branch cannot be read, writes into other team hubs are refused, and the refusal and `ctx hub list` name the hub, its branch and address, and the line.
+
 ## 0.17.0
 
 You can start a hub your team shares with one command, and a teammate joins it from one line.
