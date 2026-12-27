@@ -1,0 +1,15 @@
+{
+  "name": "project-wiki",
+  "version": "0.1.0",
+  "description": "One wiki folder for each project: saves every document unchanged, cuts it into numbered pieces, compares versions, and picks the work up again in a new session.",
+  "author": { "name": "nev-dru" },
+  "license": "MIT",
+  "userConfig": {
+    "wiki_root": {
+      "type": "directory",
+      "title": "Wiki folder",
+      "description": "The folder that will hold one folder for each project, such as ~/project-wiki. Choose a place outside every git repository, so that saved documents never land in a commit. A folder that syncs to a cloud service sends the documents there too.",
+      "required": true
+    }
+  }
+}
