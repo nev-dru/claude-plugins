@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.2
+
+What you type while you resolve a merge conflict in your own hub folder is checked before it is pushed.
+
+- `ctx-promote push` and `ctx-promote publish` stop at a secret, a hidden character, a blocked term or private text in a merge commit, as in any other commit, and name that commit and the file. Before, the scan read nothing of a merge commit, and such text reached the hub. This concerns a hub whose folder is your own: ctx makes no merge commits itself.
+- Only the lines the merge itself adds count. A line that came from a teammate or from an earlier commit of yours is not asked about again, wherever you put it.
+- To let a harmless piece through, add `Scan-Allowed: <fingerprint> — <reason>` to the merge commit's message with `git commit --amend`.
+- The check that `ctx hub new` writes for a hub's host reads merge commits the same way. It no longer fails on a teammate's line that a merge only moved, and it reads a merge of three or more branches. A hub you already have gets this when you copy the tag and the checksums from `bin/ctx.pin` into its `check-notes.sh`.
+- The scan before a push needs git 2.22 or later, from June 2019.
+
 ## 0.17.1
 
 A term that a hub's `main` blocks from leaving is caught also when the hub's folder on your computer cannot follow `main`.

@@ -30,7 +30,7 @@ type scanInput struct {
 	// The rest is what the origin check alone reads, besides Text.
 	Path  string              // the file's path in the hub, "" for a commit message
 	Whole string              // for a commit's added lines: the whole file they belong to
-	Old   string              // the file before the commit, "" when it is new
+	Old   string              // the file before the commit, "" when it is new; for a merge, every version it brings together
 	Names []string            // for a message or an append file: noteNames of the notes in the same commit
 	Gens  map[string][]string // for a push: the generations each note id has in the commits it sends
 }
@@ -206,8 +206,7 @@ func scanSince(dir, since string) (int, error) {
 			revs, span = strings.TrimSpace(sha)+"..HEAD", "the commits since "+sha[:7]
 		}
 	}
-	// git log shows no change of a merge commit by itself: what a person typed to resolve a conflict would pass unread.
-	ins, err := commitInputs(dir, revs, "--diff-merges=remerge")
+	ins, err := commitInputs(dir, revs)
 	if err != nil {
 		return 2, err
 	}
@@ -298,12 +297,16 @@ func rangeInputs(dir, branch string) ([]scanInput, error) {
 	return commitInputs(dir, "origin/"+branch+"..HEAD")
 }
 
-// commitInputs reads each commit of revs, its message and the lines it adds per file; logArgs go to git log. A
-// commit's own trailers carry its allows and widen confirmation, and the origin check finds a note's linked siblings
-// by the note itself, so a retry after the session folder is gone still scans correctly.
-func commitInputs(dir, revs string, logArgs ...string) ([]scanInput, error) {
-	args := []string{"-c", "core.quotePath=false", "log", "--reverse", "--format=%x00%h%n%B%x01", "-p", "--unified=0", "--no-color", "--no-ext-diff"}
-	out, err := gitCmd(dir, append(append(args, logArgs...), revs)...)
+// commitInputs reads each commit of revs, its message and the lines it adds per file. A commit's own trailers carry
+// its allows and widen confirmation, and the origin check finds a note's linked siblings by the note itself, so a
+// retry after the session folder is gone still scans correctly.
+//
+// git log shows no change of a merge commit unless asked, so what a person typed to resolve a conflict would pass
+// unread. -c compares the merge with all its parents at once. --diff-merges=remerge would not do: it shows a line the
+// person only moved, a teammate's pushed one too, as added, leaves out a merge of three branches, and needs git 2.36.
+func commitInputs(dir, revs string) ([]scanInput, error) {
+	out, err := gitCmd(dir, "-c", "core.quotePath=false", "log", "--reverse", "--format=%x00%h%n%B%x01", "-p", "-c", "--combined-all-paths",
+		"--unified=0", "--no-color", "--no-ext-diff", revs)
 	if err != nil {
 		return nil, fmt.Errorf("git log %s: %v: %s", revs, err, out)
 	}
@@ -324,9 +327,13 @@ func commitInputs(dir, revs string, logArgs ...string) ([]scanInput, error) {
 			in := scanInput{Where: "commit " + sha + " " + p, Text: added[p].Lines, Allowed: ca, Confirmed: widened, Path: p, Gens: gens}
 			if strings.HasSuffix(p, ".md") {
 				in.Whole = fileAt(dir, sha, p)
-				if added[p].From != "" {
-					in.Old = fileAt(dir, sha+"^", added[p].From)
+				var old []string
+				for i, from := range added[p].From {
+					if from != "" {
+						old = append(old, fileAt(dir, fmt.Sprintf("%s^%d", sha, i+1), from))
+					}
 				}
+				in.Old = strings.Join(old, "\n")
 				// Added lines alone are not a note, so an escape that hides a character in a title reads as plain text.
 				if strings.Contains(in.Text, `\`) {
 					in.Values = frontmatterValues(in.Whole)
@@ -346,11 +353,13 @@ func commitInputs(dir, revs string, logArgs ...string) ([]scanInput, error) {
 // fileAdds is what one commit adds to one file.
 type fileAdds struct {
 	Lines string
-	From  string // the file's path before the commit, which a rename changes; "" when the file is new
+	From  []string // the file's path in each parent, which a rename changes; "" where the parent lacks the file
 }
 
-// addedLines maps each file in a unified diff to the lines it adds. Only the lines before a file's first hunk are
-// headers: a removed or added line of text can start with "--" or "++" too.
+// addedLines maps each file in a diff to the lines it adds. A merge's diff has a column for each parent, and a line
+// is the merge's own when every column marks it: the others came from a parent, whose own commit is judged or is on
+// the hub already. Only the lines before a file's first hunk are headers: a removed or added line of text can start
+// with "--" or "++" too.
 func addedLines(diff string) map[string]fileAdds {
 	out := map[string]fileAdds{}
 	header := false
@@ -361,20 +370,21 @@ func addedLines(diff string) map[string]fileAdds {
 		}
 		return strings.TrimPrefix(n, side)
 	}
-	cur, from := "", ""
+	cur, from, mark := "", []string(nil), ""
 	for _, l := range strings.Split(diff, "\n") {
 		switch {
-		case strings.HasPrefix(l, "diff --git "):
-			header, cur, from = true, "", ""
-		case strings.HasPrefix(l, "@@ "):
-			header = false
+		case strings.HasPrefix(l, "diff --git "), strings.HasPrefix(l, "diff --combined "):
+			header, cur, from = true, "", nil
+		case strings.HasPrefix(l, "@@"): // one @ more than there are parents
+			at, _, _ := strings.Cut(l, " ")
+			header, mark = false, strings.Repeat("+", len(at)-1)
 		case header && strings.HasPrefix(l, "--- "):
-			from = name(l, "a/")
+			from = append(from, name(l, "a/"))
 		case header && strings.HasPrefix(l, "+++ "):
 			cur = name(l, "b/")
-		case !header && strings.HasPrefix(l, "+") && cur != "":
+		case !header && strings.HasPrefix(l, mark) && cur != "":
 			f := out[cur]
-			f.From, f.Lines = from, f.Lines+l[1:]+"\n"
+			f.From, f.Lines = from, f.Lines+l[len(mark):]+"\n"
 			out[cur] = f
 		}
 	}

@@ -10,6 +10,7 @@
 #       nothing is merged or dropped without that answer
 #   R4  ctx status and ctx pending say why each commit waits and what clears it
 #   R13 (hub routing spec) ctx never pulls or rebases a checkout of the user's own
+#   and the scan before a push reads what a person typed into a merge commit of their own
 # ctx is built from tools/ctx, which needs Go, or is the built binary CTX_BIN names.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -332,5 +333,34 @@ as dave pull git -C "$T/dave/work/orbit" pull -q --rebase origin main
 as dave retry ctx-promote push orbit > "$T/dave.out" 2> "$T/dave.err" || fail "Dave's push failed after his own pull: $(cat "$T/dave.err")"
 has "$(on_hub notes/uploads-resume-after-sleep.md)" "An upload resumes where it stopped when the device wakes." || fail "Dave's note is not on the hub"
 [ "$(as dave check ctx pending)" = "nothing pending" ] || fail "Dave's pending list is not empty after his push: $(as dave check ctx pending)"
+
+# --- the scan before a push: Dave merges the hub's branch himself and resolves a conflict by hand. What he types into
+# the merge stops his push, as in any other commit. The other writer's line, which a scan refuses too, does not: the
+# hub holds it already.
+OWN="$T/dave/work/orbit"; NOTE=notes/uploads-resume-after-sleep.md
+TOKEN="gh""p_$(printf 'invented for this test' | shasum -a 256 | cut -c1-36)"
+git -C "$T/seed" pull -q --ff-only origin main
+echo "Run /home/dana/bin/resume to try it." >> "$T/seed/$NOTE"
+git -C "$T/seed" commit -q -am "uploads: name the script"; git -C "$T/seed" push -q origin HEAD:main
+echo "It waits ten seconds first." >> "$OWN/$NOTE"
+as dave merge git -C "$OWN" commit -q -am "uploads: name the wait"
+if as dave merge git -C "$OWN" pull -q --no-rebase origin main > /dev/null 2>&1; then fail "the two edits of $NOTE do not conflict"; fi
+sed -i.orig '/^<<<<<<< /d; /^=======$/d; /^>>>>>>> /d' "$OWN/$NOTE"; rm "$OWN/$NOTE.orig"
+cp "$OWN/$NOTE" "$T/resolved"
+BEFORE="$(hub rev-parse main)"
+for typed in "export GITHUB_TOKEN=$TOKEN" "$(printf 'Try it\342\200\213 twice.')"; do
+  cp "$T/resolved" "$OWN/$NOTE"; printf '%s\n' "$typed" >> "$OWN/$NOTE"
+  if [ -e "$OWN/.git/MERGE_HEAD" ]; then as dave merge git -C "$OWN" commit -q -am "Merge main"
+  else as dave merge git -C "$OWN" commit -q -a --amend --no-edit; fi
+  RC=0; as dave retry ctx-promote push orbit > "$T/dave.out" 2> "$T/dave.err" || RC=$?
+  [ "$RC" -eq 2 ] || fail "a push of what Dave typed into the merge must stop with status 2, got $RC: $(cat "$T/dave.out" "$T/dave.err")"
+  has "$(cat "$T/dave.err")" "\"where\":\"commit $(git -C "$OWN" rev-parse --short HEAD) $NOTE\"" || fail "the finding does not name the merge and the note: $(cat "$T/dave.err")"
+  if has "$(cat "$T/dave.err")" "local-path"; then fail "Dave's push stops at a line the hub holds: $(cat "$T/dave.err")"; fi
+  [ "$(hub rev-parse main)" = "$BEFORE" ] || fail "what Dave typed into the merge reached the hub"
+done
+cp "$T/resolved" "$OWN/$NOTE"; as dave merge git -C "$OWN" commit -q -a --amend --no-edit
+as dave retry ctx-promote push orbit > "$T/dave.out" 2> "$T/dave.err" || fail "Dave's merge without the typed text failed to push: $(cat "$T/dave.err")"
+[ "$(hub rev-parse main)" = "$(git -C "$OWN" rev-parse HEAD)" ] || fail "Dave's merge is not on the hub"
+[ "$(on_hub "$NOTE")" = "$(cat "$T/resolved")" ] || fail "the note does not hold both lines: $(on_hub "$NOTE")"
 
 echo "OK two writers"
