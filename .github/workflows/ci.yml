@@ -32,6 +32,9 @@ jobs:
       - run: make dist
       - name: Checksums of the three platforms
         run: cat dist/SHA256SUMS && ./dist/ctx-linux-amd64 version
+      # The plugin's shim downloads the build ctx/bin/ctx.pin names, so the pin must name this source's
+      # release and the checksums built here. After a change to the tool: make pin, and commit the pin.
+      - run: make pin-check
 
   plugin:
     name: ctx plugin tests

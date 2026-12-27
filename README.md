@@ -14,6 +14,7 @@ Personal plugin marketplace for [Claude Code](https://claude.com/claude-code).
 |---|---|---|
 | `agents-md` | [nev-dru/agents-md-plugin](https://github.com/nev-dru/agents-md-plugin) | Generate, audit, and maintain evidence-based AGENTS.md context files. |
 | `pseudoplan` | [`pseudoplan/`](./pseudoplan) (in this repo) | Plan code changes as reviewable pseudocode, approved in the browser before any code is written; also reviews existing diffs. |
+| `ctx` | [`ctx/`](./ctx) (in this repo) | Shared context for a team: search notes kept in git repositories on GitHub, GitLab or any git host, share lessons to them, and see which notes a session used. |
 | `cache-warm` | [`cache-warm/`](./cache-warm) (in this repo) | Mod that keeps a session's prompt cache warm while you're away and stops at a spending limit, so an idle period never costs more than one cold rewrite. |
 | `engineering-jargon` | [`engineering-jargon/`](./engineering-jargon) (in this repo) | Steer coding agents with short engineering terms (red/green TDD, expand/contract, prove empirically); a method plus a glossary by lifecycle stage. |
 

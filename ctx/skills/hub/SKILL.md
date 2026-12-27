@@ -13,6 +13,6 @@ allowed-tools: Bash(ctx hub *) Bash(ctx search *) Bash(ctx sync *) Bash(ctx-prom
    - Finish with `ctx search --hub <name> "<a word from the hub>"` to show it works.
 3. A local search tool (a database with a CLI that prints JSON): run the user's sample query once to see its JSON fields, then `ctx hub add --name <name> --query '<command with {q}>' --get '<command with {id}>' --map id=<field>,title=<field>,summary=<field>,path=<field>`. `{q}` and `{id}` must be whole arguments.
 4. Changing a hub: `ctx hub set <name> key=value …` — mode (read-only|editable), visibility (private|team), confirm (never|before-sharing|every-change), vectors (true|false), exclude (comma-separated globs), branch, timeout.
-5. Removing: `ctx hub remove <name>`. If it refuses because of unpushed or uncommitted work, tell the user what is at stake; pass `--force` only when they say so. A hub at the user's own path is never deleted, only unregistered.
+5. Removing: `ctx hub remove <name>`. If it refuses because of unpushed or uncommitted work, tell the user what is at stake; pass `--force` only when they say so. A hub at the user's own path is never deleted, only unregistered. When the hub is the plugin's Shared hub address, the next session registers it again unless the user clears the setting too with `/plugin configure ctx@nev-dru`.
 6. Where personal items with no matching hub go: `ctx hub default <name|none>` (default: personal).
 Never edit ~/.config/ctx/hubs.yaml by hand; the commands validate it.

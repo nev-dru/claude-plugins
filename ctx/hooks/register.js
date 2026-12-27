@@ -20,6 +20,9 @@ const compactions = atom({ plugin: 'ctx', key: 'compactions' }, 0)
 const primed = atom({ plugin: 'ctx', key: 'primed' }, false)
 const srcUse = atom({ plugin: 'ctx', key: 'srcUse' }, '{}')
 const lastRemote = atom({ plugin: 'ctx', key: 'lastRemote' }, 0)
+// What the band says about a shared hub: why the one the plugin's setting names is not joined, or, once,
+// how to join one; '' otherwise.
+const hubNote = atom({ plugin: 'ctx', key: 'hubNote' }, '')
 
 const FEED_CAP = 40
 const INPLAY_CAP = 60
@@ -213,14 +216,81 @@ function hubsStrip(h) {
     (x.state && !['ok', 'query'].includes(x.state) ? ' (' + x.state + since(x.last_sync) + ')' : '')).join(' · ')
 }
 
-export function register(on) {
+// A session start waits for the join, so a host that never answers costs at most this long.
+const JOIN_TIMEOUT_MS = 20000
+
+// Register the shared hub the plugin's setting names (userConfig hub_address). `ctx hub add` leaves a
+// repository that is already registered alone, so this runs at every session start, and a join that failed
+// is tried again at the next one. --editable lets notes be shared to the hub; as a git hub it is
+// team-visible and asks before sharing. Returns { joined } or { failed }, or null when nothing changed.
+async function joinSharedHub($, address) {
+  let r
+  try {
+    r = await $.process.run([CTX, 'hub', 'add', address, '--editable'], { timeoutMs: JOIN_TIMEOUT_MS })
+  } catch {
+    return { failed: 'shared hub not joined yet: adding it took too long' }
+  }
+  if (r.exitCode === 0) {
+    const added = /^added hub (\S+)/m.exec(r.stdout)
+    return added ? { joined: added[1] } : null
+  }
+  const line = String(r.stderr || r.stdout).trim().split('\n')[0].replace(/^ctx: /, '')
+  // The band and the feed cut a long line, so they get the reason alone, in its first sentence. A refused
+  // sign-in is said in few words, host included, and a missing branch names the flag that joins the hub,
+  // which the tool gives on its second line.
+  const why = line.replace(/^could not clone \S+: /, '').split('. ')[0]
+  const host = /sign-in for (\S+) is missing/.exec(why)
+  const flag = /^it has no branch /.test(why) ? '; join it with ctx hub add --branch' : ''
+  return { failed: 'shared hub not joined: ' + (host ? 'no git sign-in for ' + host[1] : why + flag) }
+}
+
+const JOIN_HINT = "to join a shared hub: /plugin configure ctx@nev-dru"
+
+// Claude Code asks nobody for an optional setting, so a person with no team hub is told how to join one;
+// a setting that names a hub answers for itself. $.store outlives the session and its conditional write
+// lands once, so the hint is said a single time. It waits for a reading of the hubs and for a surface that
+// draws: a -p or SDK run draws nowhere, and would spend the one hint unseen.
+async function sayJoinHintOnce($, sharedHub) {
+  if (sharedHub) return
+  const h = parseJSON(await read($, health), {})
+  if (!Array.isArray(h.hubs) || h.hubs.some((x) => x && x.visibility === 'team')) return
+  try {
+    if ((await $.session.surfaces()).length === 0) return
+    if (!(await $.store.set('joinHintSaid', true, { ifVersion: 0 })).isSet) return
+  } catch {
+    return
+  }
+  await update($, hubNote, () => JOIN_HINT)
+  await pushFeed($, 'hub', JOIN_HINT)
+}
+
+export function register(on, options) {
+  const sharedHub = typeof options?.hub_address === 'string' ? options.hub_address.trim() : ''
+
   on('session.start', async ($, e, next) => {
     const root = typeof e.cwd === 'string' ? e.cwd.replace(/\/+$/, '') : ''
     await update($, cwd, () => root)
+    // The join runs before the background sync starts. That sync holds the tool's lock while it fetches
+    // every hub, and the join's own sync would wait behind it past the join's time limit.
+    if (sharedHub) {
+      const join = await joinSharedHub($, sharedHub)
+      await update($, hubNote, () => join?.failed ?? '')
+      if (join?.joined) await pushFeed($, 'hub', 'joined shared hub ' + join.joined)
+      else if (join?.failed) await pushFeed($, 'hub', join.failed)
+    }
     await refreshIndex($, root, true)
+    if (!sharedHub) await update($, hubNote, () => '')
+    await sayJoinHintOnce($, sharedHub)
     try {
       await $.command.register({ name: 'ctx', description: 'Live view of the team context this session uses', argumentHint: '[explain|close]' })
     } catch {}
+    return next(e)
+  })
+
+  // The desktop app and VS Code attach to a session that started with no surface. Whichever comes second,
+  // the attach or the session start's reading of the hubs, says the hint.
+  on('session.attach', async ($, e, next) => {
+    await sayJoinHintOnce($, sharedHub)
     return next(e)
   })
 
@@ -229,6 +299,9 @@ export function register(on) {
     const extra = []
     const due = Date.now() - (await read($, lastRemote)) > REMOTE_EVERY_MS
     const change = await refreshIndex($, await read($, cwd), due)
+    // The first sync after an install holds the tool's lock while it walks every repository under the code
+    // roots, so a session can start with no index to read the hubs from; the reading then comes at a prompt.
+    if (change) await sayJoinHintOnce($, sharedHub)
     if (change && (await read($, primed))) {
       const delta = typeof change.now === 'number' && typeof change.was === 'number' ? change.now - change.was : null
       await pushFeed($, 'sync', 'index ' + change.from.slice(0, 7) + ' → ' + change.to.slice(0, 7) + (delta !== null ? ' (' + (delta >= 0 ? '+' : '') + delta + ' entries)' : ''))
@@ -455,7 +528,9 @@ export function register(on) {
     const t = await read($, turns)
     const c = (await read($, compacted)) ? ' · compacted' : ''
     const nudge = t >= 5 && (l >= 1 || p >= 1) ? ' · lessons? /ctx:promote' : ''
-    const line = Text({ dimColor: true, wrap: 'truncate', children: ['ctx · pointers ' + p + ' · used ' + used + ' · feed ' + f + ' · index ' + String(i).slice(0, 7) + c + nudge] })
+    // First, so a narrow terminal cuts the counters and not the reason.
+    const note = await read($, hubNote)
+    const line = Text({ dimColor: true, wrap: 'truncate', children: ['ctx · ' + (note ? note + ' · ' : '') + 'pointers ' + p + ' · used ' + used + ' · feed ' + f + ' · index ' + String(i).slice(0, 7) + c + nudge] })
     return Box({ flexDirection: 'column', children: [theirs, line] })
   })
 

@@ -60,7 +60,7 @@ type hubState struct {
 	Hub         Hub
 	Result      readResult
 	Fingerprint string
-	State       string // ok, offline, auth, dirty, diverged, other-branch, missing, pending, not-a-clone, format-error, query
+	State       string // ok, offline, auth, host-key, no-branch, dirty, diverged, other-branch, missing, pending, not-a-clone, format-error, query
 	LastSync    string // RFC3339 time of the last successful fetch ("" for path hubs)
 }
 
