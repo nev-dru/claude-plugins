@@ -461,10 +461,15 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 			if h.Git != "" {
 				if fetchNow {
 					if st.State = fetchHub(h); hostAnswered(st.State) {
-						if spec, err := branchSpec(h); err != nil {
-							st.State = "offline" // it no longer answers: the last copy stays, as after a failed fetch
-						} else if err := keepSpec(fetchedSpecPath(h.Name), spec); err != nil {
-							return nil, fmt.Errorf("could not keep the HUB.md of hub %s: %w", h.Name, err)
+						for _, file := range blockListFiles {
+							text, err := branchFile(h, file)
+							if err != nil {
+								st.State = "offline" // it no longer answers: the last copy stays, as after a failed fetch
+								break
+							}
+							if err := keepSpec(fetchedPath(h.Name, file), text); err != nil {
+								return nil, fmt.Errorf("could not keep the %s of hub %s: %w", file, h.Name, err)
+							}
 						}
 					}
 					if st.State == "ok" {

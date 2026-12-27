@@ -151,7 +151,7 @@ func newScanTarget(target Hub, hubs []Hub, user []string) scanTarget {
 		}
 	}
 	if target.Name == mainTeamHub(hubs) || len(hubs) == 0 && target.Format == "builtin:ctx-agent" {
-		l, err := teamBlockList(target.Root())
+		l, err := teamBlockList(target)
 		st.fail(err)
 		if len(l) > 0 {
 			st.Blocks = append(st.Blocks, blockList{"team-block-yaml", l})
@@ -230,7 +230,7 @@ func ownBlockList(h Hub) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(fetchedSpecPath(h.Name))
+	b, err := os.ReadFile(fetchedPath(h.Name, "HUB.md"))
 	if os.IsNotExist(err) { // no git hub, or not fetched since ctx keeps this copy
 		return l, nil
 	}
@@ -365,18 +365,35 @@ func blockTerms(text string) ([]string, error) {
 	return s.Block, nil
 }
 
-// teamBlockList reads block.yaml at the team hub's root: a YAML list of RE2 patterns.
-func teamBlockList(root string) ([]string, error) {
-	b, err := os.ReadFile(filepath.Join(root, "block.yaml"))
-	if os.IsNotExist(err) {
-		return nil, nil
+// teamBlockList is the terms that must not enter a team hub in the older layout: a YAML list of RE2 patterns in the
+// block.yaml at its root. As with a HUB.md, the file on the hub's branch and the one in its folder both count.
+func teamBlockList(h Hub) ([]string, error) {
+	var l []string
+	if h.Git != "" {
+		// Not the kept copy first: bin/ctx-promote fetches the branch just before it writes and pushes a note, so the
+		// repository can hold a newer file than the last sync kept.
+		b, err := branchFile(h, "block.yaml")
+		if err != nil {
+			b, err = os.ReadFile(fetchedPath(h.Name, "block.yaml"))
+		}
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		if err := yaml.Unmarshal(b, &l); err != nil {
+			return nil, fmt.Errorf("the terms that must not enter hub %s cannot be read: correct block.yaml on %s in %s: %w", h.Name, h.Branch, shownAddress(h.Git), err)
+		}
 	}
-	if err != nil {
+	p := filepath.Join(h.Root(), "block.yaml")
+	b, err := os.ReadFile(p)
+	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	var l []string
-	if err := yaml.Unmarshal(b, &l); err != nil {
-		return nil, fmt.Errorf("block.yaml: %w", err)
+	var folder []string
+	if err := yaml.Unmarshal(b, &folder); err != nil {
+		return nil, fmt.Errorf("the terms that must not enter the hub cannot be read: correct %s: %w", p, err)
+	}
+	for _, term := range folder {
+		l = appendUnique(l, term)
 	}
 	return l, nil
 }

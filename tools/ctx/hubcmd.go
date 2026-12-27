@@ -389,7 +389,7 @@ func hubRemove(args []string) error {
 	if root := r.Root(); root != "" && strings.HasPrefix(root, hubsDir()+string(filepath.Separator)) {
 		os.RemoveAll(root) // a managed clone; a hub at the user's own path is never deleted
 	}
-	for _, s := range []string{".notes.json", ".vex.db", ".vex.fp", ".HUB.md", ".draft.HUB.md", ".synced.HUB.md", ".fetched.HUB.md", ".query-state", ".waits.json"} {
+	for _, s := range []string{".notes.json", ".vex.db", ".vex.fp", ".HUB.md", ".draft.HUB.md", ".synced.HUB.md", ".fetched.HUB.md", ".fetched.block.yaml", ".query-state", ".waits.json"} {
 		os.Remove(filepath.Join(hubsDir(), h.Name+s))
 	}
 	if _, err := syncHubs(syncOpts{Force: true, Wait: true, NoVectors: true}); err != nil {
