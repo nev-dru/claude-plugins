@@ -300,7 +300,8 @@ func TestAReviewedRequestIsOverWhenTheHubHoldsTheReviewedNote(t *testing.T) {
 
 // Requirement: while ctx looks whether the hub took a request, it holds the hub's lock, and another session's publish
 // waits at most 10 seconds for that. A clone ctx manages holds no old versions of the hub's files, so the ones the
-// look needs come in one call, however many decisions reached the hub.
+// look needs come in one call, however many decisions reached the hub. The host keeps reachability bitmaps, as GitLab
+// and GitHub do for a repository after its first housekeeping: a fresh one has none, and answers this call differently.
 func TestALookAtARequestAsksTheHubOnce(t *testing.T) {
 	url, work := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
 	base := t.TempDir()
@@ -329,6 +330,7 @@ func TestALookAtARequestAsksTheHubOnce(t *testing.T) {
 	}
 	gitIn(t, work, "push", "-q", "origin", "main")
 	gitIn(t, clone, "fetch", "-q", "origin", "main")
+	gitIn(t, strings.TrimPrefix(url, "file://"), "repack", "-adbq")
 	if err := os.WriteFile(calls, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

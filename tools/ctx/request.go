@@ -372,7 +372,11 @@ func mergeState(dir, into, tip string) string {
 		}
 	}
 	if len(missing) > 0 {
-		if _, err := gitCmd(dir, append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin"}, missing...)...); err != nil {
+		// With noop, as in git's own fetch of a missing file, git does not name the commits it has. A host that keeps
+		// reachability bitmaps would take the clone to hold every file of those, leave out the ones asked for, and the
+		// fetch would fail.
+		ask := []string{"-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin"}
+		if _, err := gitCmd(dir, append(ask, missing...)...); err != nil {
 			return "unknown"
 		}
 	}
