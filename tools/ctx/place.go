@@ -93,7 +93,7 @@ var builtinBelongs = map[string]string{"builtin:ctx-agent": "intake.md: L3 — T
 // itemOrigin: the item is private when its text copies a private note, or when the model names a private note
 // as its source.
 func itemOrigin(db *sql.DB, hubs []Hub, it PlaceItem) (bool, string) {
-	if key, ok := noteOrigin(db, it.Title, it.Summary, it.Text, "", ""); ok {
+	if key, ok := noteOrigin(db, it.Title, it.Summary, it.Text, "", nil); ok {
 		return true, key
 	}
 	if namesPrivateHub(hubs, it.Origin) {

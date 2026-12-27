@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.3
+
+`ctx-promote commit` and `publish` take two kinds of row that they refused as text copied from a private hub.
+
+- A row filed to the personal hub and a team hub together. Before, its own personal copy counted as the private note it was copied from, so the title in the hub's timeline or in the commit message refused the commit.
+- A dispute or a replacement of a note whose private text you accepted earlier. An edit is now judged by the words it adds, not by the words the hub already holds.
+- `ctx place apply` asks for `yes N` when an update or a dispute adds a private line to a long note. Before, an update like that was written without the question, and `publish` refused it, also when you had said yes.
+- The scan before a push reads a line of text that looks like a diff header, such as `++ /dev/null`, as text. Before, it left out the rest of that file, for secrets too.
+
 ## 0.15.2
 
 A term that a hub keeps to itself is still caught when another line of its `HUB.md` is wrong.
