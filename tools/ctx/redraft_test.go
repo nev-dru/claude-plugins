@@ -96,8 +96,11 @@ func TestADraftThatLosesBlockedTermsIsNotAccepted(t *testing.T) {
 
 // The terms count in every format, so a hub set to another format since has them to lose too.
 func TestADraftForAHubSetToPlainKeepsTheAcceptedTerms(t *testing.T) {
-	redraftHub(t)
+	_, draft, _ := redraftHub(t)
 	hubDo(t, "set", "osprey", "format=plain")
+	writeFile(t, draft, "---\nhub: osprey\n---\n")
+	hubErr(t, "draft", "osprey", "--accept")
+	os.Remove(draft)
 	hubDo(t, "draft", "osprey", "--accept")
 	falconIsBlocked(t, true)
 }
