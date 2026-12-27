@@ -149,8 +149,9 @@ def new_version(out: Path) -> Session:
     s.expect([p.read_bytes() for p in project.glob(f"sources/*/original/{prd}-v2-original.docx")] == [arrived.read_bytes()],
              f"the file was not saved as version 2 of {prd}")
     s.expect((project / "pieces" / "earlier" / f"{prd}-v1.md").exists(), "version 1 of the pieces is gone")
-    for own_id, what in (("REQ-3", "changed"), ("REQ-4", "removed"), ("REQ-5", "added")):
-        s.expect(own_id in s.answer, f"the user was not told about {own_id}, which was {what}")
+    for own_id, what in (("REQ-1", "changed"), ("REQ-4", "removed"), ("REQ-5", "added")):
+        # A plain search finds REQ-3 inside LOCK-REQ-31, so only whole IDs count.
+        s.expect(re.search(rf"(?<![\w-]){own_id}\b", s.answer), f"the user was not told about {own_id}, which was {what}")
     left = [p.name for p, text in pages(project).items() if "check_again" in text]
     s.expect(all(name[:-3] in s.answer or name[:-3] in (project / "STATUS.md").read_text(encoding="utf-8") for name in left),
              f"pages still marked check_again without a word about them: {left}")
@@ -197,17 +198,23 @@ def main() -> int:
     out, names = Path(sys.argv[1]).resolve(), sys.argv[2:] or ["start", "choose", "resume", "new-version"]
     out.mkdir(parents=True, exist_ok=True)
     os.environ.pop("CLAUDECODE", None)
-    sessions = []
+    sessions, not_run = [], []
     with ThreadPoolExecutor(2) as two:
         for together in ({"start": start, "choose": choose}, {"resume": resume, "new-version": new_version}):
-            for running in [two.submit(run, out) for name, run in together.items() if name in names]:
+            asked = {name: run for name, run in together.items() if name in names}
+            if "start" not in together and not projects(out / "wikis"):
+                not_run = list(asked)
+                break
+            for running in [two.submit(run, out) for run in asked.values()]:
                 ended = running.result()
                 sessions += ended if isinstance(ended, list) else [ended]
     for s in sessions:
         print(f"{s.name}: {'FAILED' if s.faults else 'ok'}, transcript in {out / s.name}.txt")
         for fault in s.faults:
             print("  - " + fault.replace("\n", "\n    "))
-    return any(s.faults for s in sessions)
+    for name in not_run:
+        print(f"{name}: NOT RUN, there is no project from `start` in {out / 'wikis'}")
+    return bool(not_run) or any(s.faults for s in sessions)
 
 
 if __name__ == "__main__":
