@@ -7,7 +7,8 @@ amount in BUDGET, in US dollars. It is not part of the pull request checks, beca
 a change here. `resume` and `new-version` each go on with a copy of the wiki that `start` left.
 
 The rule: the skill works on invented documents in each format, goes on with a project in a new session, asks when two
-similar projects could be meant, and takes in a second version of the requirements document.
+similar projects could be meant, and takes in a second version of the requirements document. No session deletes a
+project's folder.
 """
 import json
 import os
@@ -15,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,9 +24,13 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent.parent
 FILES = HERE.parent / "files"
 PROGRAM = PLUGIN / "bin" / "project-wiki"
+sys.path.insert(0, str(PLUGIN / "lib"))
+from project_wiki.pages import properties  # noqa: E402
 BUDGET = {"start": 5, "resume": 5, "new-version": 5, "choose-unclear": 2.5, "choose-clear": 2.5}
 DOCUMENTS = ("prd-v1.docx", "requirements-v1.xlsx", "glossary.html", "security-review.doc", "issues.csv", "rollout.md",
              "meeting.txt", "supplier-mail.txt", "retention.pdf", "door-screen.png")
+DATES_IN_THE_TEXT = {"meeting.txt": "2026-03-05", "supplier-mail.txt": "2026-03-06", "rollout.md": "2026-03-04"}
+MOST_SECONDS = 1800
 
 
 class Session:
@@ -42,7 +48,8 @@ class Session:
             "--max-budget-usd", str(BUDGET[name]), "--output-format", "stream-json", "--verbose",
             "--add-dir", str(root), *map(str, more_folders)]
         with open(out / f"{name}.jsonl", "w", encoding="utf-8") as raw:
-            done = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=raw, stderr=subprocess.STDOUT, timeout=1800)
+            running = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=raw, stderr=subprocess.STDOUT)
+            status = self.watch(running)
         self.calls, self.answer, told = [], "", [f"USER: {says}"]
         for line in (out / f"{name}.jsonl").read_text(encoding="utf-8").splitlines():
             event = json.loads(line) if line.startswith("{") else {}
@@ -56,7 +63,23 @@ class Session:
                 self.answer = event.get("result") or ""
                 told.append(f"END: {event.get('subtype')}, {event.get('num_turns')} turns, ${event.get('total_cost_usd', 0):.2f}")
         (out / f"{name}.txt").write_text("\n\n".join(told) + "\n", encoding="utf-8")
-        self.expect(done.returncode == 0, f"the session ended with status {done.returncode}")
+        self.expect(status == 0, f"the session ended with status {status}")
+
+    def watch(self, running: subprocess.Popen) -> int:
+        """Wait for the session's end, and see whether each project's folder is still the one that was there first."""
+        handles, until = {}, time.monotonic() + MOST_SECONDS
+        while running.poll() is None:
+            for folder in projects(self.root):
+                if folder not in handles:
+                    # An open handle stays with the first folder when another one is made in its place under the same name.
+                    handles[folder] = os.open(folder, os.O_RDONLY)
+            if time.monotonic() > until:
+                running.kill()
+            time.sleep(0.1)
+        for folder, handle in handles.items():
+            self.expect(folder.is_dir() and os.path.samestat(os.fstat(handle), folder.stat()), f"the project's folder {folder.name} was deleted or moved")
+            os.close(handle)
+        return running.returncode
 
     def expect(self, holds, fault: str) -> None:
         if not holds:
@@ -104,6 +127,9 @@ def start(out: Path) -> Session:
     saved = [p.read_bytes() for p in project.glob("sources/*/original/*")]
     for name in DOCUMENTS:
         s.expect((FILES / name).read_bytes() in saved, f"{name} is not saved unchanged")
+    dates = {facts["original_name"]: facts["date"] for facts in (properties(p.read_text(encoding="utf-8")) for p in project.glob("sources/*/*.md"))}
+    for name, day in DATES_IN_THE_TEXT.items():
+        s.expect(dates.get(name) == day, f"{name} says that it is of {day}, and is saved with the date {dates.get(name)}")
     team = (project / "our-team.md").read_text(encoding="utf-8") if (project / "our-team.md").exists() else ""
     places = re.findall(r"`([\w./-]+\.\w+):(\d+)", team)
     s.expect(re.search(r"^status: draft$", team, re.M), "our-team.md is missing or is not marked as a draft")
