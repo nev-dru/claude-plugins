@@ -323,7 +323,16 @@ func (a *applier) copyWrites(r PlanRow, c PlanCopy, id, gen, rel string, allowed
 			return err
 		}
 	}
-	if err := a.check(h, st, n.Rel, n.Content, n.Content, r, allowed, p); err != nil {
+	old := ""
+	if rel != "" {
+		b, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil {
+			return err
+		}
+		old = string(b)
+	}
+	widens := a.widens(h, r, n.Content, old, n.Content)
+	if err := a.check(h, st, n.Rel, n.Content, widens, r, allowed, p); err != nil {
 		return err
 	}
 	if a.dirtyFile(h.Name, dir, n.Rel) {
@@ -344,10 +353,17 @@ func (a *applier) copyWrites(r PlanRow, c PlanCopy, id, gen, rel string, allowed
 	return nil
 }
 
-// check applies the deterministic scans, the origin rule and the hub's confirm setting to one file's content.
-// originText is what the private-origin rule reads: the rendered file for a copy, only the added text for an edit
-// of an existing note ("" when nothing new is added).
-func (a *applier) check(h Hub, st scanTarget, where, content, originText string, r PlanRow, allowed map[string]string, p *rowPlan) error {
+// widens: the row moves a private note's text into a team hub. filed is the text the row files; old and now are the
+// note it changes, before and after ("" when the note is new). Both are judged, because ctx scan reads only what the
+// commit adds: a copied line that filed hides in a longer text would be written without a yes and stop the commit.
+func (a *applier) widens(h Hub, r PlanRow, filed, old, now string) bool {
+	return h.Visibility == "team" && (namesPrivateHub(a.hubs, r.Origin) || addsPrivate(a.db, "", filed, nil) ||
+		old != "" && addsPrivate(a.db, old, now, nil))
+}
+
+// check applies the deterministic scans, the yes a row that widens needs and the hub's confirm setting to one
+// file's content.
+func (a *applier) check(h Hub, st scanTarget, where, content string, widens bool, r PlanRow, allowed map[string]string, p *rowPlan) error {
 	hits, err := st.scan(where, content+"\n"+where) // the file name is scanned too (spec §6.1)
 	if err != nil {
 		return a.scanFailed(h, err)
@@ -363,14 +379,12 @@ func (a *applier) check(h Hub, st scanTarget, where, content, originText string,
 	if len(blocked) > 0 {
 		return fmt.Errorf("%s: %s", where, strings.Join(blocked, "; "))
 	}
-	if h.Visibility == "team" && originText != "" {
-		if namesPrivateHub(a.hubs, r.Origin) || copyOrigin(a.db, originText) {
-			if !r.WidenOK {
-				return fmt.Errorf("widens from a private hub into %s: needs an explicit yes for row %s", h.Name, r.Key)
-			}
-			p.trailers[h.Name] = appendUnique(p.trailers[h.Name], widenTrailer)
-			p.widened[h.Name] = true
+	if widens {
+		if !r.WidenOK {
+			return fmt.Errorf("widens from a private hub into %s: needs an explicit yes for row %s", h.Name, r.Key)
 		}
+		p.trailers[h.Name] = appendUnique(p.trailers[h.Name], widenTrailer)
+		p.widened[h.Name] = true
 	}
 	if h.Confirm == "every-change" && !r.Picked {
 		return fmt.Errorf("hub %s needs an explicit pick for row %s (confirm: every-change)", h.Name, r.Key)
@@ -455,7 +469,8 @@ func (a *applier) editTarget(target noteRef, set map[string]any, appendText, add
 	if added == "" {
 		confirm.Picked = true // the target's hub already holds this note, and the edit adds no text to it
 	}
-	if err := a.check(h, st, rel, content, added, confirm, allowed, p); err != nil {
+	widens := added != "" && a.widens(h, r, added, string(b), content)
+	if err := a.check(h, st, rel, content, widens, confirm, allowed, p); err != nil {
 		return err
 	}
 	if a.dirtyFile(h.Name, dir, rel) {

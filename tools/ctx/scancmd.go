@@ -25,8 +25,47 @@ type scanInput struct {
 	Text      string
 	Allowed   map[string]bool // fingerprints the user allowed
 	Confirmed bool            // a confirmed widen: the origin check does not apply
-	Accepted  []string        // for a commit message: titles in the commit whose widen the user confirmed
 	Values    []string        // for a commit's added lines: the decoded frontmatter of the note they belong to
+
+	// The rest is what the origin check alone reads, besides Text.
+	Path  string              // the file's path in the hub, "" for a commit message
+	Whole string              // for a commit's added lines: the whole file they belong to
+	Old   string              // the file before the commit, "" when it is new
+	Names []string            // for a message or an append file: noteNames of the notes in the same commit
+	Gens  map[string][]string // for a push: the generations each note id has in the commits it sends
+}
+
+// file is the whole file the input stands for, or the message.
+func (in scanInput) file() string {
+	if in.Whole != "" {
+		return in.Whole
+	}
+	return in.Text
+}
+
+// addsPrivate runs the private-origin check on the input.
+func (in scanInput) addsPrivate(db *sql.DB) bool {
+	if len(in.Names) > 0 {
+		return addsPrivate(db, "", withoutNames(addedText(in.Old, in.file()), in.Names), nil)
+	}
+	return addsPrivate(db, in.Old, in.file(), in.Gens)
+}
+
+// nameNotes gives one commit's message and append files the names of its notes, which they repeat. appends holds
+// the paths of the hub's append files.
+func nameNotes(commit []scanInput, appends map[string]bool) {
+	repeats := func(in scanInput) bool { return in.Path == "" || appends[in.Path] }
+	var names []string
+	for _, in := range commit {
+		if !repeats(in) && strings.HasSuffix(in.Path, ".md") {
+			names = append(names, noteNames(in.Path, in.file())...)
+		}
+	}
+	for i := range commit {
+		if repeats(commit[i]) {
+			commit[i].Names = names
+		}
+	}
 }
 
 // scanOut is where ctx scan prints its JSON; tests capture it.
@@ -51,7 +90,7 @@ func runScan(st scanTarget, db *sql.DB, ins []scanInput) ([]Hit, error) {
 			}
 		}
 		if db != nil && st.Hub.Visibility == "team" && !in.Confirmed {
-			if copyOrigin(db, withoutTitles(in.Text, in.Accepted)) {
+			if in.addsPrivate(db) {
 				hits = append(hits, Hit{Check: "origin", Rule: "private-origin", Where: in.Where,
 					Excerpt: "text copied from a private hub", Fingerprint: hitFingerprint("private-origin", in.Where)})
 			}
@@ -99,25 +138,22 @@ func scanCommand(args []string, indexFlag string) (int, error) {
 		return 2, err
 	}
 	var ins []scanInput
-	var accepted []string
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			return 2, err
 		}
-		in := scanInput{Where: filepath.ToSlash(f), Text: string(b), Allowed: allows, Confirmed: confirmed[filepath.ToSlash(f)]}
-		if fm, _, ok := parseFrontmatter(in.Text); ok && in.Confirmed {
-			accepted = append(accepted, str(fm["title"]))
-		}
-		ins = append(ins, in)
+		rel := filepath.ToSlash(f)
+		ins = append(ins, scanInput{Where: rel, Text: string(b), Allowed: allows, Confirmed: confirmed[rel], Path: rel, Old: fileAt(".", "HEAD", "./"+rel)})
 	}
 	for _, f := range texts {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			return 2, err
 		}
-		ins = append(ins, scanInput{Where: "text " + filepath.Base(f), Text: string(b), Allowed: allows, Accepted: accepted})
+		ins = append(ins, scanInput{Where: "text " + filepath.Base(f), Text: string(b), Allowed: allows})
 	}
+	nameNotes(ins, appendFiles(".", "HEAD"))
 	if *rangeDir != "" {
 		r, err := rangeInputs(*rangeDir, target.Branch)
 		if err != nil {
@@ -198,16 +234,27 @@ func manifestConfirmed(path string) (map[string]bool, error) {
 	return out, sc.Err()
 }
 
+// fileAt is a file's text at a revision of the repository in dir, "" when it is not there or cannot be read: the
+// origin check then judges the whole file as new.
+func fileAt(dir, rev, path string) string {
+	text, err := gitText(dir, "show", rev+":"+path)
+	if err != nil {
+		return ""
+	}
+	return text
+}
+
 // rangeInputs reads what a push would send: each commit in origin/<branch>..HEAD, its message and the lines it
 // adds per file. Uncommitted files are not pushed; ctx-promote commit scans the files it stages. A commit's own
-// trailers carry its allows and widen confirmation, so a retry after the session folder is gone still scans
-// correctly.
+// trailers carry its allows and widen confirmation, and the origin check finds a note's linked siblings by the note
+// itself, so a retry after the session folder is gone still scans correctly.
 func rangeInputs(dir, branch string) ([]scanInput, error) {
-	out, err := gitCmd(dir, "log", "--reverse", "--format=%x00%h%n%B%x01", "-p", "--unified=0", "--no-color", "--no-ext-diff", "origin/"+branch+"..HEAD")
+	out, err := gitCmd(dir, "-c", "core.quotePath=false", "log", "--reverse", "--format=%x00%h%n%B%x01", "-p", "--unified=0", "--no-color", "--no-ext-diff", "origin/"+branch+"..HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("git log origin/%s..HEAD: %v: %s", branch, err, out)
 	}
 	var ins []scanInput
+	gens := map[string][]string{}
 	for _, chunk := range strings.Split(out, "\x00")[1:] {
 		end := strings.Index(chunk, "\x01")
 		nl := strings.Index(chunk, "\n")
@@ -216,35 +263,65 @@ func rangeInputs(dir, branch string) ([]scanInput, error) {
 		}
 		sha, msg := chunk[:nl], chunk[nl+1:end]
 		ca, widened := trailerAllows(msg)
+		first := len(ins)
 		ins = append(ins, scanInput{Where: "commit " + sha + " message", Text: msg, Allowed: ca, Confirmed: widened})
 		added := addedLines(chunk[end+1:])
 		for _, p := range sortedKeys(added) {
-			in := scanInput{Where: "commit " + sha + " " + p, Text: added[p], Allowed: ca, Confirmed: widened}
-			// Added lines alone are not a note, so an escape that hides a character in a title reads as plain text.
-			if strings.HasSuffix(p, ".md") && strings.Contains(added[p], `\`) {
-				if note, err := gitText(dir, "show", sha+":"+p); err == nil {
-					in.Values = frontmatterValues(note)
+			in := scanInput{Where: "commit " + sha + " " + p, Text: added[p].Lines, Allowed: ca, Confirmed: widened, Path: p, Gens: gens}
+			if strings.HasSuffix(p, ".md") {
+				in.Whole = fileAt(dir, sha, p)
+				if added[p].From != "" {
+					in.Old = fileAt(dir, sha+"^", added[p].From)
 				}
+				// Added lines alone are not a note, so an escape that hides a character in a title reads as plain text.
+				if strings.Contains(in.Text, `\`) {
+					in.Values = frontmatterValues(in.Whole)
+				}
+			}
+			fm, _, _ := parseFrontmatter(in.Whole)
+			if gen, _, ok := parseCopyStamp(str(fm["copy"])); ok {
+				gens[str(fm["id"])] = appendUnique(gens[str(fm["id"])], gen)
 			}
 			ins = append(ins, in)
 		}
+		nameNotes(ins[first:], appendFiles(dir, sha))
 	}
 	return ins, nil
 }
 
-// addedLines maps each file in a unified diff to the lines it adds.
-func addedLines(diff string) map[string]string {
-	out := map[string]string{}
-	cur := ""
+// fileAdds is what one commit adds to one file.
+type fileAdds struct {
+	Lines string
+	From  string // the file's path before the commit, which a rename changes; "" when the file is new
+}
+
+// addedLines maps each file in a unified diff to the lines it adds. Only the lines before a file's first hunk are
+// headers: a removed or added line of text can start with "--" or "++" too.
+func addedLines(diff string) map[string]fileAdds {
+	out := map[string]fileAdds{}
+	header := false
+	name := func(l, side string) string { // git ends a name that holds a space with a tab
+		n := strings.TrimSuffix(l[len("+++ "):], "\t")
+		if n == "/dev/null" {
+			return ""
+		}
+		return strings.TrimPrefix(n, side)
+	}
+	cur, from := "", ""
 	for _, l := range strings.Split(diff, "\n") {
 		switch {
-		case strings.HasPrefix(l, "+++ "):
-			cur = strings.TrimPrefix(strings.TrimPrefix(l, "+++ "), "b/")
-			if cur == "/dev/null" {
-				cur = ""
-			}
-		case strings.HasPrefix(l, "+") && cur != "":
-			out[cur] += l[1:] + "\n"
+		case strings.HasPrefix(l, "diff --git "):
+			header, cur, from = true, "", ""
+		case strings.HasPrefix(l, "@@ "):
+			header = false
+		case header && strings.HasPrefix(l, "--- "):
+			from = name(l, "a/")
+		case header && strings.HasPrefix(l, "+++ "):
+			cur = name(l, "b/")
+		case !header && strings.HasPrefix(l, "+") && cur != "":
+			f := out[cur]
+			f.From, f.Lines = from, f.Lines+l[1:]+"\n"
+			out[cur] = f
 		}
 	}
 	return out
@@ -268,7 +345,7 @@ func trailerAllows(msg string) (map[string]bool, bool) {
 	return allows, widened
 }
 
-func sortedKeys(m map[string]string) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
