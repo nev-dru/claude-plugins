@@ -15,12 +15,17 @@ var hubLockWait = 10 * time.Second
 
 // hubLock takes ~/.config/ctx/locks/<hub>: a directory holding its owner's pid, shared with bin/ctx-promote
 // (mkdir is atomic in Go and bash alike). A lock whose owner is gone is taken over.
-func hubLock(name string) (func(), error) {
+func hubLock(name string) (func(), error) { return hubLockWithin(name, hubLockWait) }
+
+// hubLockWithin is hubLock with the caller's own wait. bin/ctx-promote runs ctx sync while it holds the lock
+// itself, so a sync that waited for the lock would wait for its own caller: it asks with no wait and goes
+// without when the lock is taken.
+func hubLockWithin(name string, wait time.Duration) (func(), error) {
 	dir := filepath.Join(localCtxDir(), "locks", name)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(hubLockWait)
+	deadline := time.Now().Add(wait)
 	for {
 		if err := os.Mkdir(dir, 0o755); err == nil {
 			os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o644)

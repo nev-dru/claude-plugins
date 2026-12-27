@@ -12,7 +12,7 @@ ctx place signals                                    # reads <session>/items.jso
 ctx-promote start <hub>                              # per git hub you will write: prints the checkout to write into
 ctx place apply --dir <hub>=<checkout> …             # reads <session>/plan.json: writes each row, all or nothing
 ctx-promote commit <hub> <checkout> "<message>"      # scans, validates, commits only what apply wrote
-ctx-promote publish <hub> <checkout> main            # push; when a teammate pushed first, fetches, replays and pushes again
+ctx-promote publish <hub> <checkout> main            # push; when a teammate pushed first, fetches, replays and pushes again; opens a request where the hub takes no direct push
 ctx-promote resolve <hub> <id> top|theirs|dispute    # the user's answer when publish or push stops with status 3 (step 7)
 ctx-promote cleanup <hub> <checkout>                 # always, per hub started, also when you stop early
 ctx pending [--hub <hub>] [--json]                   # every commit not on its hub yet: why it waits, what clears it
@@ -46,13 +46,14 @@ ctx pending [--hub <hub>] [--json]                   # every commit not on its h
 6. Repo docs: add the fact to the matching file under the repo's `docs/` (create `docs/<topic>.md` if none fits), and if the file is new, add one line to AGENTS.md: `- <topic>: docs/<topic>.md (read when <trigger>)`. Leave the change uncommitted for the user's next commit.
 7. Publish each git hub apply wrote: `ctx-promote commit <hub> <checkout> "promote: <n> notes — <titles>"`, then:
    - By `ctx hub show <hub> --field confirm`: `never` or `every-change` → `ctx-promote publish <hub> <checkout> main`; `before-sharing` (the default for team hubs) → ask once at the end, `push <hub> (<n> notes)?` with the titles, publish on yes; on no, say the commit waits and `ctx-promote push <hub>` sends it later (`ctx status` lists it). Print each SHA.
+   - **A hub that takes no direct push.** When the host protects the hub's branch, or its `HUB.md` says `publish: request`, `publish` and `push` put the commit on a branch of the user's own and open a request for it, with no further question: the user's confirm above covers it. They exit 0 and print what happened: `pushed <sha> to branch <branch>, not to main: …`, then `opened merge request <address>` or `opened pull request <address>`, or the address that opens one, or only the branch name on a host ctx cannot open a request on. Tell the user those lines as printed, and never say the note is on the hub: it is in a request until someone merges it. `ctx status` lists it until then.
    - **Status 3: a note changed on the hub and in this commit.** Nothing was pushed, merged or dropped; the commit is kept. `publish` printed JSON: `conflicts`, each with `id`, `note` (its path), `theirs` (the hub's text now, last changed by `theirs_by`), `mine` (this user's text) and `answers`. For each one, show the user the note's path and both texts, or what differs between them, and ask which of its `answers` they want:
      - `top`: put my edit on top of theirs. The note reads as mine; theirs stays in the hub's history.
      - `theirs`: keep theirs and drop mine.
      - `dispute`: keep theirs and add mine to the note as a dated dispute, for the two writers to settle.
 
      Then `ctx-promote resolve <hub> <id> <answer>`. It pushes, or stops with status 3 again on the next question. Only the user's own words are an answer: never pick one for them, and never edit the note by hand to get past the question. If they do not answer now, say the commit waits and that `ctx pending` shows the question.
-   - Any other failure keeps the commit too. `ctx pending --hub <hub>` says why it waits and what clears it (the host refused the push, the hub could not be reached, the branch kept moving, a checkout of the user's own needs their pull): tell the user both lines. The personal hub has no git step: apply already wrote it.
+   - Any other failure keeps the commit too. `ctx pending --hub <hub>` says why it waits and what clears it (the host refused the push, the hub could not be reached, the branch kept moving, `HUB.md` holds a publish rule ctx cannot read, a request no longer merges, a checkout of the user's own needs their pull): tell the user both lines. The personal hub has no git step: apply already wrote it.
 8. Corrections: for a suspect or wrong entry with evidence from this session, a `dispute` row (target its key; one copy for its hub whose body is the evidence). A replacement is a `supersede` row. Never edit an entry without evidence from this session.
 9. Always finish with `ctx-promote cleanup <hub> <checkout>` for each hub you started, also when you stop early or a question from step 7 is still open: it keeps unpushed work and clears the session folder.
 

@@ -446,6 +446,19 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 					if st.State = fetchHub(h); st.State == "ok" {
 						st.LastSync = now
 					}
+					// The fetch is what can show that the hub's branch holds a request's commits. Skipped while
+					// bin/ctx-promote holds the hub: it sweeps under its own lock.
+					if h.Mode == "editable" && isClone(h.Root()) {
+						var heads map[string]string
+						switch st.State {
+						case "ok", "other-branch", "dirty", "diverged": // the host answered
+							heads = fetchRequestHeads(h)
+						}
+						if unlock, err := hubLockWithin(h.Name, 0); err == nil {
+							sweepRequests(h, heads)
+							unlock()
+						}
+					}
 				} else if had && p.State != "missing" && p.State != "format-error" && p.State != "pending" {
 					st.State = p.State // keep the last fetch's verdict (offline, auth, dirty …) until the next fetch
 				}

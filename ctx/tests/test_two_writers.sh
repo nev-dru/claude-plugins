@@ -3,7 +3,8 @@
 # scratch HOME and runs the real ctx and bin/ctx-promote, as the promote skill does. Every case tests one
 # requirement of the change that let several writers share a hub, named where the case starts:
 #   R1  a push refused because the branch moved is fetched, replayed and pushed again, a bounded number of times
-#       and never with force; a push the host refuses is not tried again
+#       and never with force; a push the host refuses is not tried again (a refusal that names a protected branch
+#       goes to a request instead: tests/test_review_path.sh)
 #   R2  a conflict in a HUB.md append file is settled by ctx: the hub's lines stay, this writer's follow them
 #   R3  a note changed on both sides stops and asks: put my edit on top, keep theirs, or add mine as a dispute;
 #       nothing is merged or dropped without that answer
@@ -221,11 +222,12 @@ rm "$REMOTE/hooks/pre-receive"
 has "$(on_hub notes/queues-drain-oldest-first.md)" "A device uploads its oldest queued file first." || fail "Bob's note is not on the hub"
 nothing_pending bob
 
-# --- R1, R4: the host refuses pushes to main. Carol's push is tried once, and her commit waits with the host's words
+# --- R1, R4: a server hook of the hub's own refuses Carol's push, in words that name no protected branch. Her push
+# is tried once, and her commit waits with the host's words
 cat > "$REMOTE/hooks/update" <<EOF
 #!/bin/sh
 echo "\$1" >> "$T/refusals"
-echo "GitLab: You are not allowed to push code to protected branches on this project." >&2
+echo "Every commit to main must name its ticket, such as ORB-412." >&2
 exit 1
 EOF
 chmod +x "$REMOTE/hooks/update"; : > "$T/refusals"
@@ -233,8 +235,8 @@ stage carol new "" note "Sync pauses on metered networks" "The client does not u
 publish carol "$SES" "$WT"
 [ "$RC" -eq 2 ] || fail "a refused push must fail with status 2, got $RC: $(cat "$T/carol.err")"
 [ "$(lines "$T/refusals")" = 1 ] || fail "Carol pushed $(lines "$T/refusals") times against the host's refusal, not once"
-has "$(cat "$T/carol.err")" "the host refused the push (GitLab: You are not allowed to push code to protected branches on this project." || fail "Carol is not told the host's words: $(cat "$T/carol.err")"
-waiting carol "the host refused the push: GitLab: You are not allowed to push code to protected branches on this project. error: hook declined to update refs/heads/main" "ctx-promote push orbit, once the host allows the push"
+has "$(cat "$T/carol.err")" "the host refused the push (Every commit to main must name its ticket, such as ORB-412." || fail "Carol is not told the host's words: $(cat "$T/carol.err")"
+waiting carol "the host refused the push: Every commit to main must name its ticket, such as ORB-412. error: hook declined to update refs/heads/main" "ctx-promote push orbit, once the host allows the push"
 rm "$REMOTE/hooks/update"
 as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || fail "Carol's retry failed once the host allowed it: $(cat "$T/carol.err")"
 has "$(on_hub notes/sync-pauses-on-metered-networks.md)" "The client does not upload on a metered network." || fail "Carol's note is not on the hub after her retry"

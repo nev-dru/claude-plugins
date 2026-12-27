@@ -495,10 +495,19 @@ func hubShow(args []string) error {
 	m := map[string]any{"name": h.Name, "root": h.Root(), "git": h.Git, "path": h.Path, "branch": h.Branch, "mode": h.Mode,
 		"visibility": h.Visibility, "confirm": h.Confirm, "format": h.Format, "managed": h.Git != "" && h.Path == "",
 		"main": h.Name == mainTeamHub(resolvedHubs())}
+	if *field == "" || *field == "publish" { // it runs git, and bin/ctx-promote asks for the other fields one by one
+		rule, err := publishRule(h)
+		if err != nil && *field != "" {
+			return err
+		} else if err != nil {
+			rule = "unreadable: " + err.Error()
+		}
+		m["publish"] = rule
+	}
 	if *field != "" {
 		v, ok := m[*field]
 		if !ok {
-			return fmt.Errorf("unknown field %q (name, root, git, path, branch, mode, visibility, confirm, format, managed, main)", *field)
+			return fmt.Errorf("unknown field %q (name, root, git, path, branch, mode, visibility, confirm, format, managed, main, publish)", *field)
 		}
 		fmt.Fprintln(hubOut, v)
 		return nil

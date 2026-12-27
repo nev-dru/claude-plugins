@@ -106,9 +106,46 @@ A hub is a git repository, so two people can push to it at the same moment, or c
 - **You both added a line to an append file** (a file `HUB.md` names under `append:`, such as `timeline.md`). ctx keeps the hub's lines and adds yours after them. The hub needs no `.gitattributes` for this.
 - **You both filed a new note that got the same file name.** Theirs keeps the name and yours is filed under the next free one (`-2`).
 - **You both changed the same note.** Your commit is kept, and nothing is pushed, merged or dropped until you answer: put your edit on top of theirs, keep theirs and drop yours, or keep theirs and add yours to the note as a dispute. `/ctx:promote` asks you. Later, `ctx pending` shows the question and `ctx-promote resolve <hub> <id> top|theirs|dispute` takes the answer.
-- **The host refuses the push**, for example because the branch is protected. The push is not tried again and the commit is kept, with the host's words.
+- **The host refuses the push because the branch is protected.** ctx opens a request instead: see the next section.
+- **The host refuses the push for another reason**, for example because your role on the project may not push at all. The push is not tried again and the commit is kept, with the host's words.
 
 `ctx pending` lists every commit that is not on its hub yet, with why it waits and what clears it; `ctx status` shows the same lines under each hub. ctx never pulls or rebases a hub folder you work in yourself: when its branch moved, pull there, then run `ctx-promote push <hub>`.
+
+## Hubs that take requests, not direct pushes
+
+Many teams protect a hub's `main`, so a note reaches it through a merge request or a pull request that someone reviews. On GitLab that is the default for the Developer role. `/ctx:promote` works there without a setting, and asks you nothing more than the confirm it already asks.
+
+After your confirm, `ctx-promote` publishes by the hub's rule:
+
+- It pushes to `main` when the host accepts that.
+- When the host refuses the push as protected, it pushes your commit to a branch of your own, `ctx/<your name>/<date>-<title>`, and opens a request for it.
+- A hub can ask for requests from the start: `publish: request` in its `HUB.md`. Then `main` is never tried. The default, without a `publish` line, is to push. Any value but `push` and `request`, or a `publish` line with no value, stops the push, and a mistake in another line of the file does not switch the rule off.
+
+How the request opens depends on the host. ctx reads which host it is from the host's own answer to the push, not from the hub's address, so a GitLab or GitHub of your own works the same way.
+
+| Host | What ctx does | What you need |
+|---|---|---|
+| GitLab | Opens a merge request with the push itself, using git push options. Its title is your commit's subject, such as `promote: Sync pauses on metered networks`; its target is the hub's branch; the branch is removed when it merges. | `git` only |
+| GitHub | Opens a pull request with `gh pr create`. When `gh` is not installed or not signed in, it prints the address that opens the pull request. | `gh` is optional |
+| Any other host | Prints the name of the branch that holds your commit, for you to open a request on. | `git` only |
+
+It says which of these happened:
+
+```
+pushed 02ff983 to branch ctx/carol/20260311-101502-promote-sync-pauses-on-metered-networks, not to main: main is protected on this hub's host
+opened merge request https://gitlab.example.com/sync/orbit/-/merge_requests/14
+ctx status lists it until main holds it
+```
+
+`ctx status` and `ctx pending` list a note that waits in a request, with the request's address, and stop listing it once `main` holds it. A merge commit, a squash and a rebase all count, also when a reviewer edited your note on the request's branch first.
+
+For an edited note, ctx reads the request's last commit from the host. GitLab keeps that commit for 14 days after the merge. When ctx looks later than that, or on a host that keeps no such commit, it can only go by what it last saw of your branch. When that does not show the merge, it lists the note as no longer merging, and `ctx-promote push <hub>` asks you which text to keep: `theirs` is the merged one.
+
+When the hub changed so that your request no longer merges, `ctx pending` says so. `ctx-promote push <hub>` then rebases ctx's own branch onto the hub and updates the request, asking you first when the same note changed on both sides. It replaces that branch only while the branch is still as ctx left it: a branch a reviewer added a commit to is left alone. When the reviewer resolves the conflict there, ctx lists your note as waiting for the merge again and asks you nothing. In a hub folder you work in yourself, ctx never rebases: pull there, then run `ctx-promote push <hub>`.
+
+Noticing a squash merge or a request that no longer merges without a push needs git 2.38 or later. With an older git, `ctx-promote push <hub>` finds both.
+
+A request that is closed without merging stays listed: ctx cannot tell that from one still waiting.
 
 ## Who wrote a note, and text nobody can see
 
@@ -123,8 +160,8 @@ Some characters draw nothing on a screen and can still carry text to a model: ze
 
 - `/ctx:hub` — add, list, change or remove hubs (repos, folders, local search tools)
 - `/ctx:search` — the search loop (`ctx search` → `ctx get` → section), with the rule to flag false entries with evidence.
-- `/ctx:promote <lesson>` — route one lesson; a hub entry is committed and pushed straight to main (undo with `git revert`).
-- `/ctx:promote` (no argument) — review this session: lists what was used, proposes every durable lesson (no count limit; duplicates become updates), grouped by destination for you to pick, turns suspect/wrong flags into `disputed` corrections; after you confirm, commits and pushes to main. Empty is a valid result.
+- `/ctx:promote <lesson>` — route one lesson; a hub entry is committed and pushed straight to main (undo with `git revert`), or put in a request where the hub takes no direct push.
+- `/ctx:promote` (no argument) — review this session: lists what was used, proposes every durable lesson (no count limit; duplicates become updates), grouped by destination for you to pick, turns suspect/wrong flags into `disputed` corrections; after you confirm, commits and pushes to main, or opens a request where the hub takes no direct push. Empty is a valid result.
 
 ## CLI (on the Bash PATH inside Claude Code)
 
@@ -139,7 +176,7 @@ A team can serve the builds from its own host, such as a GitLab package registry
 
 ## Requirements
 
-Claude Code with mods enabled, `git`, `curl`, `bash`, and `shasum` or `sha256sum`.
+Claude Code with mods enabled, `git`, `curl`, `bash`, and `shasum` or `sha256sum`. `gh` is optional: with it, ctx opens the pull request on a GitHub hub that protects its branch.
 
 ## Licence
 

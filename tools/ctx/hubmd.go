@@ -32,7 +32,10 @@ type HubSpec struct {
 	Exclude     []string               `yaml:"exclude"`
 	Owners      []string               `yaml:"owners"`
 	Block       []string               `yaml:"block"` // terms that must not leave this hub (hub routing spec §4.3)
-	Rules       string                 `yaml:"-"`
+	// Publish is how a confirmed note reaches the hub's branch: push (the default), or request, where the
+	// writer's commit goes to a branch of their own and waits in a merge or pull request.
+	Publish string `yaml:"publish"`
+	Rules   string `yaml:"-"`
 }
 
 func parseHubSpec(text string) (*HubSpec, error) {
@@ -56,6 +59,10 @@ func parseHubSpec(text string) (*HubSpec, error) {
 	if s.Links == "" {
 		s.Links = "wikilink"
 	}
+	var err error
+	if s.Publish, err = publishIn(text); err != nil {
+		return nil, err
+	}
 	for k, v := range s.StaleAfter {
 		if _, err := parseDays(v); err != nil {
 			return nil, fmt.Errorf("HUB.md stale_after.%s: %w", k, err)
@@ -63,6 +70,45 @@ func parseHubSpec(text string) (*HubSpec, error) {
 	}
 	s.Rules = strings.TrimPrefix(text[4+end+4:], "\n")
 	return &s, nil
+}
+
+var publishLineRe = regexp.MustCompile(`(?m)^\s*["']?publish["']?\s*:.*$`)
+
+// publishIn reads publish from the text of a HUB.md by itself: push when no line names it, and an error when it says
+// anything but push or request, nothing at all included. A mistake elsewhere in the file must not turn a hub that
+// asks for requests into one that takes pushes, so when the frontmatter cannot be read as a whole, the publish line
+// alone is, and a value that is not on that line cannot be read.
+func publishIn(text string) (string, error) {
+	var s struct {
+		Publish yaml.Node `yaml:"publish"` // a node tells publish with no value from no publish at all
+	}
+	front, whole := text, false
+	if rest, ok := strings.CutPrefix(text, "---\n"); ok {
+		if end := strings.Index(rest, "\n---"); end >= 0 {
+			front = rest[:end]
+			whole = yaml.Unmarshal([]byte(front), &s) == nil
+		}
+	}
+	if !whole {
+		lines := publishLineRe.FindAllString(front, -1)
+		for i := range lines {
+			lines[i] = strings.TrimSpace(lines[i])
+		}
+		s.Publish = yaml.Node{}
+		if err := yaml.Unmarshal([]byte(strings.Join(lines, "\n")), &s); err != nil {
+			return "", fmt.Errorf("HUB.md publish: %w", err)
+		}
+	}
+	switch said := s.Publish; {
+	case said.IsZero():
+		return "push", nil
+	case said.Kind != yaml.ScalarNode || said.Value == "":
+		return "", fmt.Errorf("HUB.md publish must be push or request on the same line, as in publish: request")
+	case said.Value != "push" && said.Value != "request":
+		return "", fmt.Errorf("HUB.md publish must be push or request, got %q", said.Value)
+	default:
+		return said.Value, nil
+	}
 }
 
 var daysRe = regexp.MustCompile(`^(\d+)(d|w|mo|y)$`)
