@@ -1,0 +1,15 @@
+Lockers, weekly call
+2026-03-05
+
+Present: Dana Reyes, Priya Nair, Tom Alder
+
+Dana: The network at Harbour drops for a few minutes most evenings.
+Priya: Then the doors must work without it.
+Tom: The supplier says a door keeps the last twenty codes.
+
+Decided: doors accept a stored code for up to six hours without the network. Dana
+tells the supplier, and Priya writes it into the requirements document before the
+next call.
+
+1. Dana asks for the price of a second battery.
+2. Tom tests a door with the network cable out.

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet">
+<office:meta><dc:title>Desk rules</dc:title><meta:creation-date>2026-03-04T09:00:00</meta:creation-date><dc:date>2026-03-04T09:00:00</dc:date></office:meta>
+<office:styles>
+<style:style style:name="Default" style:family="table-cell"/>
+<style:style style:name="Gone" style:family="table-cell" style:parent-style-name="Default"><style:text-properties style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+</office:styles>
+<office:automatic-styles>
+<style:style style:name="crossed" style:family="table-cell" style:parent-style-name="Default"><style:text-properties style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<style:style style:name="t1" style:family="text"><style:text-properties style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<style:style style:name="t2" style:family="text"><style:text-properties style:text-line-through-style="none" style:text-line-through-type="none"/></style:style>
+<style:style style:name="ta1" style:family="table" style:master-page-name="Default"><style:table-properties table:display="true"/></style:style>
+<style:page-layout style:name="pm1"/>
+</office:automatic-styles>
+<office:master-styles><style:master-page style:name="Default" style:page-layout-name="pm1"><style:header><text:p>For staff only</text:p></style:header><style:footer><text:p>Page <text:page-number>1</text:page-number></text:p></style:footer></style:master-page></office:master-styles>
+<office:body><office:spreadsheet>
+<table:table table:name="Rules" table:style-name="ta1">
+<table:shapes><draw:frame draw:z-index="0" svg:width="6cm" svg:height="1cm" svg:x="14cm" svg:y="1cm"><draw:text-box><text:p>The numbers are from the count in spring.</text:p></draw:text-box></draw:frame></table:shapes>
+<table:table-row><table:table-cell office:value-type="string"><text:p>ID</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Rule</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Status</text:p></table:table-cell></table:table-row>
+<table:table-row><table:table-cell office:value-type="string"><text:p>DESK-1</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Staff check the library card.</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Agreed</text:p></table:table-cell></table:table-row>
+<table:table-row><table:table-cell table:style-name="crossed" office:value-type="string"><text:p>DESK-2</text:p></table:table-cell><table:table-cell table:style-name="crossed" office:value-type="string"><text:p>Staff phone the borrower.</text:p></table:table-cell><table:table-cell table:style-name="crossed" office:value-type="string"><text:p>Agreed</text:p></table:table-cell></table:table-row>
+<table:table-row><table:table-cell office:value-type="string"><text:p>DESK-3</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>A bag stays <text:span text:style-name="t1">three</text:span> five days.</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Draft</text:p></table:table-cell></table:table-row>
+<table:table-row><table:table-cell office:value-type="string"><text:p>DESK-4</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p><text:a xlink:type="simple" xlink:href="https://wiki.example.org/bags">Staff keep a list of lost bags.</text:a></text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Draft</text:p></table:table-cell></table:table-row>
+<table:table-row><table:table-cell table:style-name="crossed" office:value-type="string"><text:p>DESK-5</text:p></table:table-cell><table:table-cell table:style-name="crossed" office:value-type="string"><text:p>Staff print a slip. <text:span text:style-name="t2">Only at Harbour.</text:span></text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Draft</text:p></table:table-cell></table:table-row>
+<calcext:conditional-formats><calcext:conditional-format calcext:target-range-address="Rules.C2:Rules.C6"><calcext:condition calcext:apply-style-name="Gone" calcext:value="=&quot;Dropped&quot;" calcext:base-cell-address="Rules.C2"/></calcext:conditional-format></calcext:conditional-formats>
+</table:table>
+</office:spreadsheet></office:body></office:document>

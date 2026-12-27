@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:meta><dc:title>Desk rules</dc:title><meta:creation-date>2026-03-04T09:00:00</meta:creation-date><dc:date>2026-03-04T09:00:00</dc:date></office:meta>
+<office:styles>
+<style:style style:name="Standard" style:family="paragraph" style:class="text"/>
+<style:style style:name="Text_20_body" style:display-name="Text body" style:family="paragraph" style:parent-style-name="Standard" style:class="text"><style:text-properties style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<style:style style:name="List" style:family="paragraph" style:parent-style-name="Text_20_body" style:class="list"><style:text-properties fo:font-size="9pt"/></style:style>
+<style:style style:name="Crossed" style:family="text"><style:text-properties style:text-line-through-style="solid" style:text-line-through-type="single"/></style:style>
+<text:list-style style:name="Rule"><text:list-level-style-number text:level="1" style:num-prefix="DESK-" style:num-format="1"/></text:list-style>
+</office:styles>
+<office:body><office:text>
+<text:p text:style-name="Standard">Staff help at the desk while the doors are open.</text:p>
+<text:p text:style-name="Text_20_body">Staff print a slip for each locker.</text:p>
+<text:p text:style-name="List">The slip names the borrower.</text:p>
+<text:p text:style-name="Standard">A bag stays at the desk for <text:span text:style-name="Crossed">three</text:span> five days.</text:p>
+<text:p text:style-name="Standard">See <text:a xlink:type="simple" xlink:href="https://wiki.example.org/desk">the desk page</text:a> and <text:a xlink:type="simple" xlink:href="https://wiki.example.org/bags">https://wiki.example.org/bags</text:a>.</text:p>
+<table:table table:name="Rules"><table:table-column table:number-columns-repeated="3"/>
+<table:table-header-rows><table:table-row><table:table-cell><text:p>ID</text:p></table:table-cell><table:table-cell><text:p>Rule</text:p></table:table-cell><table:table-cell><text:p>Status</text:p></table:table-cell></table:table-row></table:table-header-rows>
+<table:table-row><table:table-cell><text:list xml:id="r1" text:style-name="Rule"><text:list-item><text:p/></text:list-item></text:list></table:table-cell><table:table-cell><text:p>Staff check the library card.</text:p></table:table-cell><table:table-cell><text:p>Agreed</text:p></table:table-cell></table:table-row>
+<table:table-row><table:table-cell><text:list xml:id="r2" text:continue-list="r1" text:style-name="Rule"><text:list-item><text:p/></text:list-item></text:list></table:table-cell><table:table-cell><text:p text:style-name="Text_20_body">Staff phone the borrower.</text:p></table:table-cell><table:table-cell><text:p>Dropped</text:p></table:table-cell></table:table-row>
+<table:table-row><table:table-cell><text:list xml:id="r3" text:continue-list="r2" text:style-name="Rule"><text:list-item><text:p/></text:list-item></text:list></table:table-cell><table:table-cell><text:p>Staff keep a list of lost bags.</text:p></table:table-cell><table:table-cell><text:p>Draft</text:p></table:table-cell></table:table-row>
+</table:table>
+</office:text></office:body></office:document>

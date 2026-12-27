@@ -1,0 +1,8 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Priority,Reporter,Created,Updated,Last Viewed,Labels,Labels,Description,Comment,Comment
+Store the pickup code with the reservation,LOCK-12,20412,Story,In Progress,LOCK,High,Priya Nair,02/Mar/26 9:14 AM,09/Mar/26 4:02 PM,10/Mar/26 8:55 AM,api,codes,"The code is six digits.
+
+*Done when*
+* a code is made for each reservation
+* an old code never works again","05/Mar/26 10:20 AM;priya;Can two reservations share a code?","06/Mar/26 8:03 AM;dana;No, never at the same branch."
+Tell staff about a door that stays open,LOCK-13,20415,Task,To Do,LOCK,Medium,Dana Reyes,03/Mar/26 11:40 AM,03/Mar/26 11:40 AM,10/Mar/26 8:55 AM,,,"After 2 minutes, a message appears on the staff screen.",,
+Print the code on the receipt,LOCK-9,20377,Story,Rejected,LOCK,Low,Priya Nair,24/Feb/26 2:15 PM,02/Mar/26 9:00 AM,02/Mar/26 9:00 AM,,,"Dropped: receipts are thrown away in the hall.",,
