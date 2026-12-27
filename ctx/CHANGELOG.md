@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0
+
+Several people can write to one hub at the same moment, and nobody's note stays stuck.
+
+- When a teammate pushes first, `ctx-promote publish` and `ctx-promote push` fetch, put your commit on top of theirs and push again, up to five times and never with force. Before, the second writer's commit stayed pending and every retry failed.
+- ctx settles a conflict in a `HUB.md` append file such as `timeline.md` itself: the hub's lines stay and yours follow them. Two new notes that got the same file name both stay; the later one is filed under the next free name.
+- When the same note changed on the hub and in your commit, `publish` and `push` stop with status 3 and print both texts. `/ctx:promote` asks whether to put your edit on top of theirs, keep theirs and drop yours, or keep theirs and add yours as a dispute. `ctx-promote resolve <hub> <id> top|theirs|dispute` takes the answer. Nothing is merged or dropped before you answer.
+- New: `ctx pending [--hub H] [--json]` lists each commit that is not on its hub yet, with why it waits and what clears it.
+- **`ctx status` prints those lines under each hub's count, and the count no longer ends in `(ctx-promote push <hub>)`.** A script that reads that line needs the new form. `ctx status --json` gains a `waiting` list per hub.
+- A push the host refuses is not tried again. The commit is kept, and `ctx pending` shows the host's words.
+
 ## 0.13.1
 
 - The promote list and the write give the same answer on private text. `ctx place signals` checks an item's title, summary and text each alone, as `ctx place apply` does, so for the same words apply no longer refuses a row the list showed without `⚠ widens from private`. The list flags more rows than before.
