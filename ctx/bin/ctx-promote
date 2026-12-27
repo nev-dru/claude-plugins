@@ -370,7 +370,10 @@ send_pending() { # send_pending <hub>: bring a managed clone's requests up to da
   if [ -z "$refs" ]; then
     why "$hub"
     [ -z "$REQ_ASK" ] || { ASK="$REQ_ASK"; asks "$hub"; }
-    [ -n "$SAID" ] || echo "nothing pending for $hub"
+    if [ -n "$SAID" ]; then :
+    elif [ -n "$(ctx pending request list --hub "$hub" 2> /dev/null)" ]; then
+      echo "nothing to push for $hub: its commits wait in a request (ctx pending --hub $hub says where)"
+    else echo "nothing pending for $hub"; fi
     exit 0
   fi
   git -C "$r" fetch -q origin "$br" 2> /dev/null || true # land fetches again and reports a hub it cannot reach

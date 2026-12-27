@@ -238,6 +238,10 @@ has "$(hub show "$BRANCH:notes/sync-pauses-on-metered-networks.md")" "The client
 [ -z "$(refs carol pending)" ] || fail "the commit is kept as pending although its request holds it"
 # Q6: it is listed while the request is open, and cleared once main holds it
 listed carol "$(clone carol)" "$SHA" "in merge request $MR until main holds it" "the merge request merging on the host"
+# Q4: a push meanwhile has nothing to send, says where the commit is, and leaves the request as it is
+SAID="$(as carol retry ctx-promote push orbit 2>&1)" || fail "a push while the request waits failed: $SAID"
+[ "$SAID" = "nothing to push for orbit: its commits wait in a request (ctx pending --hub orbit says where)" ] || fail "a push while the request waits says: $SAID"
+[ "$(hub rev-parse "refs/heads/$BRANCH")" = "$SHA" ] || fail "a push while the request waits moved Carol's branch"
 host_merges "$BRANCH"
 nothing_waits carol
 
