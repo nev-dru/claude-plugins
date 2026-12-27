@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,7 +152,12 @@ func TestVectorHitsMergeWithKeywordHits(t *testing.T) {
 func TestVectorSearchTimesOut(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bin := filepath.Join(t.TempDir(), "vex")
-	os.WriteFile(bin, []byte("#!/bin/sh\nsleep 30\n"), 0o755)
+	// The stand-in's child outlives the timeout's kill and holds the output pipe open, so the test ends it.
+	os.WriteFile(bin, []byte("#!/bin/sh\nsleep 30 &\necho $! > \"$0.pid\"\nwait\n"), 0o755)
+	t.Cleanup(func() {
+		pid, _ := os.ReadFile(bin + ".pid")
+		exec.Command("kill", strings.TrimSpace(string(pid))).Run()
+	})
 	t.Setenv("CTX_VEX_BIN", bin)
 	fakeVexDB(t, "personal")
 	old := vexSearchTimeout
