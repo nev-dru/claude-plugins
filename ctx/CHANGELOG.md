@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.3
+
+A term that `block.yaml` on a team hub's `main` keeps out of that hub is caught also when the hub's folder on your computer cannot follow `main`.
+
+- This is about a team hub in the older layout, with `entries/` and `kinds.yaml`. ctx read its `block.yaml` from the hub's folder only. While that folder had uncommitted changes, was on another branch or had diverged, a term a teammate had blocked on `main` could reach the hub. Each sync now keeps a copy of the `block.yaml` on the hub's branch, and its terms count beside those in the folder.
+- When `ctx-promote` shares a note from a clone ctx keeps itself, the `block.yaml` it has just fetched counts too. Before, a term blocked since your last sync was let through, also with a clean clone.
+- **Taking a term out of `block.yaml` in your checkout alone no longer lets it in.** The hub's branch has to drop it first.
+- When the file on the branch cannot be read, writes into that hub are refused, and the refusal names the hub, its branch and address, and the line. A mistake in the folder's file names that file.
+
 ## 0.17.2
 
 What you type while you resolve a merge conflict in your own hub folder is checked before it is pushed.

@@ -456,20 +456,30 @@ func checkoutHub(t *testing.T, managed bool) (url, work, dir string) {
 	return url, work, dir
 }
 
+// cannotFollow are the ways a hub's folder is left as it is by a sync, with the state the sync reports.
+var cannotFollow = []struct {
+	name, state string
+	managed     bool // ctx's own clone, not a checkout of the person's own
+	leave       func(t *testing.T, dir string)
+}{
+	{"a checkout on another branch", "other-branch", false, onOtherBranch},
+	{"a checkout with uncommitted changes", "dirty", false, withChanges},
+	{"a checkout that has diverged", "diverged", false, withOwnCommit},
+	{"a clone of ctx's own on another branch", "other-branch", true, onOtherBranch},
+	{"a clone of ctx's own with changes", "dirty", true, withChanges},
+	{"a clone of ctx's own that has diverged", "diverged", true, withOwnCommit},
+}
+
+func onOtherBranch(t *testing.T, dir string) { gitIn(t, dir, "switch", "-q", "-c", "idea") }
+func withChanges(t *testing.T, dir string) {
+	writeFile(t, filepath.Join(dir, "plan.md"), "# Plan\nMore.\n")
+}
+func withOwnCommit(t *testing.T, dir string) {
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "mine")
+}
+
 func TestTheListOnTheBranchHoldsWhenTheFolderCannotFollow(t *testing.T) {
-	otherBranch := func(t *testing.T, dir string) { gitIn(t, dir, "switch", "-q", "-c", "idea") }
-	dirty := func(t *testing.T, dir string) { writeFile(t, filepath.Join(dir, "plan.md"), "# Plan\nMore.\n") }
-	diverged := func(t *testing.T, dir string) { gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "mine") }
-	for _, c := range []struct {
-		name, state string
-		managed     bool
-		leave       func(t *testing.T, dir string)
-	}{
-		{"a checkout on another branch", "other-branch", false, otherBranch},
-		{"a checkout with uncommitted changes", "dirty", false, dirty},
-		{"a checkout that has diverged", "diverged", false, diverged},
-		{"a clone of ctx's own with changes", "dirty", true, dirty},
-	} {
+	for _, c := range cannotFollow {
 		t.Run(c.name, func(t *testing.T) {
 			url, work, dir := checkoutHub(t, c.managed)
 			c.leave(t, dir)
