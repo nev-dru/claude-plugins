@@ -28,7 +28,7 @@ ctx has no sign-in of its own. It runs git, so it reaches a hub with the access 
 
 ## How the model learns the hub exists
 
-Installing the plugin is enough; no AGENTS.md line is needed. On the first prompt of every session (and again after a compaction) the mod adds one line to the model's context: `Team knowledge hub (ctx): 15 active entries — rufalo 7, … Other hubs on this machine: personal 4 · claude-memory 60 · repo-docs 24 · claude-docs (query) …`. It is built from `ctx status`, so it stays current as the hub grows, and costs about 60 tokens per session. Later prompts that ask about the hub, conventions, decisions or "how do we …" get a one-line search hint.
+Installing the plugin is enough; no AGENTS.md line is needed. On the first prompt of every session (and again after a compaction) the mod adds one line to the model's context: `Team knowledge hub (ctx): 15 active entries — rumba 7, … Other hubs on this machine: personal 4 · claude-memory 60 · repo-docs 24 · claude-docs (query) …`. It is built from `ctx status`, so it stays current as the hub grows, and costs about 60 tokens per session. Later prompts that ask about the hub, conventions, decisions or "how do we …" get a one-line search hint.
 
 ## Other sources (L5)
 

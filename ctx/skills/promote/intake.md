@@ -44,7 +44,7 @@ Prefer a second occurrence before promoting anything out of L6 or L7: one-off le
 - **Signals:** it names this repo's files, modules or targets; it would be wrong after a refactor of this repo; reviewers of this repo's MRs should see it change.
 - **Not here:** team-wide conventions (→ hub), anything another repo would need (→ hub, with a pointer back if the detail stays here).
 - **Why not the hub:** reviewed in the same MR as the code, so it cannot drift; any agent tool (Copilot, OpenCode) reads a linked markdown file without ctx.
-- **Example:** `docs/architecture.md` — "Model access goes through `rufalo.providers`; agents never import an SDK directly."
+- **Example:** `docs/architecture.md` — "Model access goes through `rumba.providers`; agents never import an SDK directly."
 
 ### L3 — Team hub (`entries/<ULID>.md`)
 - **Belongs:** decisions and their why when they constrain more than one repo, team conventions, gotchas about shared tools, services or a *kind* of machine setup (any Mac syncing ~/Documents to iCloud), never about one particular machine; incident lessons, runbooks for shared systems, references that must be path-routed.
@@ -52,7 +52,7 @@ Prefer a second occurrence before promoting anything out of L6 or L7: one-off le
 - **Kinds:** `decision` (with sources), `convention`, `gotcha` (with applies_to), `how-to`, `runbook` (with applies_to), `reference` (with sources).
 - **Lifecycle:** replacing an entry → `supersedes:` + old one `deprecated`; contested → `disputed` with evidence; never edit without evidence.
 - **Machine-independent:** every teammate's machine differs, so before writing an entry rewrite: home paths and one person's folder layout → placeholders (`<repo>`, `<synced folder>`, `<new root>`); one person's list of repos or tools → a count, or nothing; hardware, memory and locally installed tools → the condition that triggers the problem ("when Docker Desktop holds port 4317"). Keep a measurement only when it describes the shared tool, not the machine it ran on. The specifics, if worth keeping, go to the personal layer.
-- **Example:** "Imports of rufalo.* vanish after uv sync: iCloud hides .pth files" — a gotcha about a kind of machine setup (any Python repo in an iCloud-synced folder), not about one machine.
+- **Example:** "Imports of rumba.* vanish after uv sync: iCloud hides .pth files" — a gotcha about a kind of machine setup (any Python repo in an iCloud-synced folder), not about one machine.
 
 ### L4 — Procedures (skills)
 - **Belongs:** work that needs a script, a tool call or a fixed sequence the model must execute: `promote`, a release checklist with commands, a migration helper.

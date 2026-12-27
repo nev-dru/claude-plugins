@@ -10,9 +10,9 @@ test('parseCards reads ctx search and get output', async () => {
 })
 
 test('distinctiveTerms keeps identifiers and drops common words', async () => {
-  const terms = distinctiveTerms('Always pass Idempotency-Key. RUFALO_REPORT_MARKDOWN is read in docs/ci.md; the default version requires python:3.12 and build_prefix.')
+  const terms = distinctiveTerms('Always pass Idempotency-Key. RUMBA_REPORT_MARKDOWN is read in docs/ci.md; the default version requires python:3.12 and build_prefix.')
   expect(terms).toContain('Idempotency-Key')
-  expect(terms).toContain('RUFALO_REPORT_MARKDOWN')
+  expect(terms).toContain('RUMBA_REPORT_MARKDOWN')
   expect(terms).toContain('docs/ci.md')
   expect(terms).toContain('build_prefix')
   expect(terms).not.toContain('default')
@@ -51,11 +51,11 @@ test('parseCards stops a title at the pointer arrow', async () => {
 })
 
 test('ubiquitous file names are not reuse evidence', async () => {
-  const terms = distinctiveTerms('Edit CLAUDE.md and README.md, then pyproject.toml; the real signal is RUFALO_HITL.')
+  const terms = distinctiveTerms('Edit CLAUDE.md and README.md, then pyproject.toml; the real signal is RUMBA_HITL.')
   expect(terms).not.toContain('CLAUDE.md')
   expect(terms).not.toContain('README.md')
   expect(terms).not.toContain('pyproject.toml')
-  expect(terms).toContain('RUFALO_HITL')
+  expect(terms).toContain('RUMBA_HITL')
 })
 
 test('isFailure for Bash means a non-zero exit, and failureNote picks the failing line', async () => {
@@ -83,10 +83,10 @@ test('ctxCommand parses the first ctx invocation only', async () => {
 
 test('parseCards and firstRef read hub keys', async () => {
   const out = '[team/01J9ZK3Q7R8M2V5X1B4N6D8F0A] Billing retries  (gotcha · payments-api · 2026-09-14 · 3w)\ns\n\n' +
-    '[claude-memory:-Users-x-dev-rufalow/memory/vex.md] vex static models  (reference · rufalow memory · 2026-09-02 · 5w)\n'
+    '[claude-memory:-Users-x-dev-rumbaw/memory/vex.md] vex static models  (reference · rumbaw memory · 2026-09-02 · 5w)\n'
   expect(parseCards(out)).toEqual([
     { id: 'team/01J9ZK3Q7R8M2V5X1B4N6D8F0A', title: 'Billing retries' },
-    { id: 'claude-memory:-Users-x-dev-rufalow/memory/vex.md', title: 'vex static models' },
+    { id: 'claude-memory:-Users-x-dev-rumbaw/memory/vex.md', title: 'vex static models' },
   ])
   expect(firstRef('--section Do team/01J9ZK3Q7R8M2V5X1B4N6D8F0A')).toBe('team/01J9ZK3Q7R8M2V5X1B4N6D8F0A')
   expect(distinctiveTerms('see team/01J9ZK3Q7R8M2V5X1B4N6D8F0A and docs/ci.md')).toEqual(['docs/ci.md'])

@@ -180,7 +180,7 @@ test('pane shows the layer strip from ctx status', async ($, on) => {
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: undefined }))
   on('process.run', ($, e) => ({ value: { exitCode: 0, stdout: e.argv[1] === 'status'
-    ? '{"build_id":"729b50cabc","active":15,"scopes":{"rufalo":7},"index_age_days":0,"review_due":0,"memory_lines":4,"l1_tokens":3666,"l2_rules":6,"global_claude_tokens":1656,"personal_projects":38,"personal_entries":2,"sources":[{"name":"claude-docs","tier":"personal","description":"docs","command":"vex"}],"hubs":[{"name":"team","visibility":"team","notes":15,"state":"ok"},{"name":"personal","visibility":"private","notes":40,"state":"ok"},{"name":"payments","visibility":"team","notes":3,"state":"offline"},{"name":"claude-docs","visibility":"private","format":"query","state":"query"}]}\n'
+    ? '{"build_id":"729b50cabc","active":15,"scopes":{"rumba":7},"index_age_days":0,"review_due":0,"memory_lines":4,"l1_tokens":3666,"l2_rules":6,"global_claude_tokens":1656,"personal_projects":38,"personal_entries":2,"sources":[{"name":"claude-docs","tier":"personal","description":"docs","command":"vex"}],"hubs":[{"name":"team","visibility":"team","notes":15,"state":"ok"},{"name":"personal","visibility":"private","notes":40,"state":"ok"},{"name":"payments","visibility":"team","notes":3,"state":"offline"},{"name":"claude-docs","visibility":"private","format":"query","state":"query"}]}\n'
     : 'index: 729b50cabc\n', stderr: '' } }))
   on('tool.call', () => ({ result: 'ok' }))
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
@@ -311,7 +311,7 @@ test('reading the same file twice routes once', async ($, on) => {
 })
 
 // ---- session pointer: installing the plugin is enough for the model to know the hub exists ----
-const STATUS = '{"build_id":"b1","doc_count":20,"active":15,"scopes":{"rufalo":7,"agents":2,"core":2},"index_age_days":0,"review_due":0,"memory_lines":3}\n'
+const STATUS = '{"build_id":"b1","doc_count":20,"active":15,"scopes":{"rumba":7,"agents":2,"core":2},"index_age_days":0,"review_due":0,"memory_lines":3}\n'
 function statusStubs(on, argv) {
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: undefined }))
@@ -331,7 +331,7 @@ test('the first prompt of a session carries the hub pointer; later prompts do no
   await $.prompt.submit({ text: 'and again' })
   const first = (seen[0].context ?? []).join('\n')
   expect(first).toMatch(/Team knowledge hub \(ctx\): 15 active entries/)
-  expect(first).toMatch(/rufalo 7, agents 2, core 2/)
+  expect(first).toMatch(/rumba 7, agents 2, core 2/)
   expect(first).toMatch(/ctx list/)
   expect(first).toMatch(/ctx search/)
   expect((seen[1].context ?? []).join('\n')).not.toMatch(/Team knowledge hub/)
@@ -366,7 +366,7 @@ test('a question about our context, conventions or instructions adds a search hi
 })
 
 // ---- L5 sources ----
-const STATUS_SRC = '{"build_id":"b1","active":15,"scopes":{"rufalo":7},"memory_lines":3,"sources":[' +
+const STATUS_SRC = '{"build_id":"b1","active":15,"scopes":{"rumba":7},"memory_lines":3,"sources":[' +
   '{"name":"claude-docs","tier":"personal","description":"Claude Code and Anthropic docs (local vex index). Use for how Claude Code works.","command":"vex","match":"anthropic-sdlc-docs"},' +
   '{"name":"max-docs","tier":"personal","description":"Max/MSP reference.","command":"vex","match":"vex search"},' +
   '{"name":"jira","tier":"team","description":"Work tracking.","command":"acli"}]}\n'
@@ -415,7 +415,7 @@ function refreshStubs(on, argv, state) {
     argv.push(e.argv)
     const a = e.argv.slice(1).join(' ')
     if (a === 'sync --check') return { value: { exitCode: 0, stdout: 'index: ' + state.build + '\n', stderr: '' } }
-    if (a.startsWith('status')) return { value: { exitCode: 0, stdout: JSON.stringify({ build_id: state.build, active: state.active, scopes: { rufalo: state.active }, memory_lines: 1 }) + '\n', stderr: '' } }
+    if (a.startsWith('status')) return { value: { exitCode: 0, stdout: JSON.stringify({ build_id: state.build, active: state.active, scopes: { rumba: state.active }, memory_lines: 1 }) + '\n', stderr: '' } }
     return { value: { exitCode: 0, stdout: 'index: up to date ' + state.build + '\n', stderr: '' } }
   })
 }
@@ -463,7 +463,7 @@ test('the session pointer lists the other hubs and how to remember something', a
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: undefined }))
   on('process.run', ($, e) => ({ value: { exitCode: 0, stdout: e.argv[1] === 'status'
-    ? '{"build_id":"b1","active":19,"scopes":{"rufalo":6},"hubs":[{"name":"team","visibility":"team","notes":19},{"name":"personal","visibility":"private","notes":40},{"name":"claude-memory","visibility":"private","notes":60},{"name":"claude-docs","visibility":"private","format":"query","state":"query"}]}\n'
+    ? '{"build_id":"b1","active":19,"scopes":{"rumba":6},"hubs":[{"name":"team","visibility":"team","notes":19},{"name":"personal","visibility":"private","notes":40},{"name":"claude-memory","visibility":"private","notes":60},{"name":"claude-docs","visibility":"private","format":"query","state":"query"}]}\n'
     : e.argv[1] === 'sync' && e.argv[2] === '--check' ? 'index: b1\n' : '', stderr: '' } }))
   on('prompt.submit', ($, e) => { seen.push(e); return { text: e.text } })
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
@@ -492,7 +492,7 @@ test('the pointer asks for a search first on questions about projects, tools, th
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: undefined }))
   on('process.run', ($, e) => ({ value: { exitCode: 0, stdout: e.argv[1] === 'status'
-    ? '{"build_id":"b1","active":19,"scopes":{"rufalo":6},"personal_projects":38,"personal_entries":0}\n'
+    ? '{"build_id":"b1","active":19,"scopes":{"rumba":6},"personal_projects":38,"personal_entries":0}\n'
     : e.argv[1] === 'sync' && e.argv[2] === '--check' ? 'index: b1\n' : '', stderr: '' } }))
   on('prompt.submit', ($, e) => { seen.push(e); return { text: e.text } })
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
