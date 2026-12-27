@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.1
+
+A term that a hub keeps to itself is still caught when its `HUB.md` arrives late, and while the hub's folder is away.
+
+- The `block:` list of a `HUB.md` that a teammate adds after you added the hub now applies from the sync that brings the file. Before, ctx kept reading the hub as one without a `HUB.md`, and a blocked term could reach a team hub.
+- When a hub's folder is moved, deleted or on a drive that is not mounted, its notes stay searchable and its list now stays in force: each sync keeps a copy of the hub's `HUB.md` under `~/.config/ctx/hubs`. Notes without a blocked term are shared as before.
+- **If a hub's folder was already missing when you updated, ctx has no copy of its list, and writes into other team hubs are refused.** The refusal and `ctx hub list` name the hub and its folder. Bring the folder back and run `ctx sync`, or run `ctx hub remove <name>` when the hub is gone for good.
+
 ## 0.16.0
 
 You can share a note into a hub whose `main` you may not push to. That is GitLab's default for the Developer role.
