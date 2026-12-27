@@ -34,12 +34,13 @@ func pendingDir(session string) (string, error) {
 
 // PlaceItem is one candidate the model wants filed (hub routing spec §5.1).
 type PlaceItem struct {
-	Key    string   `json:"key"`
-	Layer  string   `json:"layer"` // personal | team | project (intake's answer)
-	Title  string   `json:"title"`
-	Text   string   `json:"text"`
-	Refs   []string `json:"refs,omitempty"`
-	Origin string   `json:"origin,omitempty"`
+	Key     string   `json:"key"`
+	Layer   string   `json:"layer"` // personal | team | project (intake's answer)
+	Title   string   `json:"title"`
+	Summary string   `json:"summary,omitempty"`
+	Text    string   `json:"text"`
+	Refs    []string `json:"refs,omitempty"`
+	Origin  string   `json:"origin,omitempty"`
 }
 
 type similarNote struct {
@@ -92,15 +93,11 @@ var builtinBelongs = map[string]string{"builtin:ctx-agent": "intake.md: L3 — T
 // itemOrigin: the item is private when its text copies a private note, or when the model names a private note
 // as its source.
 func itemOrigin(db *sql.DB, hubs []Hub, it PlaceItem) (bool, string) {
-	if _, key, ok := privateOrigin(db, it.Title+"\n"+it.Text); ok {
+	if key, ok := noteOrigin(db, it.Title, it.Summary, it.Text, "", ""); ok {
 		return true, key
 	}
-	if i := strings.IndexAny(it.Origin, "/:"); i > 0 {
-		for _, h := range hubs {
-			if h.Name == it.Origin[:i] && h.Visibility != "team" {
-				return true, it.Origin
-			}
-		}
+	if namesPrivateHub(hubs, it.Origin) {
+		return true, it.Origin
 	}
 	return false, ""
 }
@@ -214,7 +211,7 @@ func placeSignals(db *sql.DB, hubs []Hub, extras registryExtras, items []PlaceIt
 				c.CwdInside = true
 			}
 			c.ReadThisSession = read[h.Name]
-			if hits, err := newScanTarget(h, hubs, extras.Block).scan("item "+it.Key, it.Title+"\n"+it.Text); err != nil {
+			if hits, err := newScanTarget(h, hubs, extras.Block).scan("item "+it.Key, it.Title+"\n"+it.Text+"\n"+it.Summary); err != nil {
 				c.ScanError = err.Error()
 			} else {
 				c.Scan = hits

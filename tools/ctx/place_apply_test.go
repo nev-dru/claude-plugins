@@ -212,6 +212,61 @@ func TestApplyKeepsThePickAndTheWidenYesApart(t *testing.T) {
 	}
 }
 
+// From the hub-routing live test: the list showed a row unflagged and apply then refused it as widening, because
+// signals read title and text as one text and apply read the title alone. For the same words both give one answer.
+func TestSignalsAndApplyAgreeOnWidening(t *testing.T) {
+	fx := newApplyFx(t)
+	addPersonalNote(t, fx, "01M4B9ABCDEFGHJKMNPQRSTVW3", "Hub routing plan",
+		"Task 12, live test. Orbit and team: sync clients must send an Idempotency-Key on retries. Reply with linked copies. Then check that search shows one card and that both hubs hold a pending commit.")
+	const plainTitle, plainSummary, plainText = "Retry budget is 7 attempts", "Sync pushes stop after 7 tries.", "Full jitter, capped at 90 s."
+	for _, c := range []struct {
+		name, title, summary, text, origin string
+		widens                             bool
+	}{
+		{"only the title is copied", "Sync clients send an Idempotency-Key on retries", plainSummary,
+			"Sync clients must send an Idempotency-Key header on every retry, so a retried push is not applied twice. The retry policy itself is in the retry budget note.", "conversation", true},
+		{"only the summary is copied", plainTitle, personalNoteText, plainText, "conversation", true},
+		{"reworded, but taken from a private note", plainTitle, plainSummary, plainText, "personal/01M4B9ABCDEFGHJKMNPQRSTVW1", true},
+		{"nothing is copied", plainTitle, plainSummary, plainText, "conversation", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := placeSignals(fx.db, fx.hubs, registryExtras{}, []PlaceItem{{Key: "3", Layer: "team", Title: c.title, Summary: c.summary, Text: c.text, Origin: c.origin}}, placeEnv{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := candidateFor(out.Items[0], "team").Widens; got != c.widens {
+				t.Errorf("signals: widens %v, want %v", got, c.widens)
+			}
+			cp := teamCopy(c.title, c.text)
+			cp.Fields["summary"] = c.summary
+			res := fx.apply(t, PlanRow{Key: "3", Op: "new", Origin: c.origin, Copies: []PlanCopy{cp}})
+			refused := len(res.Refused) == 1 && strings.Contains(res.Refused[0].Reason, "widens from a private hub")
+			if refused != c.widens || (len(res.Written["team"]) == 1) == c.widens {
+				t.Errorf("apply: %+v, want refused as widening %v", res, c.widens)
+			}
+		})
+	}
+}
+
+// From the hub-routing live test: HUB.md lists title under require, the plan put it in fields as well, and apply
+// refused the row.
+func TestApplyTakesARequiredTitleRepeatedInFields(t *testing.T) {
+	fx := newApplyFx(t)
+	row := PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Tombstones expire after 60 days", "Devices offline for two months still learn about deletions.")}}
+	row.Copies[0].Fields["title"] = "Tombstones expire after 30 days"
+	if res := fx.apply(t, row); len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "fields.title differs") || len(res.Written) != 0 {
+		t.Fatalf("two different titles are refused: %+v", res)
+	}
+	row.Copies[0].Fields["title"] = "Tombstones expire after 60 days"
+	if res := fx.apply(t, row); len(res.Refused) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	b, err := os.ReadFile(filepath.Join(fx.orbitDir, "decisions", "2026-10-20-tombstones-expire-after-60-days.md"))
+	if err != nil || strings.Count(string(b), "title:") != 1 || !strings.Contains(string(b), "title: Tombstones expire after 60 days\n") {
+		t.Fatalf("the note holds its title once: %v\n%s", err, b)
+	}
+}
+
 // ADR 0001, what stays: no silent skips. With the unattended run gone a row has two outcomes, written or refused
 // with its reason, and every row of the plan is in one of them.
 func TestApplyAnswersForEveryRow(t *testing.T) {

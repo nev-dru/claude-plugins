@@ -82,9 +82,36 @@ func privateOriginSkip(db *sql.DB, text, skipID, skipGen string) (hub, key strin
 	return "", "", false
 }
 
-// copyOrigin runs the private-origin check on a note file as written: its title, summary and body each on their
-// own (frontmatter keys would dilute the ratios and push a short note past the short-text rule), skipping the
-// note's own linked siblings. Text without frontmatter is checked whole.
+// noteOrigin runs the private-origin check on a note's parts. ctx place signals (the promote list), apply and
+// ctx scan all judge a row here: a row one of them passes and another refuses would reach the user as a refusal
+// the list never flagged. Each part is judged alone as well as together, because a long body hides a copied title.
+func noteOrigin(db *sql.DB, title, summary, body, skipID, skipGen string) (key string, found bool) {
+	for _, p := range []string{title + "\n" + body, body, summary, title} {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		if _, k, ok := privateOriginSkip(db, p, skipID, skipGen); ok {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+// namesPrivateHub: origin is a note key (hub/id or hub:path) in one of the private hubs.
+func namesPrivateHub(hubs []Hub, origin string) bool {
+	if i := strings.IndexAny(origin, "/:"); i > 0 {
+		for _, h := range hubs {
+			if h.Name == origin[:i] && h.Visibility != "team" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// copyOrigin runs the private-origin check on a note file as written, by its parts (frontmatter keys would dilute
+// the ratios and push a short note past the short-text rule), skipping the note's own linked siblings. Text
+// without frontmatter is checked whole.
 func copyOrigin(db *sql.DB, content string) bool {
 	fm, body, ok := parseFrontmatter(content)
 	if !ok {
@@ -93,14 +120,6 @@ func copyOrigin(db *sql.DB, content string) bool {
 	}
 	id := str(fm["id"])
 	gen, _, _ := parseCopyStamp(str(fm["copy"]))
-	parts := []string{str(fm["title"]) + "\n" + body, body, str(fm["summary"]), str(fm["title"])}
-	for _, p := range parts {
-		if strings.TrimSpace(p) == "" {
-			continue
-		}
-		if _, _, found := privateOriginSkip(db, p, id, gen); found {
-			return true
-		}
-	}
-	return false
+	_, found := noteOrigin(db, str(fm["title"]), str(fm["summary"]), body, id, gen)
+	return found
 }
