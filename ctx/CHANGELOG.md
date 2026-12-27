@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.2
+
+A term that a hub keeps to itself is still caught when another line of its `HUB.md` is wrong.
+
+- A `HUB.md` can list terms that must not leave its hub, under `block:`. Before, one wrong line anywhere in the file switched that list off without a word, so a private term could reach a team hub. ctx now reads the list by itself.
+- When the mistake is in the list, or may have cut it short, `ctx place apply`, `ctx scan` and `ctx-promote` refuse every write into other team hubs until the file is corrected. The refusal and `ctx hub list` name the hub, the file and the line.
+
 ## 0.15.0
 
 A teammate's note shows who wrote it, and text a reviewer cannot see does not reach an agent.
