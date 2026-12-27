@@ -114,7 +114,7 @@ SES=share; as alice sh -ec "$(commands "$SAID")" > /dev/null 2>&1 || fail "the p
 # --- N3: Bob joins with the first command of the README on the host. Both file a note, and both see both.
 JOIN="$(git -C "$REPO" show main:README.md | awk '/^```/ { n++; next } n == 1')"
 has "$SAID" "     $JOIN" || fail "the README and ctx hub new name different lines: $JOIN / $SAID"
-SES=join; as bob sh -ec "$JOIN" > "$T/bob.out" 2>&1 || fail "Bob could not join with '$JOIN': $(cat "$T/bob.out")"
+SES=joins; as bob sh -ec "$JOIN" > "$T/bob.out" 2>&1 || fail "Bob could not join with '$JOIN': $(cat "$T/bob.out")"
 finds bob "card payment retry" "Retry a card payment twice"
 note bob payments-context "Refunds take three days" "The bank books a refund after three working days."
 [ "$RC" -eq 0 ] || fail "Bob's note did not reach the hub: $OUT"
