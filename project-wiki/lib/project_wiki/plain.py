@@ -20,6 +20,11 @@ def read_markdown(text: str, cut: Cutter, pictures) -> None:
         lines = lines[end + 1:]
     block: list[str] = []
     number = ""
+    titles: list[str] = []
+
+    def heading_at(level: int, text: str) -> None:
+        titles.extend([text] if level == 1 else [])
+        cut.heading(level, text)
 
     def flush() -> None:
         nonlocal block, number
@@ -45,10 +50,10 @@ def read_markdown(text: str, cut: Cutter, pictures) -> None:
             continue
         if heading:
             flush()
-            cut.heading(len(heading[1]), heading[2])
+            heading_at(len(heading[1]), heading[2])
         elif block and not item and re.fullmatch(r"\s{0,3}(=+|-{2,})\s*", line):
-            title, block = " ".join(block), []
-            cut.heading(1 if "=" in line else 2, title)
+            words, block = " ".join(block), []
+            heading_at(1 if "=" in line else 2, words)
         elif "|" in line and i + 1 < len(lines) and _TABLE_RULE.match(lines[i + 1]):
             flush()
             end = i + 2
@@ -67,6 +72,8 @@ def read_markdown(text: str, cut: Cutter, pictures) -> None:
             block.append(re.sub(r"^\s*(>\s?)+", "", line).lstrip() + ("  " if line.endswith("  ") else ""))
         i += 1
     flush()
+    if len(titles) == 1:
+        cut.title = titles[0]
 
 
 def _cells(row: str) -> list[str]:

@@ -1,7 +1,7 @@
 """Asked for: "turn exported Word, PDF, HTML, Excel, CSV, Markdown and text into numbered pieces; keep a
 requirement's own ID and status; keep pictures as pictures, and mark text read from one; say what could not be
-converted". The files are exports made by other programs (files/README.md). What each says was typed from the
-file as those programs show it.
+converted". files/README.md says which program exported each file, and which ones are written by hand in the shape
+of an export. What each file says was typed from the file as such a program shows it.
 """
 import unittest
 
