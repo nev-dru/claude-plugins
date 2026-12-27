@@ -43,4 +43,5 @@ if [ ! -x "$bin" ]; then
   rm -rf "$tmp"
   trap - EXIT
 fi
-exec "$bin" "$@"
+# ctx hub new names this build in the check it writes, and the build cannot know its own tag and checksums.
+CTX_PIN="$pin" exec "$bin" "$@"

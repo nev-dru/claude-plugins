@@ -537,7 +537,19 @@ func (r *requestRecord) follow(dir, into, id string, heads map[string]string) st
 // ownAhead is the range of commits a checkout of the person's own holds for its hub: on the hub's branch there and
 // not on the host's. It names the branch, not HEAD or its upstream, because the person may have another branch
 // checked out while ctx reads this, and ctx only ever pushes this one.
-func ownAhead(h Hub) string { return "origin/" + h.Branch + "..refs/heads/" + h.Branch }
+func ownAhead(h Hub) string {
+	if neverPushed(h) {
+		return "refs/heads/" + h.Branch
+	}
+	return "origin/" + h.Branch + "..refs/heads/" + h.Branch
+}
+
+// neverPushed says that h's folder knows no host yet, as one ctx hub new made before its first push. Any branch of
+// any remote counts as known: a checkout whose remote has another name must not list its whole history as waiting.
+func neverPushed(h Hub) bool {
+	refs, err := gitCmd(h.Root(), "for-each-ref", "--count=1", "refs/remotes/")
+	return err == nil && refs == ""
+}
 
 // sweepRequests brings h's requests in line with the hub's branch as last fetched, and with heads, what
 // fetchRequestHeads found on the host; nil when the caller did not ask it. A request whose commits the branch

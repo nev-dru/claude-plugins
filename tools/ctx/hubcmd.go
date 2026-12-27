@@ -17,11 +17,13 @@ var hubOut io.Writer = os.Stdout
 
 func hubCommand(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: ctx hub list | add | set | remove | draft | path | default | show")
+		return fmt.Errorf("usage: ctx hub list | new | add | set | remove | draft | path | default | show")
 	}
 	switch args[0] {
 	case "list":
 		return hubList()
+	case "new":
+		return hubNew(args[1:])
 	case "add":
 		return hubAdd(args[1:])
 	case "set":
@@ -49,7 +51,7 @@ func hubCommand(args []string) error {
 		fmt.Fprintln(hubOut, h.resolved().Root())
 		return nil
 	}
-	return fmt.Errorf("unknown hub command %q (list, add, set, remove, draft, path, default, show)", args[0])
+	return fmt.Errorf("unknown hub command %q (list, new, add, set, remove, draft, path, default, show)", args[0])
 }
 
 func hubList() error {

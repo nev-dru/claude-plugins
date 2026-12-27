@@ -1,0 +1,10 @@
+# GitLab checks every merge request, and every push to @BRANCH@.
+check-notes:
+  image: buildpack-deps:stable-scm # Debian with git and curl
+  variables:
+    GIT_DEPTH: "0" # the whole history: the check reads each commit of the change
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "@BRANCH@"
+  script:
+    - sh check-notes.sh "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"

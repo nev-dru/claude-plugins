@@ -105,18 +105,28 @@ func runScan(st scanTarget, db *sql.DB, ins []scanInput) ([]Hit, error) {
 }
 
 // scanCommand is `ctx scan --hub H (--range DIR | FILE…) [--text F]… [--plan P] [--manifest M]`: exit 0 clean,
-// 1 with hits (JSON on stdout), 2 when a check could not run (the caller refuses: fail closed).
+// 1 with hits (JSON on stdout), 2 when a check could not run (the caller refuses: fail closed). With --since it is
+// `ctx scan --range DIR --since COMMIT`, the check a hub's host runs (scanSince), with the same exit codes.
 func scanCommand(args []string, indexFlag string) (int, error) {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	hubName := fs.String("hub", "", "")
 	rangeDir := fs.String("range", "", "")
 	plan := fs.String("plan", "", "")
 	manifest := fs.String("manifest", "", "")
+	since := fs.String("since", "", "")
 	var texts multiFlag
 	fs.Var(&texts, "text", "")
 	flagArgs, files := splitArgs(fs, args)
 	if err := fs.Parse(flagArgs); err != nil {
 		return 2, err
+	}
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if given["since"] {
+		if len(given) != 2 || *rangeDir == "" || len(files) > 0 {
+			return 2, fmt.Errorf("usage: ctx scan --range DIR --since COMMIT (it reads no hub list, so it takes no --hub and no files)")
+		}
+		return scanSince(*rangeDir, *since)
 	}
 	hubs := resolvedHubs()
 	var target *Hub
@@ -185,6 +195,44 @@ func scanCommand(args []string, indexFlag string) (int, error) {
 	return 0, nil
 }
 
+// scanSince judges every commit in dir that commit since does not hold, as a push into a hub shared with a team. A
+// hub's host runs it on a computer that has no hub list and no index, so it leaves out what only the writer's own
+// computer knows: the block lists of their other hubs and the private-origin check. A since that names no commit
+// here, such as the zeros a host sends for a new branch, judges every commit.
+func scanSince(dir, since string) (int, error) {
+	revs, span := "HEAD", "every commit"
+	if since != "" && !strings.HasPrefix(since, "-") {
+		if sha, err := gitText(dir, "rev-parse", "--verify", "--quiet", since+"^{commit}"); err == nil {
+			revs, span = strings.TrimSpace(sha)+"..HEAD", "the commits since "+sha[:7]
+		}
+	}
+	// git log shows no change of a merge commit by itself: what a person typed to resolve a conflict would pass unread.
+	ins, err := commitInputs(dir, revs, "--diff-merges=remerge")
+	if err != nil {
+		return 2, err
+	}
+	st := newScanTarget(Hub{Path: dir, Visibility: "team", Format: "builtin:ctx-agent"}, nil, nil) // the format whose own block.yaml counts
+	hits, err := runScan(st, nil, ins)
+	if err != nil {
+		return 2, err
+	}
+	if len(hits) == 0 {
+		fmt.Fprintf(scanOut, "ctx scan: checked %s; nothing has to stay out of a shared hub\n", span)
+		return 0, nil
+	}
+	fmt.Fprintf(scanOut, "ctx scan: checked %s; %s must stay out of a shared hub:\n\n", span, countOf(len(hits), "piece of text", "pieces of text"))
+	for _, h := range hits {
+		fmt.Fprintf(scanOut, "  %s\n    %s (%s): %s\n    fingerprint %s\n", h.Where, h.Check, h.Rule, h.Excerpt, h.Fingerprint)
+	}
+	fmt.Fprint(scanOut, `
+Take the text out of the commit that adds it: a later commit that deletes it leaves it in the history.
+Replace a secret that was pushed, because everyone who can read the hub could copy it.
+If a piece is harmless, add this line to the message of its commit, and keep it when the request is squashed:
+  Scan-Allowed: <fingerprint> — <why it is harmless>
+`)
+	return 1, nil
+}
+
 // planAllows reads the fingerprints a plan allows; a missing plan allows nothing.
 func planAllows(path string) (map[string]bool, error) {
 	out := map[string]bool{}
@@ -244,14 +292,20 @@ func fileAt(dir, rev, path string) string {
 	return text
 }
 
-// rangeInputs reads what a push would send: each commit in origin/<branch>..HEAD, its message and the lines it
-// adds per file. Uncommitted files are not pushed; ctx-promote commit scans the files it stages. A commit's own
-// trailers carry its allows and widen confirmation, and the origin check finds a note's linked siblings by the note
-// itself, so a retry after the session folder is gone still scans correctly.
+// rangeInputs reads what a push would send: each commit in origin/<branch>..HEAD. Uncommitted files are not pushed;
+// ctx-promote commit scans the files it stages.
 func rangeInputs(dir, branch string) ([]scanInput, error) {
-	out, err := gitCmd(dir, "-c", "core.quotePath=false", "log", "--reverse", "--format=%x00%h%n%B%x01", "-p", "--unified=0", "--no-color", "--no-ext-diff", "origin/"+branch+"..HEAD")
+	return commitInputs(dir, "origin/"+branch+"..HEAD")
+}
+
+// commitInputs reads each commit of revs, its message and the lines it adds per file; logArgs go to git log. A
+// commit's own trailers carry its allows and widen confirmation, and the origin check finds a note's linked siblings
+// by the note itself, so a retry after the session folder is gone still scans correctly.
+func commitInputs(dir, revs string, logArgs ...string) ([]scanInput, error) {
+	args := []string{"-c", "core.quotePath=false", "log", "--reverse", "--format=%x00%h%n%B%x01", "-p", "--unified=0", "--no-color", "--no-ext-diff"}
+	out, err := gitCmd(dir, append(append(args, logArgs...), revs)...)
 	if err != nil {
-		return nil, fmt.Errorf("git log origin/%s..HEAD: %v: %s", branch, err, out)
+		return nil, fmt.Errorf("git log %s: %v: %s", revs, err, out)
 	}
 	var ins []scanInput
 	gens := map[string][]string{}

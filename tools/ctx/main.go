@@ -23,7 +23,9 @@ func usage() {
   ctx sync [--check | --from DIR] [--hub H]... [--no-views] [--background]
   ctx place signals [items.json] | apply [plan.json] [--dir HUB=DIR]... | session | cleanup
   ctx scan --hub H (--range DIR | FILE...) [--text FILE]... [--plan P] [--manifest M]
+  ctx scan --range DIR --since COMMIT
   ctx hub list | path NAME | show NAME [--json | --field F] | draft NAME [--accept | --commit DIR] | default NAME|none | remove NAME [--force] | set NAME key=value...
+  ctx hub new <folder> [--address <git address>] [--publish push|request] [--name N]
   ctx hub add <git-url|path> [--name N] [--editable] [--path DIR] [--visibility private|team] [--confirm C] [--vectors|--no-vectors] [--format F]
   ctx hub add --query 'CMD {q}' [--get 'CMD {id}'] --map id=FIELD,title=FIELD[,summary=FIELD,path=FIELD] --name N
   ctx report [--today] [--json] [--session current] [--export PATH]

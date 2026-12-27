@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.0
+
+You can start a hub your team shares with one command, and a teammate joins it from one line.
+
+- New: `ctx hub new <folder>`, and `/ctx:hub new`. It asks for the git address your team will use and whether notes arrive by push or by request. Then it writes `HUB.md`, a `README.md` that opens with the line that joins the hub, and a check for GitLab and GitHub. It commits the files and registers the folder as an editable hub.
+- It makes no repository on a host and pushes nothing: it prints the two git commands that share the folder. It overwrites no file, and it runs only when you ask for it.
+- The check runs `ctx scan` on every change of the hub, so a note pushed without ctx is checked too. It fails on secrets, on characters nobody can see and on paths of one person's own folder.
+- New: `ctx scan --range DIR --since COMMIT`, which the check runs. It judges every commit after `COMMIT` and needs no hub list and no index.
+- Until a new hub's first push, `ctx pending` and `ctx status` list what is only in its folder, with the command that pushes it. `ctx-promote` leaves that first push to you.
+- The README says how a repository can offer the plugin to everyone who works in it.
+
 ## 0.16.2
 
 A hub that gets its own `HUB.md` after you added it is read by that file, and what your accepted draft kept private stays private.

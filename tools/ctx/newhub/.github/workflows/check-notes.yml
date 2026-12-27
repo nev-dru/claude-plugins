@@ -1,0 +1,22 @@
+# GitHub checks every pull request, and every push to @BRANCH@.
+name: check notes
+on:
+  pull_request:
+  push:
+    branches: ["@BRANCH@"]
+permissions:
+  contents: read
+jobs:
+  check-notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history: the check reads each commit of the change
+          persist-credentials: false
+      - run: sh check-notes.sh "$BASE"
+        env:
+          # A pull request is checked out merged into its target, and the target is that merge's first parent.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          # Set this repository variable when your team serves the ctx builds from its own host.
+          CTX_DOWNLOAD_BASE: ${{ vars.CTX_DOWNLOAD_BASE }}

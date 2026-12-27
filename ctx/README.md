@@ -28,6 +28,49 @@ A hub's `HUB.md` says where its notes go. When a hub gets one after you added it
 
 ctx has no sign-in of its own. It runs git, so it reaches a hub with the access git already has: an SSH key, or a credential helper for an `https` address. When git is refused, ctx names the host, as in `git's own sign-in for gitlab.com is missing, or it cannot read this repository`, and `git ls-remote <address>` shows what git itself answers. Sign git in to that host, then start a new session or run `ctx hub add` again.
 
+## Start a shared hub
+
+One person starts the hub. Ask for `/ctx:hub new`, or run:
+
+```
+ctx hub new <folder>
+```
+
+It asks two things: the git address your team will join the hub at (the repository may not exist yet), and whether notes arrive by direct push or by request. `--address <address>` and `--publish push|request` answer them ahead. Then it writes these files into the folder, commits them, and registers the folder on your computer as an editable hub:
+
+| File | What it is for |
+|---|---|
+| `HUB.md` | Where each kind of note goes, one file per note, and how notes arrive. Fill in its **What belongs here** section: an agent reads it to pick a hub for a note. |
+| `README.md` | Opens with the line a teammate runs to join, then the plugin's install. |
+| `check-notes.sh`, `.gitlab-ci.yml`, `.github/workflows/check-notes.yml` | The check that GitLab or GitHub runs on every change, so a note pushed without ctx is checked too. |
+
+ctx makes no repository on a host and pushes nothing. It prints the two git commands that share the folder, for you to run once the empty repository exists. The folder can also be your clone of an empty project: ctx then uses the clone's branch and address, and only the push is left. It never overwrites a file.
+
+**What the check does.** It downloads the ctx build your plugin carries from this repository's public releases, compares it with a checksum kept in the hub, and runs `ctx scan` on every commit of the change. It fails on secrets, on characters nobody can see and on paths of one person's own folder. When a finding is harmless, a `Scan-Allowed:` line in the commit's message clears it; the log prints the line to add. For a request, the check runs before the merge. For a direct push, it runs after the note is on the branch: it reports the note and removes nothing.
+
+**To hold everyone to requests, protect the branch on the host.** `publish: request` is a rule that only ctx follows, and a plain `git push` ignores it. Make the first push before you protect the branch. On GitHub's free plan a branch can be protected only in a public repository.
+
+### Offer the plugin to everyone in a repository
+
+A repository your team already works in can carry the plugin. Commit this in its `.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "nev-dru": { "source": { "source": "github", "repo": "nev-dru/claude-plugins" } }
+  },
+  "enabledPlugins": { "ctx@nev-dru": true }
+}
+```
+
+The settings turn the plugin on for the repository and install nothing: until a teammate installs it, Claude Code lists it as enabled there but not installed. They cannot name your hub either. So put the command that does both into the repository's own README. Each teammate runs it once in a shell, inside the repository:
+
+```
+claude plugin install ctx --marketplace nev-dru/claude-plugins --scope project --config hub_address=<your hub's address>
+```
+
+It needs Claude Code 2.1.292 or later. Their next session there joins the hub. Claude Code's page on [plugins per repository](https://code.claude.com/docs/en/plugins/org#require-plugins-per-repository) says more about these settings.
+
 ## How the model learns the hub exists
 
 Installing the plugin is enough; no AGENTS.md line is needed. On the first prompt of every session (and again after a compaction) the mod adds one line to the model's context: `Team knowledge hub (ctx): 15 active entries — rumba 7, … Other hubs on this machine: personal 4 · claude-memory 60 · repo-docs 24 · claude-docs (query) …`. It is built from `ctx status`, so it stays current as the hub grows, and costs about 60 tokens per session. Later prompts that ask about the hub, conventions, decisions or "how do we …" get a one-line search hint.
@@ -121,7 +164,7 @@ After your confirm, `ctx-promote` publishes by the hub's rule:
 
 - It pushes to `main` when the host accepts that.
 - When the host refuses the push as protected, it pushes your commit to a branch of your own, `ctx/<your name>/<date>-<title>`, and opens a request for it.
-- A hub can ask for requests from the start: `publish: request` in its `HUB.md`. Then `main` is never tried. The default, without a `publish` line, is to push. Any value but `push` and `request`, or a `publish` line with no value, stops the push, and a mistake in another line of the file does not switch the rule off.
+- A hub can ask for requests from the start: `publish: request` in its `HUB.md`, which `ctx hub new` writes when you answer `request`. Then `main` is never tried. The default, without a `publish` line, is to push. Any value but `push` and `request`, or a `publish` line with no value, stops the push, and a mistake in another line of the file does not switch the rule off.
 
 How the request opens depends on the host. ctx reads which host it is from the host's own answer to the push, not from the hub's address, so a GitLab or GitHub of your own works the same way.
 
@@ -160,21 +203,21 @@ Some characters draw nothing on a screen and can still carry text to a model: ze
 
 ## Skills
 
-- `/ctx:hub` — add, list, change or remove hubs (repos, folders, local search tools)
+- `/ctx:hub` — add, list, change or remove hubs (repos, folders, local search tools); `/ctx:hub new` starts one for a team
 - `/ctx:search` — the search loop (`ctx search` → `ctx get` → section), with the rule to flag false entries with evidence.
 - `/ctx:promote <lesson>` — route one lesson; a hub entry is committed and pushed straight to main (undo with `git revert`), or put in a request where the hub takes no direct push.
 - `/ctx:promote` (no argument) — review this session: lists what was used, proposes every durable lesson (no count limit; duplicates become updates), grouped by destination for you to pick, turns suspect/wrong flags into `disputed` corrections; after you confirm, commits and pushes to main, or opens a request where the hub takes no direct push. Empty is a valid result.
 
 ## CLI (on the Bash PATH inside Claude Code)
 
-`ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx pending [--hub H] [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx new KIND "title"`.
+`ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx pending [--hub H] [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx new KIND "title"` · `ctx hub new FOLDER [--address A] [--publish push|request] [--name N]` · `ctx scan --range DIR --since COMMIT`.
 
 `bin/ctx` is a shim. On first use it downloads the build that `bin/ctx.pin` names from this repository's public releases with `curl`, checks it against the checksum in that file, and keeps it under `~/.config/ctx/bin`. It uses no `gh` and no token.
 The program's source is in [`tools/ctx`](../tools/ctx) of this repository, which builds and tests it and publishes its releases.
 
 ### Serving the program from your own host
 
-A team can serve the builds from its own host, such as a GitLab package registry. Copy the files of the release that `bin/ctx.pin` names to an address of the form `<base>/<tag>/<file>`, for example `https://gitlab.example.com/api/v4/projects/42/packages/generic/ctx/ctx-0123456789ab/ctx-linux-amd64`, and set `CTX_DOWNLOAD_BASE` to the base in the environment Claude Code runs in. The shim still checks the file against the plugin's own checksum, so the host only has to serve the files.
+A team can serve the builds from its own host, such as a GitLab package registry. Copy the files of the release that `bin/ctx.pin` names to an address of the form `<base>/<tag>/<file>`, for example `https://gitlab.example.com/api/v4/projects/42/packages/generic/ctx/ctx-0123456789ab/ctx-linux-amd64`, and set `CTX_DOWNLOAD_BASE` to the base in the environment Claude Code runs in. The shim still checks the file against the plugin's own checksum, so the host only has to serve the files. The check that `ctx hub new` writes reads the same name: set `CTX_DOWNLOAD_BASE` as a CI/CD variable on GitLab, or as a repository variable on GitHub. On GitHub, use an address without a sign-in, because a repository variable is not a secret.
 
 ## Requirements
 
