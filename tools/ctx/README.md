@@ -15,6 +15,9 @@ make build    # build/ctx for this computer
 build/ctx version
 ```
 
+`ctx hub new` writes a check that names a release, which a build cannot know about itself: the plugin's shim hands it over in `CTX_PIN`.
+To run it from a build of your own, set `CTX_PIN=../../ctx/bin/ctx.pin`. The files it writes are in `newhub/`.
+
 The tests create their own git repositories and home folders in temporary directories and need only `git` on the PATH.
 
 ## Releases

@@ -1,6 +1,6 @@
 ---
 name: hub
-description: Register, inspect or change context hubs — add a git repo, a folder (an Obsidian vault, a project context repo) or a local search tool as a hub that ctx search covers; list hubs; make one editable or read-only; stop or start confirmations; remove one. Use when the user says "add this repo/folder as a hub", "register a hub", "what hubs do I have", "make <hub> editable", "stop asking me before writing to <hub>" or "remove <hub>".
+description: Start, register, inspect or change context hubs — start a new hub a team shares; add a git repo, a folder (an Obsidian vault, a project context repo) or a local search tool as a hub that ctx search covers; list hubs; make one editable or read-only; stop or start confirmations; remove one. Use when the user says "start a shared hub", "make a hub for my team", "add this repo/folder as a hub", "register a hub", "what hubs do I have", "make <hub> editable", "stop asking me before writing to <hub>" or "remove <hub>".
 allowed-tools: Bash(ctx hub *) Bash(ctx search *) Bash(ctx sync *) Bash(ctx-promote *) Read
 ---
 1. `ctx hub list` first, so you know which names are taken and what exists.
@@ -12,8 +12,13 @@ allowed-tools: Bash(ctx hub *) Bash(ctx search *) Bash(ctx sync *) Bash(ctx-prom
    - When the hub gets its own HUB.md later, `ctx sync` reads the hub by it, and `ctx hub draft <name>` is refused: there is nothing to accept. If `ctx hub list` says that terms `still may not leave hub <name>`, the user's accepted draft blocks terms the hub's HUB.md does not list. Tell the user, and edit or delete the file it names only when they ask.
    - Team hubs default to `confirm: before-sharing` (save and commit without asking, one question before pushing). Suggest `--confirm every-change` only when the user wants to pick each row.
    - Finish with `ctx search --hub <name> "<a word from the hub>"` to show it works.
-3. A local search tool (a database with a CLI that prints JSON): run the user's sample query once to see its JSON fields, then `ctx hub add --name <name> --query '<command with {q}>' --get '<command with {id}>' --map id=<field>,title=<field>,summary=<field>,path=<field>`. `{q}` and `{id}` must be whole arguments.
-4. Changing a hub: `ctx hub set <name> key=value …` — mode (read-only|editable), visibility (private|team), confirm (never|before-sharing|every-change), vectors (true|false), exclude (comma-separated globs), branch, timeout.
-5. Removing: `ctx hub remove <name>`. If it refuses because of unpushed or uncommitted work, tell the user what is at stake; pass `--force` only when they say so. A hub at the user's own path is never deleted, only unregistered. When the hub is the plugin's Shared hub address, the next session registers it again unless the user clears the setting too with `/plugin configure ctx@nev-dru`.
-6. Where personal items with no matching hub go: `ctx hub default <name|none>` (default: personal).
+3. A new hub for a team (`/ctx:hub new`), only when the user asks for one. Never suggest it.
+   - Ask in one question for what they have not said: the folder; the git address the team will use (the repository may not exist yet); whether notes arrive by push or by request (a review first); and what belongs in the hub.
+   - `ctx hub new <folder> --address <git-address> --publish push|request [--name <short-name>]`. It writes HUB.md, README.md and the check GitLab and GitHub run, commits them and registers the folder. It overwrites nothing: when it refuses, tell the user why and let them choose.
+   - Put the user's own words under "What belongs here" in `<folder>/HUB.md`, and one line about the hub after `description:`. Show both, then `git -C <folder> commit -m "hub: say what belongs here" HUB.md`.
+   - Give the user the git commands and the join line exactly as printed. Making the repository and the first push are theirs: do neither unless they ask you to.
+4. A local search tool (a database with a CLI that prints JSON): run the user's sample query once to see its JSON fields, then `ctx hub add --name <name> --query '<command with {q}>' --get '<command with {id}>' --map id=<field>,title=<field>,summary=<field>,path=<field>`. `{q}` and `{id}` must be whole arguments.
+5. Changing a hub: `ctx hub set <name> key=value …` — mode (read-only|editable), visibility (private|team), confirm (never|before-sharing|every-change), vectors (true|false), exclude (comma-separated globs), branch, timeout.
+6. Removing: `ctx hub remove <name>`. If it refuses because of unpushed or uncommitted work, tell the user what is at stake; pass `--force` only when they say so. A hub at the user's own path is never deleted, only unregistered. When the hub is the plugin's Shared hub address, the next session registers it again unless the user clears the setting too with `/plugin configure ctx@nev-dru`.
+7. Where personal items with no matching hub go: `ctx hub default <name|none>` (default: personal).
 Never edit ~/.config/ctx/hubs.yaml by hand; the commands validate it.

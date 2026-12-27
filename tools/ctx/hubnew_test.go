@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // These tests come from the goal of ctx hub new: a person starts a hub their team shares with one command, and a
@@ -163,6 +165,24 @@ func TestHubNewTakesTheCloneOfAnEmptyProject(t *testing.T) {
 	}
 	if want := "ctx hub add https://gitlab.example.com/acme/payments-context.git --editable --branch trunk\n"; !strings.Contains(out.String(), want) {
 		t.Errorf("not printed: %s in\n%s", want, out)
+	}
+	var gitlab map[string]struct {
+		Rules []struct {
+			If string `yaml:"if"`
+		} `yaml:"rules"`
+	}
+	b, _ := os.ReadFile(filepath.Join(folder, ".gitlab-ci.yml"))
+	if err := yaml.Unmarshal(b, &gitlab); err != nil || len(gitlab["check-notes"].Rules) != 2 || !strings.HasSuffix(gitlab["check-notes"].Rules[1].If, `== "trunk"`) {
+		t.Errorf("GitLab checks a push to trunk: %+v %v", gitlab, err)
+	}
+	var github struct {
+		On struct {
+			Push struct{ Branches []string }
+		}
+	}
+	b, _ = os.ReadFile(filepath.Join(folder, ".github", "workflows", "check-notes.yml"))
+	if err := yaml.Unmarshal(b, &github); err != nil || !slices.Equal(github.On.Push.Branches, []string{"trunk"}) {
+		t.Errorf("GitHub checks a push to trunk: %+v %v", github, err)
 	}
 	registry, _ := os.ReadFile(hubsPath())
 	if strings.Contains(out.String()+tree(t, folder)+string(registry), "glpat") {
