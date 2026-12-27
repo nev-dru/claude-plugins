@@ -72,6 +72,31 @@ class Saving(WikiTest):
         self.assertNotIn("check again", said)
         self.assertIn(f"rollout, version 1: not read yet: p{max(now)}\n", said)
 
+    def test_adding_a_page_again_takes_in_its_pictures_beside_its_icons(self):
+        page = self.scratch / "export/desk.html"
+        page.parent.mkdir()
+        page.write_text('<html><body><p>Bags are kept <img class="emoticon" src="tick.png" alt="(tick)"> for five days.</p><img src="shelf.png" alt="The shelf"></body></html>')
+        self.add(page)
+        self.assertEqual([p.text for p in self.pieces("desk").values()], ["Bags are kept (tick) for five days."])
+        self.copy("door-screen.png", "export/tick.png")
+        self.copy("door-screen-v2.png", "export/shelf.png")
+        self.assertIn("converted again now", self.add(page))
+        self.assertEqual({n: p.text for n, p in self.pieces("desk").items()}, {1: "Bags are kept (tick) for five days.", 2: "(tick)", 3: "The shelf"})
+
+    def test_a_saved_piece_keeps_its_words_and_the_user_is_told_why(self):
+        page = self.scratch / "bags.html"
+        page.write_text("<table><tr><td>Rule no.</td><td>REQ-21</td></tr><tr><td>Text</td><td>A bag gets a paper tag.</td></tr></table>")
+        self.add(page)
+        before = self.everything()
+        said = self.add(page, id_column="Rule no.")
+        self.assertIn("Nothing changed.\n  Converting it again now would change or drop p1-p2. Pages can rest on these", said)
+        self.assertIn("export the document anew and add that with --replaces bags.\n", said)
+        self.assertEqual(self.everything(), before)
+        page.write_text(f"{page.read_text()}<!-- exported again -->")
+        self.add(page, replaces="bags", id_column="Rule no.")
+        self.assertEqual([p.get("id") for p in self.pieces("bags").values()], ["REQ-21"])
+        self.assertNotIn("Converting", self.add(page, id_column="Rule no."))
+
     def test_a_stopped_first_save_is_completed_by_saving_again(self):
         with self.stopped_before("2026-03-02-prd-v1.md"):
             self.add("prd-v1.docx")

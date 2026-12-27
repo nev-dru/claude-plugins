@@ -73,7 +73,7 @@ A page points at a piece as `[[prd#p9]]`. The numbers stay when a newer version 
 - An old `.xls` or `.doc`, a file with a password, and any other format are saved and named as not converted. Export them again as `.xlsx`, `.docx` or PDF.
 - Struck-out words stand between `~~` marks. Where a file crosses out in a way the program cannot follow, such as an Excel rule about a cell's value, it says so. A style sheet beside an HTML page is not read. Comments and hidden text are pieces of their own, marked as such.
 - The addresses behind links are counted and not copied. The saved file has them.
-- Add a file again after you installed a newer Python, put a missing picture beside it, or want to name its ID column: it is converted anew under the same version, and its pieces keep their numbers.
+- Add a file again after you installed a newer Python, put a missing picture beside it, or want to name its ID column: it is converted anew under the same version, and its pieces keep their numbers. When that would change the words of a saved piece, the saved pieces stay, and the program says which ones and what you can do.
 
 Each saved file's page has a list "Not converted". The program lists what it notices; look at the document itself before you rest something important on a piece.
 

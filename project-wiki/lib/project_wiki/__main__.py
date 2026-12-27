@@ -80,6 +80,9 @@ def run_add(args) -> int:
 def _tell(saved: Saved) -> None:
     if saved.already:
         print(f"{saved.file}: saved already, as {saved.doc} version {saved.version}. Nothing changed.")
+        if saved.kept:
+            print(f"  Converting it again now would change or drop {saved.kept}. Pages can rest on these, so the saved pieces stay as they are. "
+                  f"If you want the new ones, export the document anew and add that with --replaces {saved.doc}.")
         print("\n".join(f"  Still not converted: {note}" for note in saved.notes))
         return
     how = f"saved already, as {saved.doc} version {saved.version}, and converted again now" if saved.again else f"saved as {saved.doc} version {saved.version}"

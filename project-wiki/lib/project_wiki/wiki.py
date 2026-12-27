@@ -112,6 +112,7 @@ class Saved:
     changes: Changes | None = None
     marked: dict | None = None  # page → pointers it has to a piece that changed
     already: bool = False
+    kept: str = ""  # the pieces that converting it anew would have changed or dropped
     again: bool = False  # saved before, and converted anew now
     warnings: tuple = ()
 
@@ -285,9 +286,10 @@ class Wiki:
             return Saved(doc, version.number, file.name, already=True, notes=tuple(cut.notes) if unread_before else ())
         changes, highest = compare([p for p in old if not p.get("from_picture")], cut.pieces, self._highest(doc, old))
         named = {name for name, column in (("id", id_column), ("status", status_column)) if column}
-        only_adds = not changes.removed and all(name in ("id", "status") and (name in named or not before.get(name)) for before, _, what in changes.changed for name in what)
-        if not changes or not (only_adds or unread_before):
-            return Saved(doc, version.number, file.name, already=True)
+        lost = [p.n for p in changes.removed] + [
+            before.n for before, _, what in changes.changed if any(name not in ("id", "status") or (before.get(name) and name not in named) for name in what)]
+        if not changes or (lost and not unread_before):
+            return Saved(doc, version.number, file.name, already=True, kept=ranges(lost))
 
         self._carry_picture_text(old, cut.pieces, changes)
         self._save_pictures(doc, version.number, cut.pieces, old, Path(version.facts["file"]).name)
