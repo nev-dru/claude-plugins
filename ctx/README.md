@@ -22,6 +22,8 @@ A hub is a git repository of notes, on GitHub, GitLab or any other host git can 
 - The setting carries only the address. For a hub whose branch is not `main`, or one you want under another name, run `ctx hub add <address> --branch <name> --editable` (or `--name <name>`) yourself; the next session finds it registered and leaves it as it is.
 - `ctx hub remove <name>` takes a hub off this computer. When it is the plugin's **Shared hub address**, clear the setting too with `/plugin configure ctx@nev-dru`, or the next session registers it again.
 
+A hub's `HUB.md` says where its notes go. When a hub gets one after you added it, ctx reads the hub by that file from the sync that brings it, and files notes there if you added the hub with `--editable`. If you had accepted a draft `HUB.md` for the hub, the hub's own file takes its place. A term that only your draft lists under `block:` still may not leave the hub: `ctx hub list` says so and names the file to edit or delete when you want to let it go. A hub you set to `format=plain` stays as you set it, and `ctx hub list` prints the command that reads it by its `HUB.md`.
+
 `ctx hub list` shows the hubs on this computer, and `ctx search "<words>"` covers all of them.
 
 ctx has no sign-in of its own. It runs git, so it reaches a hub with the access git already has: an SSH key, or a credential helper for an `https` address. When git is refused, ctx names the host, as in `git's own sign-in for gitlab.com is missing, or it cannot read this repository`, and `git ls-remote <address>` shows what git itself answers. Sign git in to that host, then start a new session or run `ctx hub add` again.

@@ -105,6 +105,11 @@ func hubList() error {
 		for _, b := range badPatterns(l) {
 			fmt.Fprintln(hubOut, "⚠ block pattern in "+h.Name+"'s HUB.md does not compile (writes into team hubs are refused): "+b)
 		}
+		for _, line := range []string{keptTermsLine(h), unusedSpecLine(h)} {
+			if line != "" {
+				fmt.Fprintln(hubOut, line)
+			}
+		}
 	}
 	return nil
 }
@@ -411,6 +416,15 @@ func hubDraft(args []string) error {
 	if h == nil {
 		return fmt.Errorf("no hub named %s", pos[0])
 	}
+	// Accepting one now would replace an accepted draft whose block terms still count, and the next sync would drop it
+	// for the hub's own file.
+	if r := h.resolved(); ownSpecPath(r) != "" {
+		how := ""
+		if r.Format == "plain" || r.Format == "builtin:ctx-agent" {
+			how = "; to read the hub by it: ctx hub set " + r.Name + " format=hub"
+		}
+		return fmt.Errorf("hub %s takes no draft: it has its own HUB.md (%s)%s", r.Name, ownSpecPath(r), how)
+	}
 	if *commit != "" {
 		return hubDraftCommit(h, *commit)
 	}
@@ -430,7 +444,7 @@ func hubDraft(args []string) error {
 	if _, err := parseHubSpec(string(b)); err != nil {
 		return fmt.Errorf("the draft does not parse; fix %s first: %w", draft, err)
 	}
-	if err := os.Rename(draft, filepath.Join(hubsDir(), h.Name+".HUB.md")); err != nil {
+	if err := os.Rename(draft, acceptedSpecPath(h.Name)); err != nil {
 		return err
 	}
 	h.Format = "local"
@@ -440,7 +454,7 @@ func hubDraft(args []string) error {
 	if _, err := syncHubs(syncOpts{Force: true, Wait: true, NoVectors: true}); err != nil {
 		return err
 	}
-	fmt.Fprintf(hubOut, "hub %s now reads with its HUB.md (kept at %s)\n", h.Name, filepath.Join(hubsDir(), h.Name+".HUB.md"))
+	fmt.Fprintf(hubOut, "hub %s now reads with its HUB.md (kept at %s)\n", h.Name, acceptedSpecPath(h.Name))
 	return nil
 }
 
@@ -525,7 +539,7 @@ func hubDraftCommit(h *Hub, checkout string) error {
 	if r.Mode != "editable" {
 		return fmt.Errorf("hub %s is read-only", r.Name)
 	}
-	src := filepath.Join(hubsDir(), r.Name+".HUB.md")
+	src := acceptedSpecPath(r.Name)
 	if r.Format != "local" || !fileExists(src) {
 		return fmt.Errorf("hub %s has no accepted draft (ctx hub draft %s --accept first)", r.Name, r.Name)
 	}

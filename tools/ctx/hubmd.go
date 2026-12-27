@@ -166,12 +166,24 @@ func (s *HubSpec) kindFor(rel string) string {
 	return best
 }
 
+// acceptedSpecPath is the draft HUB.md the person accepted for a hub. It stays after the hub has its own HUB.md while
+// it holds a block term that file does not (adoptOwnSpec).
+func acceptedSpecPath(name string) string { return filepath.Join(hubsDir(), name+".HUB.md") }
+
+// ownSpecPath is the HUB.md in the hub's folder, or "" when there is none.
+func ownSpecPath(h Hub) string {
+	if root := h.Root(); root != "" && fileExists(filepath.Join(root, "HUB.md")) {
+		return filepath.Join(root, "HUB.md")
+	}
+	return ""
+}
+
 // hubSpecPath is where a hub's HUB.md is read from: the hub root, or ctx's local copy for an accepted
 // (format local) or pending (format draft) draft.
 func hubSpecPath(h Hub) string {
 	switch h.Format {
 	case "local":
-		return filepath.Join(hubsDir(), h.Name+".HUB.md")
+		return acceptedSpecPath(h.Name)
 	case "draft":
 		return filepath.Join(hubsDir(), h.Name+".draft.HUB.md")
 	}
