@@ -390,12 +390,53 @@ func whyNotWritable(h Hub) string {
 	switch {
 	case h.Mode != "editable":
 		return "read-only"
+	case (h.Format == "draft" || h.Format == "local") && ownSpecPath(h) != "":
+		return "its HUB.md is new here: run ctx sync"
+	case h.Format == "plain" && ownSpecPath(h) != "":
+		return "ctx reads it as plain, not by its own HUB.md: run ctx hub set " + h.Name + " format=hub"
 	case h.Format == "local":
 		return "its HUB.md is only local: run ctx hub draft " + h.Name + " --commit <checkout>"
 	case h.Format == "plain" || h.Format == "draft":
 		return "no HUB.md says where notes go: accept a draft first (ctx hub draft " + h.Name + ")"
 	}
 	return "format " + h.Format + " takes no writes"
+}
+
+// unusedSpecLine says how to read a hub by its own HUB.md when its format does not: the person set it to plain, or it
+// was added in the older team layout. Such a layout works without the file, which may hold only a block list or a
+// publish rule, so there the line needs a file that says where notes go. "" when there is nothing to say.
+func unusedSpecLine(h Hub) string {
+	if h.Format != "plain" && h.Format != "builtin:ctx-agent" || ownSpecPath(h) == "" {
+		return ""
+	}
+	byFile := h
+	byFile.Format = "hub"
+	if spec := hubSpecQuiet(byFile); h.Format != "plain" && (spec == nil || len(spec.Notes) == 0) {
+		return ""
+	}
+	return fmt.Sprintf("hub %s has its own HUB.md, and ctx reads the hub as %s: only the file's block list and publish rule count. To read the hub by the file: ctx hub set %s format=hub", h.Name, h.Format, h.Name)
+}
+
+// keptTermsLine names what ctx still blocks of a draft that the hub's own HUB.md replaced, and where to change it. It
+// gives a number and no term, because the terms are private. "" when there is nothing to say.
+func keptTermsLine(h Hub) string {
+	if h.Format == "local" { // the draft is what ctx reads the hub by
+		return ""
+	}
+	own, err := ownBlockList(h)
+	if err != nil {
+		return ""
+	}
+	kept, err := draftOnlyTerms(h, own)
+	if err != nil || len(kept) == 0 {
+		return ""
+	}
+	them := "it"
+	if len(kept) > 1 {
+		them = "them"
+	}
+	return fmt.Sprintf("%s still may not leave hub %s: the draft you accepted lists %s, and the hub's own HUB.md does not. To change that, edit or delete %s",
+		countOf(len(kept), "term", "terms"), h.Name, them, acceptedSpecPath(h.Name))
 }
 
 // defaultHub resolves default_hub: unset means personal when it is registered and writable; "none" disables

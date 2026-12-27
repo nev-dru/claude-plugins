@@ -187,27 +187,47 @@ func hubSpecQuiet(h Hub) *HubSpec {
 	return s
 }
 
-// hubBlockList is the terms a hub's HUB.md says must not leave it (hub routing spec §4.3), also when another line of
-// the file is wrong. The format does not matter: it is set when the hub is added, and a HUB.md can reach the hub later.
-// Its error names the file to correct and never a term, because the terms are private.
+// hubBlockList is the terms that must not leave a hub: those its own HUB.md lists (hub routing spec §4.3) and those
+// only the person's accepted draft does. Its error names the file to correct and never a term, because the terms are
+// private.
 func hubBlockList(h Hub) ([]string, error) {
-	fail := func(format string, args ...any) ([]string, error) {
-		return nil, fmt.Errorf("the terms that must not leave hub %s cannot be read: "+format, append([]any{h.Name}, args...)...)
+	own, err := ownBlockList(h)
+	if err != nil {
+		return nil, err
 	}
-	var accepted []string
-	if h.Format == "local" { // the person's accepted draft counts until a sync replaces it with the hub's own HUB.md
-		p := hubSpecPath(h)
-		b, err := os.ReadFile(p)
-		if err != nil && !os.IsNotExist(err) {
-			return fail("%w", err)
-		}
-		if accepted, err = blockListOf(string(b)); err != nil {
-			return fail("correct %s: %w", p, err)
-		}
+	kept, err := draftOnlyTerms(h, own)
+	return append(own, kept...), err
+}
+
+func unreadableList(h Hub, format string, args ...any) error {
+	return fmt.Errorf("the terms that must not leave hub %s cannot be read: "+format, append([]any{h.Name}, args...)...)
+}
+
+// draftOnlyTerms is the block terms of the person's accepted draft that own, the list of the hub's own HUB.md, does not
+// hold. They count in every format: the person took none of them back when the hub got its own file.
+func draftOnlyTerms(h Hub, own []string) ([]string, error) {
+	p := acceptedSpecPath(h.Name)
+	b, err := os.ReadFile(p)
+	if os.IsNotExist(err) {
+		return nil, nil
 	}
+	if err != nil {
+		return nil, unreadableList(h, "%w", err)
+	}
+	l, err := blockListOf(string(b))
+	if err != nil {
+		return nil, unreadableList(h, "correct %s: %w", p, err)
+	}
+	return slices.DeleteFunc(l, func(term string) bool { return slices.Contains(own, term) }), nil
+}
+
+// ownBlockList is the terms a hub's own HUB.md says must not leave it, also when another line of the file is wrong. The
+// format does not matter: a hub that ctx does not read by its HUB.md can hold one.
+func ownBlockList(h Hub) ([]string, error) {
+	fail := func(format string, args ...any) ([]string, error) { return nil, unreadableList(h, format, args...) }
 	root := h.Root()
 	if root == "" { // a search tool or the code roots: no folder of its own
-		return accepted, nil
+		return nil, nil
 	}
 	p, managed := filepath.Join(root, "HUB.md"), h.Git != "" && h.Path == ""
 	b, err := os.ReadFile(p)
@@ -219,7 +239,7 @@ func hubBlockList(h Hub) ([]string, error) {
 			}
 			return fail("correct %s: %w", p, err)
 		}
-		return append(accepted, l...), nil
+		return l, nil
 	}
 	if !os.IsNotExist(err) {
 		return fail("%w", err)
@@ -236,11 +256,11 @@ func hubBlockList(h Hub) ([]string, error) {
 		if err != nil {
 			return fail("HUB.md is not in %s, and the last one ctx read there is wrong (%w); %s, then correct it; %s", root, err, back, gone)
 		}
-		return append(accepted, l...), nil
+		return l, nil
 	case !os.IsNotExist(err):
 		return fail("%w", err)
 	case dirExists(root) || previousStates()[h.Name].Notes == 0:
-		return accepted, nil
+		return nil, nil
 	}
 	return fail("its folder %s is not there, and ctx has not kept the list; %s; %s", root, back, gone)
 }

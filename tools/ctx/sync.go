@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -390,6 +391,9 @@ type syncOpts struct {
 // lockWait is how long an explicit sync waits for another one to finish.
 var lockWait = 60 * time.Second
 
+// noticeOut is where a sync tells the person that a hub now reads otherwise; stdout is for the program that ran it.
+var noticeOut io.Writer = os.Stderr
+
 // syncHubs brings hubs up to date and installs a new combined index when anything changed. While another sync
 // holds the lock it returns the installed index untouched.
 func syncHubs(o syncOpts) (*Manifest, error) {
@@ -411,9 +415,6 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 	}
 	defer unlock()
 	cleanStalePending(time.Now())
-	if hs, err := loadHubs(); err == nil {
-		promoteCommittedDrafts(hs)
-	}
 	raw, err := loadHubs()
 	if err != nil {
 		return nil, err
@@ -464,6 +465,11 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 					}
 				} else if had && p.State != "missing" && p.State != "format-error" && p.State != "pending" {
 					st.State = p.State // keep the last fetch's verdict (offline, auth, dirty …) until the next fetch
+				}
+			}
+			if (h.Format == "draft" || h.Format == "local") && ownSpecPath(h) != "" {
+				if h, err = adoptOwnSpec(h); err != nil {
+					return nil, fmt.Errorf("could not switch hub %s to its own HUB.md: %w", h.Name, err)
 				}
 			}
 			if fetchNow && h.Format == "builtin:ctx-personal" {
@@ -600,22 +606,50 @@ func hubSummary() string {
 	return strings.Join(parts, " · ")
 }
 
-// promoteCommittedDrafts switches hubs read with a local accepted HUB.md to format hub once their root holds a
-// HUB.md (it arrived with a pull or a ctx-promote push) and removes the local copy. It reports a change.
-func promoteCommittedDrafts(hs []*Hub) bool {
-	changed := false
-	for _, h := range hs {
-		if h.Format != "local" || !fileExists(filepath.Join(h.resolved().Root(), "HUB.md")) {
-			continue
-		}
-		h.Format = "hub"
-		os.Remove(filepath.Join(hubsDir(), h.Name+".HUB.md"))
-		changed = true
+// adoptOwnSpec switches a hub that ctx reads without a HUB.md, or by the draft the person accepted, to the HUB.md its
+// folder holds now: a teammate pushed it, or bin/ctx-promote pushed the draft. The accepted draft goes, unless it holds
+// a block term that file does not; then its list still counts (draftOnlyTerms). It returns the hub as it now reads.
+func adoptOwnSpec(h Hub) (Hub, error) {
+	hs, err := loadHubs() // read again: a fetch can take minutes, and the person may have changed the registry meanwhile
+	if err != nil {
+		return h, err
 	}
-	if changed {
-		saveHubs(hs)
+	raw := findHub(hs, h.Name)
+	if raw == nil {
+		return h, nil
 	}
-	return changed
+	if raw.Format != h.Format { // the person's own change, or no format in the registry
+		h.Format = raw.resolved().Format
+		return h, nil
+	}
+	wasAccepted := h.Format == "local"
+	raw.Format, h.Format = "hub", "hub"
+	if err := saveHubs(hs); err != nil {
+		return h, err
+	}
+	notice := "ctx: hub " + h.Name + " now has its own HUB.md, and ctx reads the hub by it"
+	if wasAccepted {
+		notice += " instead of the draft you accepted"
+	}
+	if writableHub(h) {
+		notice += "; notes can be filed there now"
+	}
+	fmt.Fprintln(noticeOut, notice)
+	if !wasAccepted {
+		return h, nil
+	}
+	// Last, and only when both lists can be read: until then the draft may hold the only copy of a term.
+	own, err := ownBlockList(h)
+	if err != nil {
+		return h, nil
+	}
+	if kept, err := draftOnlyTerms(h, own); err == nil && len(kept) == 0 {
+		os.Remove(acceptedSpecPath(h.Name))
+	}
+	if l := keptTermsLine(h); l != "" {
+		fmt.Fprintln(noticeOut, "ctx: "+l)
+	}
+	return h, nil
 }
 
 // cleanStalePending removes session folders untouched for 7 days: they hold raw text, secrets included.

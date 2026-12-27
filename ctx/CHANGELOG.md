@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.2
+
+A hub that gets its own `HUB.md` after you added it is read by that file, and what your accepted draft kept private stays private.
+
+- ctx reads the hub by its own `HUB.md` from the sync that brings the file. Before, a hub added without one kept answering "no HUB.md says where notes go", and the file's filing rules, `exclude` and `stale_after` were not used until you had accepted a draft you no longer needed. **A hub you added with `--editable` takes notes from then on.** `/ctx:promote` still files only what you pick.
+- When the hub's own `HUB.md` takes the place of a draft you accepted, a term that only your draft lists under `block:` still may not leave the hub. Before, the next sync deleted the draft, and the term could reach a team hub with nothing said. `ctx hub list` gives the number of such terms and the file that holds them; edit or delete that file to let them go.
+- `ctx sync` says when a hub starts to be read by its own `HUB.md`.
+- `ctx hub list` prints the command that reads a hub by its `HUB.md` when you set that hub to `format=plain`, or added it in the older team layout and the file says where notes go.
+- `ctx hub draft` is refused for a hub that has its own `HUB.md`, and names the file.
+
 ## 0.16.1
 
 A term that a hub keeps to itself is still caught when its `HUB.md` arrives late, and while the hub's folder is away.

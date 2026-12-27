@@ -86,8 +86,9 @@ func TestHubDraftCommitAndSyncSwitch(t *testing.T) {
 	if err := hubCommand([]string{"draft", "vault", "--commit", work}); err == nil {
 		t.Fatal("an existing HUB.md is never overwritten")
 	}
+	syncOnly(t, false)
 	hs, _ := loadHubs()
-	if !promoteCommittedDrafts(hs) || findHub(hs, "vault").Format != "hub" || fileExists(filepath.Join(hubsDir(), "vault.HUB.md")) {
+	if findHub(hs, "vault").Format != "hub" || fileExists(filepath.Join(hubsDir(), "vault.HUB.md")) {
 		t.Fatalf("sync switches to format hub once the hub holds a HUB.md: %+v", findHub(hs, "vault"))
 	}
 }
