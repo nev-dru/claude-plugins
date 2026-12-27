@@ -31,6 +31,11 @@
       "name": "engineering-jargon",
       "source": "./engineering-jargon",
       "description": "Steer coding agents with short engineering terms that compress whole practices into a few words: a method plus a glossary by lifecycle stage."
+    },
+    {
+      "name": "project-wiki",
+      "source": "./project-wiki",
+      "description": "One wiki folder for each project: saves every document unchanged, cuts it into numbered pieces, compares versions, and picks the work up again in a new session."
     }
   ]
 }
