@@ -6,8 +6,8 @@ Run it by hand after a change to the skill. It uses your own Claude Code sign-in
 amount in BUDGET, in US dollars. It is not part of the pull request checks, because a model's answer can change without
 a change here. `resume` and `new-version` each go on with a copy of the wiki that `start` left.
 
-Asked for: "Prove it on invented sets in each format, on resuming in a fresh session, on choosing between two similar
-projects, and on a second PRD version."
+The rule: the skill works on invented documents in each format, goes on with a project in a new session, asks when two
+similar projects could be meant, and takes in a second version of the requirements document.
 """
 import json
 import os

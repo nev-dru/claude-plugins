@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Asked for: "HUB.md in the format ctx reads ... The user can then register it with ctx hub add". The real ctx reads a
+# The rule: HUB.md is in the format ctx reads, so a wiki can be registered with "ctx hub add". Here the real ctx reads a
 # wiki the program made. ctx is built from tools/ctx, which needs Go, or is the built binary CTX_BIN names.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

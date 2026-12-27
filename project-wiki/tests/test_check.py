@@ -1,4 +1,4 @@
-"""Asked for: "a check that every page names real pieces and every quote is in its source"."""
+"""The rule: every page names real pieces, and every quote stands in the piece it names."""
 import unittest
 
 from support import WikiTest, run
@@ -59,7 +59,7 @@ class Check(WikiTest):
         self.assertIn('the quote "Let someone else collect" rests on words an AI read from a picture (door-screen#p2)', run("check", self.project)[1])
 
     def test_a_status_page_too_long_to_start_from_is_named(self):
-        # Asked for in the approved layout: STATUS.md has at most 40 lines.
+        # A new session reads STATUS.md first, so it stays short: at most 40 lines.
         (self.project / "STATUS.md").write_text("# Status\n" + "line\n" * 40)
         self.assertEqual(self.problems(), ["- STATUS.md has 41 lines. Keep it to 40: move what is settled to its own page"])
 
