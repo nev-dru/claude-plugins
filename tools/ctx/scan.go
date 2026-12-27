@@ -222,8 +222,34 @@ func draftOnlyTerms(h Hub, own []string) ([]string, error) {
 }
 
 // ownBlockList is the terms a hub's own HUB.md says must not leave it, also when another line of the file is wrong. The
-// format does not matter: a hub that ctx does not read by its HUB.md can hold one.
+// format does not matter: a hub that ctx does not read by its HUB.md can hold one. The file in the hub's folder and the
+// one its branch held at the last fetch both count, because either can hold a term the other does not: the branch one a
+// teammate pushed since, the folder one that is not pushed yet.
 func ownBlockList(h Hub) ([]string, error) {
+	l, err := folderBlockList(h)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(fetchedSpecPath(h.Name))
+	if os.IsNotExist(err) { // no git hub, or not fetched since ctx keeps this copy
+		return l, nil
+	}
+	if err != nil {
+		return nil, unreadableList(h, "%w", err)
+	}
+	branch, err := blockListOf(string(b))
+	if err != nil {
+		return nil, unreadableList(h, "correct HUB.md on %s in %s: %w", h.Branch, shownAddress(h.Git), err)
+	}
+	for _, term := range branch {
+		l = appendUnique(l, term)
+	}
+	return l, nil
+}
+
+// folderBlockList is the block list of the HUB.md in the hub's folder or, while the folder is away, of the last one ctx
+// read there.
+func folderBlockList(h Hub) ([]string, error) {
 	fail := func(format string, args ...any) ([]string, error) { return nil, unreadableList(h, format, args...) }
 	root := h.Root()
 	if root == "" { // a search tool or the code roots: no folder of its own

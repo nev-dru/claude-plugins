@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -206,7 +207,33 @@ func keepSyncedSpec(h Hub) error {
 	if err != nil && !(os.IsNotExist(err) && dirExists(root)) {
 		return nil
 	}
-	p := syncedSpecPath(h.Name)
+	return keepSpec(syncedSpecPath(h.Name), b)
+}
+
+// fetchedSpecPath is ctx's copy of the HUB.md that a git hub's branch held at the last fetch, empty when it held none.
+// The hub's folder may be on another branch, or hold changes that keep a sync from updating it.
+func fetchedSpecPath(name string) string { return filepath.Join(hubsDir(), name+".fetched.HUB.md") }
+
+// branchSpec is the HUB.md that h's branch holds in its repository as last fetched, empty when it holds none. An error
+// can mean that the host stopped answering: ctx clones without file contents, and git downloads one when it is read.
+func branchSpec(h Hub) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	cmd := gitProcess(ctx, h.Root(), "cat-file", "--batch", "--follow-symlinks")
+	cmd.Stdin = strings.NewReader("origin/" + h.Branch + ":HUB.md\n")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git cat-file: %w", err)
+	}
+	// "<id> blob <size>", then the file and one more line break. Any other first line says that there is no such file.
+	head, text, _ := bytes.Cut(out, []byte("\n"))
+	if f := strings.Fields(string(head)); len(f) != 3 || f[1] != "blob" {
+		return nil, nil
+	}
+	return text, nil
+}
+
+func keepSpec(p string, b []byte) error {
 	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, b) {
 		return nil
 	}

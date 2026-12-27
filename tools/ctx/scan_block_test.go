@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -350,7 +351,11 @@ func TestTheLastBlockListHoldsWhileTheFolderIsAway(t *testing.T) {
 			if err := os.RemoveAll(dir); err != nil {
 				t.Fatal(err)
 			}
-			check("back once without the term, then away again", "")
+			after := ""
+			if cloned { // the change is in ctx's clone alone, and the hub's branch still lists the term
+				after = "block:block-hub"
+			}
+			check("back once without the term, then away again", after)
 		})
 	}
 }
@@ -431,5 +436,155 @@ func TestAFolderThatWasNeverThereRefusesNothing(t *testing.T) {
 	syncOnly(t, false)
 	if got, err := scanInto(t, "Project Falcon ships"); got != "" || err != nil {
 		t.Errorf("%q %v", got, err)
+	}
+}
+
+// checkoutHub is a team hub and a git hub osprey without a HUB.md, whose host leaves file contents out of a clone when
+// asked, as GitHub and GitLab do. osprey is read from a checkout of the person's own, or from ctx's clone. It returns
+// the address, the clone a teammate pushes from and the hub's folder.
+func checkoutHub(t *testing.T, managed bool) (url, work, dir string) {
+	t.Helper()
+	syncHome(t, &Hub{Name: "team", Path: t.TempDir(), Visibility: "team", Format: "plain"})
+	url, work = gitOrigin(t, map[string]string{"plan.md": "# Plan\n"})
+	gitIn(t, strings.TrimPrefix(url, "file://"), "config", "uploadpack.allowFilter", "true")
+	if managed {
+		hubDo(t, "add", url, "--name", "osprey")
+		return url, work, filepath.Join(hubsDir(), "osprey")
+	}
+	dir = filepath.Join(t.TempDir(), "osprey")
+	hubDo(t, "add", url, "--name", "osprey", "--path", dir)
+	return url, work, dir
+}
+
+func TestTheListOnTheBranchHoldsWhenTheFolderCannotFollow(t *testing.T) {
+	otherBranch := func(t *testing.T, dir string) { gitIn(t, dir, "switch", "-q", "-c", "idea") }
+	dirty := func(t *testing.T, dir string) { writeFile(t, filepath.Join(dir, "plan.md"), "# Plan\nMore.\n") }
+	diverged := func(t *testing.T, dir string) { gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "mine") }
+	for _, c := range []struct {
+		name, state string
+		managed     bool
+		leave       func(t *testing.T, dir string)
+	}{
+		{"a checkout on another branch", "other-branch", false, otherBranch},
+		{"a checkout with uncommitted changes", "dirty", false, dirty},
+		{"a checkout that has diverged", "diverged", false, diverged},
+		{"a clone of ctx's own with changes", "dirty", true, dirty},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			url, work, dir := checkoutHub(t, c.managed)
+			c.leave(t, dir)
+			check := func(when, want string) {
+				t.Helper()
+				if got, err := scanInto(t, "Project Falcon ships"); got != want || err != nil {
+					t.Errorf("%s: %q %v", when, got, err)
+				}
+				if got, err := scanInto(t, "The roadmap is ready"); got != "" || err != nil {
+					t.Errorf("%s, a note without the term: %q %v", when, got, err)
+				}
+			}
+			pushFile(t, work, "HUB.md", falconHubMD)
+			syncOnly(t, true)
+			if got := hubStateOf(t, "osprey"); got != c.state || fileExists(filepath.Join(dir, "HUB.md")) {
+				t.Fatalf("the sync must leave the folder alone, or this tests nothing: %s", got)
+			}
+			check("after the sync that fetches the file", "block:block-hub")
+
+			pushFile(t, work, "HUB.md", "---\nhub: osprey\nblock: falcon\n---\n")
+			syncOnly(t, true)
+			_, err := scanInto(t, "The roadmap is ready")
+			if err == nil {
+				t.Fatal("a list that cannot be read refuses the scan")
+			}
+			for _, want := range []string{"hub osprey", "HUB.md on main in " + url, "line 3"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("want %q in: %v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "falcon") {
+				t.Errorf("the refusal shows a private term: %v", err)
+			}
+
+			pushFile(t, work, "HUB.md", "---\nhub: osprey\n---\n")
+			syncOnly(t, true)
+			check("with the term taken off the list", "")
+
+			pushFile(t, work, "HUB.md", falconHubMD)
+			syncOnly(t, true)
+			if err := os.RemoveAll(strings.TrimPrefix(url, "file://")); err != nil {
+				t.Fatal(err)
+			}
+			check("with the host out of reach", "block:block-hub")
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			syncOnly(t, true)
+			syncOnly(t, false)
+			check("with the folder gone as well", "block:block-hub")
+
+			hubDo(t, "remove", "osprey")
+			if left, _ := filepath.Glob(filepath.Join(hubsDir(), "osprey*")); len(left) != 0 {
+				t.Errorf("removing the hub leaves %v behind", left)
+			}
+		})
+	}
+}
+
+// Either file can hold a term the other does not: a teammate pushed one, and the person has not pushed theirs.
+func TestTheFolderAndTheBranchBothBlockTheirTerms(t *testing.T) {
+	_, work, dir := checkoutHub(t, false)
+	acceptDraft(t, "---\nblock: ['(?i)kestrel merger']\n---\n")
+	gitIn(t, dir, "switch", "-q", "-c", "idea")
+	pushFile(t, work, "HUB.md", "---\nblock: ['(?i)project falcon', '(?i)heron deal']\n---\n")
+	syncOnly(t, true)
+	if got, err := scanInto(t, "Project Falcon, the Heron deal and the Kestrel merger"); got != "block:block-hub,block:block-hub,block:block-hub" || err != nil {
+		t.Errorf("the branch's list and the accepted draft's: %q %v", got, err)
+	}
+	writeFile(t, filepath.Join(dir, "HUB.md"), "---\nblock: ['(?i)heron deal', '(?i)osprey plan']\n---\n")
+	for _, when := range []string{"before the next sync", "after it"} {
+		if got, err := scanInto(t, "Project Falcon, the Heron deal and the Osprey plan"); got != "block:block-hub,block:block-hub,block:block-hub" || err != nil {
+			t.Errorf("%s, each term stops the note once: %q %v", when, got, err)
+		}
+		syncOnly(t, true)
+	}
+}
+
+func TestAHubMDThatIsALinkOnTheBranchBlocksItsTerms(t *testing.T) {
+	_, work, dir := checkoutHub(t, false)
+	gitIn(t, dir, "switch", "-q", "-c", "idea")
+	if err := os.Symlink("docs/hub.md", filepath.Join(work, "HUB.md")); err != nil {
+		t.Fatal(err)
+	}
+	pushFile(t, work, "docs/hub.md", falconHubMD)
+	syncOnly(t, true)
+	if got, err := scanInto(t, "Project Falcon ships"); got != "block:block-hub" || err != nil {
+		t.Errorf("%q %v", got, err)
+	}
+}
+
+// The fetch brings no file contents, so the host can go away before git has downloaded the HUB.md.
+func TestAHostThatGoesAwayBeforeTheHubMDKeepsTheLastList(t *testing.T) {
+	_, work, dir := checkoutHub(t, false)
+	gitIn(t, dir, "switch", "-q", "-c", "idea")
+	pushFile(t, work, "HUB.md", falconHubMD)
+	syncOnly(t, true)
+	pushFile(t, work, "HUB.md", "---\nblock: ['(?i)heron deal']\n---\n")
+	path := os.Getenv("PATH")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stub, "git"), []byte("#!/bin/sh\ncase \"$*\" in *cat-file*) exit 128 ;; esac\nexec '"+git+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+path)
+	syncOnly(t, true)
+	if got, err := scanInto(t, "Project Falcon ships"); hubStateOf(t, "osprey") != "offline" || got != "block:block-hub" || err != nil {
+		t.Errorf("state %s: %q %v", hubStateOf(t, "osprey"), got, err)
+	}
+	t.Setenv("PATH", path)
+	syncOnly(t, true)
+	if got, err := scanInto(t, "Project Falcon ships after the Heron deal"); hubStateOf(t, "osprey") != "other-branch" || got != "block:block-hub" || err != nil {
+		t.Errorf("once it answers, the new list holds: state %s: %q %v", hubStateOf(t, "osprey"), got, err)
 	}
 }

@@ -121,6 +121,12 @@ var gitTimeout = 2 * time.Minute
 func gitCmd(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
+	out, err := gitProcess(ctx, dir, args...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// gitProcess is a git command that never prompts, to be run by the caller.
+func gitProcess(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	if dir != "" {
 		args = append([]string{"-C", dir}, args...)
 	}
@@ -129,8 +135,7 @@ func gitCmd(dir string, args ...string) (string, error) {
 	if os.Getenv("GIT_SSH_COMMAND") == "" {
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 	}
-	out, err := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out)), err
+	return cmd
 }
 
 // A host that hides a repository from someone it does not let in answers "not found": git prints
@@ -223,6 +228,11 @@ func fetchHub(h Hub) string {
 		return "diverged"
 	}
 	return "ok"
+}
+
+// hostAnswered says that a fetch with this outcome brought the hub's branch, also when the hub's folder was left as it is.
+func hostAnswered(state string) bool {
+	return slices.Contains([]string{"ok", "other-branch", "dirty", "diverged"}, state)
 }
 
 // fingerprint changes whenever what a hub's reader reads may have changed: the clone's HEAD, the format and
@@ -450,15 +460,21 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 			fetchNow := o.Fetch && (len(only) == 0 || only[h.Name])
 			if h.Git != "" {
 				if fetchNow {
-					if st.State = fetchHub(h); st.State == "ok" {
+					if st.State = fetchHub(h); hostAnswered(st.State) {
+						if spec, err := branchSpec(h); err != nil {
+							st.State = "offline" // it no longer answers: the last copy stays, as after a failed fetch
+						} else if err := keepSpec(fetchedSpecPath(h.Name), spec); err != nil {
+							return nil, fmt.Errorf("could not keep the HUB.md of hub %s: %w", h.Name, err)
+						}
+					}
+					if st.State == "ok" {
 						st.LastSync = now
 					}
 					// The fetch is what can show that the hub's branch holds a request's commits. Skipped while
 					// bin/ctx-promote holds the hub: it sweeps under its own lock.
 					if h.Mode == "editable" && isClone(h.Root()) {
 						var heads map[string]string
-						switch st.State {
-						case "ok", "other-branch", "dirty", "diverged": // the host answered
+						if hostAnswered(st.State) {
 							heads = fetchRequestHeads(h)
 						}
 						if unlock, err := hubLockWithin(h.Name, 0); err == nil {
