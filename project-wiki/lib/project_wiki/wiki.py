@@ -112,6 +112,7 @@ class Saved:
     changes: Changes | None = None
     marked: dict | None = None  # page → pointers it has to a piece that changed
     already: bool = False
+    again: bool = False  # saved before, and converted anew now
     warnings: tuple = ()
 
 
@@ -211,7 +212,9 @@ class Wiki:
         for found in versions.values():
             for version in found:
                 if version.facts.get("sha256") == mark:
-                    return Saved(version.doc, version.number, file.name, already=True)
+                    if version is not found[-1]:
+                        return Saved(version.doc, version.number, file.name, already=True)
+                    return self._convert_again(version, file, id_column, status_column)
 
         cut = convert(file, id_column, status_column)
         doc = replaces or doc or document_name(file.name)
@@ -219,7 +222,8 @@ class Wiki:
             raise Problem(f"--replaces {replaces}: there is no such document. Saved documents: {', '.join(sorted(versions)) or 'none yet'}.")
         if not replaces:
             self._is_new(file, doc, another, versions, cut.pieces)
-            taken = {p.stem.lower() for p in self.folder.rglob("*.md")}
+            # Pieces without a page under sources/ are what a stopped save left. Saving the file again takes their place.
+            taken = {p.stem.lower() for p in self.folder.rglob("*.md") if p.parent != self.folder / "pieces" or p.stem in versions}
             if doc in taken and document_name(file.name) == doc:
                 doc = f"{doc}-{origin}"  # "glossary.html" next to the wiki's own glossary.md
             if doc in taken:
@@ -269,6 +273,34 @@ class Wiki:
         what = f", changed since version {number - 1}: {len(changes.added)} added, {len(changes.changed)} changed, {len(changes.removed)} removed" if earlier else ""
         self.log(f"Saved [[{page.stem}]]: {count_of(len(cut.pieces), 'piece')} from {origin}{what}" + (f"; to check again: {', '.join(marked)}" if marked else ""))
         return Saved(doc, number, file.name, len(cut.pieces), tuple(cut.notes), changes if earlier else None, marked, warnings=tuple(warnings))
+
+    def _convert_again(self, version: Version, file: Path, id_column: str, status_column: str) -> Saved:
+        """The same file added once more: a newer Python can read it now, a picture lies beside it now, or a column is named now.
+
+        Pages rest on the saved pieces, so a conversion that would lose or alter the words of one is not taken over.
+        """
+        doc, old, cut = version.doc, self.pieces(version.doc), convert(file, id_column, status_column)
+        unread_before, unread_now = (pieces[0].get("kind") == NOT_CONVERTED for pieces in (old, cut.pieces))
+        if unread_now:
+            return Saved(doc, version.number, file.name, already=True, notes=tuple(cut.notes) if unread_before else ())
+        changes, highest = compare([p for p in old if not p.get("from_picture")], cut.pieces, self._highest(doc, old))
+        named = {name for name, column in (("id", id_column), ("status", status_column)) if column}
+        only_adds = not changes.removed and all(name in ("id", "status") and (name in named or not before.get(name)) for before, _, what in changes.changed for name in what)
+        if not changes or not (only_adds or unread_before):
+            return Saved(doc, version.number, file.name, already=True)
+
+        self._carry_picture_text(old, cut.pieces, changes)
+        self._save_pictures(doc, version.number, cut.pieces, old, Path(version.facts["file"]).name)
+        # The page goes first here: if this is stopped, the old pieces are still whole, and adding the file again completes it.
+        text = re.sub(r"(?<=\n)## Not converted\n.*?(?=\n## |\Z)", lambda _: "\n".join(_not_converted(cut.notes)), read(version.page), count=1, flags=re.S)
+        count = len(cut.pieces)
+        for name, value in {"piece_count": count, **_read_state(_read_numbers(version.facts) & {p.n for p in cut.pieces}, count)}.items():
+            text = pages.set_property(text, name, value)
+        write(version.page, text)
+        self.write_pieces(doc, version.number, version.facts.get("title", doc), version.page, cut.pieces, highest)
+        marked = self._mark(doc, version.number, Changes(removed=changes.removed))
+        self.log(f"Converted [[{version.page.stem}]] again: {count_of(count, 'piece')}, {len(changes.added)} of them new" + (f"; to check again: {', '.join(marked)}" if marked else ""))
+        return Saved(doc, version.number, file.name, count, tuple(cut.notes), marked=marked, again=True)
 
     def _is_new(self, file: Path, doc: str, another: bool, versions, pieces: list[Piece]) -> None:
         """Refuse a file that could be a newer version of a saved one: only a person knows."""
@@ -467,10 +499,14 @@ Everything about {one_line(title)}: its documents, the requirements in them, who
 def _source_page(facts: dict, notes, changes: Changes | None) -> str:
     doc = facts["doc"]
     out = [f"# {one_line(facts['title'])}, version {facts['version']}", "", f"Its text in pieces: [[{doc}]]. The file as it came: [[{Path(facts['file']).name}]].", ""]
-    out += ["## Not converted", ""] + ([f"- {note}" for note in notes] or ["- Nothing was left out that the program noticed."]) + [""]
+    out += _not_converted(notes)
     if changes is not None:
         out += [f"## Changed since version {facts['version'] - 1}", "", *changes_text(doc, facts["version"], changes)]
     return _with_properties(facts, "\n".join(out).rstrip() + "\n")
+
+
+def _not_converted(notes) -> list[str]:
+    return ["## Not converted", "", *([f"- {note}" for note in notes] or ["- Nothing was left out that the program noticed."]), ""]
 
 
 def changes_text(doc: str, version: int, changes: Changes) -> list[str]:

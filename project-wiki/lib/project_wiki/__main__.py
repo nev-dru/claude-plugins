@@ -69,9 +69,9 @@ def run_add(args) -> int:
             try:
                 saved = wiki.add(Path(file), args.origin, doc=args.doc, replaces=args.replaces, another=args.new, title=args.title, url=args.url, day=args.date,
                                  version_name=args.their_version, id_column=args.id_column, status_column=args.status_column)
-            except Problem as problem:
+            except Exception as error:  # the files after it are saved all the same
                 failed += 1
-                print(f"{Path(file).name}: NOT SAVED. {problem}\n")
+                print(f"{Path(file).name}: NOT SAVED. {error if isinstance(error, Problem) else f'{type(error).__name__}: {error}'}\n")
                 continue
             _tell(saved)
     return 1 if failed else 0
@@ -79,9 +79,11 @@ def run_add(args) -> int:
 
 def _tell(saved: Saved) -> None:
     if saved.already:
-        print(f"{saved.file}: saved already, as {saved.doc} version {saved.version}. Nothing changed.\n")
+        print(f"{saved.file}: saved already, as {saved.doc} version {saved.version}. Nothing changed.")
+        print("\n".join(f"  Still not converted: {note}" for note in saved.notes))
         return
-    print(f"{saved.file}: saved as {saved.doc} version {saved.version}, {count_of(saved.count, 'piece')}, in pieces/{saved.doc}.md")
+    how = f"saved already, as {saved.doc} version {saved.version}, and converted again now" if saved.again else f"saved as {saved.doc} version {saved.version}"
+    print(f"{saved.file}: {how}: {count_of(saved.count, 'piece')}, in pieces/{saved.doc}.md")
     for warning in saved.warnings:
         print(f"  Warning: {warning}")
     if saved.notes:
@@ -91,11 +93,11 @@ def _tell(saved: Saved) -> None:
         print(f"  Changed since version {saved.version - 1}:\n")
         shown = "\n".join(line for line in changes_text(saved.doc, saved.version, saved.changes))
         print(shown if len(shown) < MOST_LETTERS else shown[:MOST_LETTERS].rsplit("\n", 1)[0] + "\n(cut off here; the version's page under sources/ has the whole list)")
-        if saved.marked:
-            print("Marked check_again, because they point at pieces that changed or are gone:")
-            print("\n".join(f"- {page}: {', '.join(numbers)}" for page, numbers in saved.marked.items()))
-        else:
+        if not saved.marked:
             print("No page points at a piece that changed or is gone.")
+    if saved.marked:
+        print("Marked check_again, because they point at pieces that changed or are gone:")
+        print("\n".join(f"- {page}: {', '.join(numbers)}" for page, numbers in saved.marked.items()))
     print()
 
 
@@ -121,7 +123,9 @@ def run_pieces(args) -> int:
         done.append(piece.n)
     print(f"\n{len(done)} of {len(chosen)} pieces shown." if chosen else "No such pieces." if args.only else "Every piece was read.")
     if len(done) < len(chosen):
-        print(f"Go on with: --only {chosen[len(done)].label}-{chosen[-1].label}" + (" --unread" if args.unread else ""))
+        # Not "from this one to the last": a piece that a newer version added has a high number and stands in the middle.
+        left = ranges(p.n for p in chosen[len(done):]).replace(", ", ",")
+        print(f"Go on with: project-wiki pieces {_quoted(args.project)} {doc}{f'-v{version}' if version else ''} --only {left}" + (" --unread" if args.unread else ""))
     if unread & set(done):
         print(f"When you have read them: project-wiki read {_quoted(args.project)} {doc} {ranges(unread & set(done)).replace(', ', ',')}")
     return 0

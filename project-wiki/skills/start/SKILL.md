@@ -34,7 +34,7 @@ Save each new thing before you use it. `<project>` is the project's folder.
 Read what it prints:
 
 - `NOT SAVED … newer version`: add it again with `--replaces <document>` when the user said so or the text shows it, as a higher version number on the same title does. Otherwise ask.
-- `Not converted`: tell the user what is missing and which export would bring it. Open the pictures and pages it names, and look at them yourself. Save words you read in a picture with `project-wiki picture-text "<project>" <document>#p12`, on standard input, an empty line between two pieces.
+- `Not converted`: tell the user what is missing and which export would bring it. When they changed what was in the way, such as an old Python, add the same file again. Open the pictures and pages it names, and look at them yourself. Save words you read in a picture with `project-wiki picture-text "<project>" <document>#p12`, on standard input, an empty line between two pieces.
 - `Marked check_again`: do step 3 for those pages before anything else.
 
 Then read the pieces: `project-wiki pieces "<project>" <document> --unread`, and note what you read with `project-wiki read "<project>" <document> p1-p40`. Never note a piece as read that you did not read. In a set too large to read whole, read what the task needs and say in `STATUS.md` what is unread.

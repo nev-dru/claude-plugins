@@ -1,14 +1,16 @@
-"""Asked for: "save each source unchanged with version, date and read state", and "when a newer version arrives,
-list the pieces added, changed and removed, and mark each page that rests on one check again".
+"""The rule: each source is saved unchanged with its version, date and read state. When a newer version arrives, its
+added, changed and removed pieces are listed, and each page that rests on a changed or removed one is marked.
 
 prd-v2.docx differs from prd-v1.docx by the edits that files/src/make_prd.py names, and requirements-v2.xlsx from
 requirements-v1.xlsx by those in make_requirements.py. The expected lists are typed from there.
 """
+import re
+import shlex
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
-import support
-from support import FILES, WikiTest, run
+from support import FILES, READS_PDF, WikiTest, run
 
 
 class Saving(WikiTest):
@@ -34,6 +36,80 @@ class Saving(WikiTest):
         before = self.everything()
         self.assertIn("saved already, as prd version 1", self.add("prd-v1.docx", origin="email"))
         self.assertEqual(self.everything(), before)
+
+    @unittest.skipUnless(READS_PDF, "the bundled PDF library needs Python 3.11")
+    def test_a_pdf_saved_with_an_old_python_is_converted_by_adding_it_again(self):
+        with mock.patch("project_wiki.pdf.sys", SimpleNamespace(version_info=(3, 9, 6))):
+            self.add("retention.pdf")
+            self.page("requirements/deletion.md", "The policy [[retention#p1]] says how long.")
+            self.assertIn("Still not converted: The whole file: Reading a PDF needs Python 3.11 or later, and this is 3.9.", self.add("retention.pdf"))
+        said = self.add("retention.pdf")
+        self.assertIn("retention.pdf: saved already, as retention version 1, and converted again now", said)
+        self.assertIn("- requirements/deletion.md: p1\n", said)
+        self.assertIn("RET-1", [p.get("id") for p in self.pieces("retention").values()])
+        page, = (self.project / "sources/confluence").glob("*-retention-v1.md")
+        self.assertNotIn("needs Python 3.11", page.read_text())
+        self.assertEqual((self.facts(page)["read_state"], self.facts(page)["piece_count"]), ("not read", str(len(self.pieces("retention")))))
+        self.assertIn("requirements/deletion.md:8: there is no piece retention#p1", run("check", self.project)[1])
+
+    def test_adding_a_file_again_takes_in_what_was_missing(self):
+        folder = self.copy("rollout.md", "export/rollout.md").parent
+        orders = folder / "orders.csv"
+        orders.write_text("Need,Phase\nREQ-7 open every door,Agreed\nREQ-8 count the doors,Draft\n")
+        self.add(folder / "rollout.md", orders)
+        run("read", self.project, "rollout", "all")
+        self.page("requirements/steps.md", "The first step is on 23 March [[rollout#p5]], and all doors open [[orders#p2]].")
+        before = self.pieces("rollout")
+        self.copy("door-screen.png", "export/door-screen.png")
+        self.assertIn("converted again now", self.add(folder / "rollout.md"))
+        now = self.pieces("rollout")
+        self.assertEqual({n: p.text for n, p in now.items() if n in before}, {n: p.text for n, p in before.items()})
+        self.assertEqual([p.get("kind") for n, p in now.items() if n not in before], ["picture"])
+        self.add(orders, status_column="Phase")
+        self.assertEqual([p.get("status") for p in self.pieces("orders").values()], ["", "Agreed", "Draft"])
+        status, said = run("check", self.project)
+        self.assertEqual(status, 0, said)
+        self.assertNotIn("check again", said)
+        self.assertIn(f"rollout, version 1: not read yet: p{max(now)}\n", said)
+
+    def test_a_stopped_first_save_is_completed_by_saving_again(self):
+        with self.stopped_before("2026-03-02-prd-v1.md"):
+            self.add("prd-v1.docx")
+        self.assertIn("prd-v1.docx: saved as prd version 1", self.add("prd-v1.docx"))
+        status, said = run("check", self.project)
+        self.assertEqual(status, 0, said)
+        self.assertEqual([p.name for p in (self.project / "pieces").glob("*.md")], ["prd.md"])
+
+    def test_a_long_document_is_read_to_its_end_by_the_printed_commands(self):
+        # Claude Code shows about 30,000 letters of a command's output, so a long document comes in parts.
+        def rules(numbers) -> str:
+            return "".join(f"REQ-{n}: Door {n} of the long wall opens within {n} seconds, and the screen beside it shows the steps for a borrower who has never used one.\n\n" for n in numbers)
+
+        def read_on() -> list[int]:
+            seen, command, outputs = [], ["pieces", self.project, "long", "--unread"], 0
+            while command:
+                status, said = run(*command)
+                self.assertEqual(status, 0, said)
+                self.assertLess(len(said), 30_000)
+                outputs += 1
+                seen += [int(n) for n in re.findall(r"^p(\d+)", said, re.M)]
+                noted = re.search(r"^When you have read them: project-wiki (.+)$", said, re.M)
+                self.assertEqual(run(*shlex.split(noted[1]))[0], 0)
+                onward = re.search(r"^Go on with: project-wiki (.+)$", said, re.M)
+                command = shlex.split(onward[1]) if onward else None
+            self.assertGreater(outputs, 1)
+            return seen
+
+        file = self.scratch / "long.txt"
+        file.write_text(rules(range(1, 401)))
+        self.add(file)
+        self.assertEqual(read_on(), list(range(1, 401)))
+        # The newer version has other words in every rule, and new ones in the middle, whose numbers come after all others.
+        file.write_text((rules(range(1, 301)) + rules(range(901, 911)) + rules(range(301, 401))).replace("borrower", "visitor"))
+        self.add(file, replaces="long")
+        self.assertEqual(read_on(), [*range(1, 301), *range(401, 411), *range(301, 401)])
+        page, = (self.project / "sources/confluence").glob("*-long-v2.md")
+        self.assertEqual(self.facts(page)["read_state"], "read")
 
 
 class NewerVersion(WikiTest):
@@ -67,6 +143,22 @@ class NewerVersion(WikiTest):
             "- [[requirements#p14|p14]] (LOCK-SYS-106)", "- [[requirements#p5|p5]] (LOCK-SYS-102), other status",
             "- [[requirements#p7|p7]] (LOCK-SYS-103), other text", "- [[requirements-v1#p8|p8]] (LOCK-SYS-104)"])
         self.assertIn("Other values only in Modified Date do not count as a change.", said)
+
+    def test_a_new_export_of_the_same_issues_is_no_change(self):
+        # Jira's own export for Excel is a page in HTML with the name .xls. "Updated" and "Last Viewed" are new in each one.
+        def export(updated: str) -> str:
+            rows = "".join(f"<tr><td>LOCK-{n}</td><td>{name}</td><td>To Do</td><td>{updated}</td></tr>" for n, name in ((12, "Make a code"), (13, "Tell staff")))
+            return ("<html><body><table><tr><td colspan=4>Lockers board</td></tr></table><table><tr><th>Key</th><th>Summary</th><th>Status</th><th>Updated</th></tr>"
+                    f"{rows}</table></body></html>")
+
+        first, second = self.scratch / "issues-1.xls", self.scratch / "issues-2.xls"
+        first.write_text(export("02/Mar/26 9:00 AM"))
+        second.write_text(export("09/Mar/26 8:15 AM"))
+        self.add(first, doc="issues", origin="jira")
+        said = self.add(second, replaces="issues", origin="jira")
+        self.assertIn("### Changed: 0", said)
+        self.assertIn("Other values only in Updated do not count as a change.", said)
+        self.assertEqual([p.get("id") for p in self.pieces("issues").values()][-2:], ["LOCK-12", "LOCK-13"])
 
     def test_only_a_page_on_a_changed_piece_says_check_again(self):
         self.add("prd-v1.docx")
@@ -103,7 +195,7 @@ class NewerVersion(WikiTest):
         self.assertIn("for 48 hours", said)
 
     def test_a_piece_names_the_pages_that_rest_on_it(self):
-        # Asked for: requirements, decisions and pieces under stable ids "with links both ways".
+        # Pages link to pieces only, so the way back from a piece has to be looked up.
         self.add("prd-v1.docx")
         self.page("requirements/holding-time.md", "Items stay 72 hours [[prd#p9]].")
         self.page("decisions/pilot.md", "The desk holds them, prd#p8-p9.")
@@ -142,17 +234,10 @@ class NewerVersion(WikiTest):
                 self.assertEqual([p.text for p in self.pieces("rollout").values() if p.get("from_picture")], kept)
 
     def test_a_save_that_was_stopped_is_completed_by_saving_again(self):
-        # Asked for: "stop the session and come back to it later".
+        # Work on a project stops and goes on in another session, also in the middle of a save.
         self.add("prd-v1.docx")
         self.page("requirements/holding-time.md", "Items stay 72 hours [[prd#p9]].")
-        write = support.Wiki.add.__globals__["write"]
-
-        def stopped(path, text):
-            if path.name == "2026-03-16-prd-v2.md":
-                raise KeyboardInterrupt
-            write(path, text)
-
-        with mock.patch.dict(support.Wiki.add.__globals__, {"write": stopped}), self.assertRaises(KeyboardInterrupt):
+        with self.stopped_before("2026-03-16-prd-v2.md"):
             self.add("prd-v2.docx", replaces="prd")
         self.assertEqual(run("show", self.project, "prd#p13")[0], 0, "until the save is complete, version 1 is the current one")
         self.assertIn("saving version 2 was stopped half way", run("check", self.project)[1])
