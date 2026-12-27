@@ -13,10 +13,19 @@
 # pending, with nothing discarded, until the user answers through `resolve`. `ctx status` and `ctx pending` say
 # why each commit waits and what clears it.
 #
+# Some hubs take no direct push: the hub's HUB.md says `publish: request`, or its host refuses the push because
+# the branch is protected (read from the host's own words, never from its address). The commit then goes to a
+# branch of the writer's own, ctx/<who>/<time>-<title>, and a request is opened for it: by GitLab itself through
+# git push options, by `gh pr create` on GitHub when gh is installed, and otherwise the address or the branch
+# that opens one is printed. The commit waits in that request, listed by `ctx status`, until the hub's branch
+# holds it. `push` rebases a request that no longer merges, on ctx's own branch only and never over a commit
+# someone else added to it.
+#
 #   ctx-promote start <hub>                                  → prints the checkout to write into
 #   ctx-promote commit <hub> <checkout> <message>            → scan, validate, stage the manifest's files, commit
-#   ctx-promote publish <hub> <checkout> main                → push to the hub's branch
-#   ctx-promote push <hub>                                   → retry pending (managed) or unpushed (own checkout) commits
+#   ctx-promote publish <hub> <checkout> main                → push to the hub's branch, or open a request for it
+#   ctx-promote push <hub>                                   → retry pending (managed) or unpushed (own checkout) commits,
+#                                                              and rebase this writer's requests that no longer merge
 #   ctx-promote resolve <hub> <id> top|theirs|dispute        → answer a note that changed on both sides, then push:
 #                                                              my edit on top of theirs, keep theirs and drop mine,
 #                                                              or keep theirs and add mine to it as a dispute
@@ -87,6 +96,7 @@ keep_pending() { # keep_pending <hub> <checkout> [<commit>]: save the commit (HE
   if git -C "$2" merge-base --is-ancestor "$c" "origin/$br" 2>/dev/null; then return 0; fi
   if [ -n "$(git -C "$2" branch -r --contains "$c" 2>/dev/null)" ]; then return 0; fi # on another remote branch already
   if [ -n "$(git -C "$2" for-each-ref --points-at "$c" "refs/ctx/pending/$1/")" ]; then return 0; fi # already kept
+  if [ -n "$(git -C "$2" for-each-ref --contains "$c" "refs/ctx/request/$1/")" ]; then return 0; fi # in a request
   git -C "$2" update-ref "refs/ctx/pending/$1/$(date +%Y%m%d-%H%M%S)-$$" "$c"; KEPT=new
 }
 
@@ -98,6 +108,16 @@ why() { local hub="$1"; shift; ctx pending note --hub "$hub" "$@" > /dev/null 2>
 TRIES=5 # pushes tried while the hub's branch keeps moving under them
 
 oneline() { tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; } # git pads a host's lines to the terminal's width
+said() { # said <git's output>: what the host itself said, on one line
+  printf '%s\n' "$1" | sed -n 's/^remote: *//p' | oneline
+}
+
+HOST="" # the host a refusal named: gitlab, github or other; empty while no refusal said
+protected() { # protected <the host's words>: they say the hub's branch is protected, so the commit can still reach
+  # the hub through a request. HOST comes from those words, never from the hub's address: a GitLab or a GitHub of
+  # a company's own answers under any name.
+  HOST="$(ctx pending refusal --words "$1" 2> /dev/null)" || { HOST=""; return 1; }
+}
 
 push_once() { # push_once <checkout> <branch>: one push, never forced. PUSHED is ok, moved (git saw the branch ahead
   # of this commit), refused (the host answered no) or unreachable, read from git's own report for the ref
@@ -111,9 +131,38 @@ push_once() { # push_once <checkout> <branch>: one push, never forced. PUSHED is
     *$'\t[rejected]'*) PUSHED=moved ;;
     *$'\t[remote rejected]'*)
       PUSHED=refused
-      WHY="$(printf '%s\n' "$out" | sed -n 's/^remote: *//p' | oneline)"
+      WHY="$(said "$out")"
       [ -n "$WHY" ] || WHY="${line##*$'\t'}" ;;
     *) PUSHED=unreachable; WHY="$(printf '%s\n' "$out" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$out" | tail -n 1)" ;;
+  esac
+}
+
+branch_push() { # branch_push <checkout> <branch> <target> <title> [<held>]: push HEAD to a branch of the writer's own.
+  # A title asks GitLab, through git push options, to open the merge request with the push; a host that takes no
+  # push options ends the push before it reports on the branch, and gets the same push without them. <held> is
+  # the commit the branch holds on the host as ctx left it: the push then replaces that commit and no other
+  # (--force-with-lease), so a commit someone else put on the branch is never overwritten. BPUSH is ok, changed
+  # (the branch is not as ctx left it), refused or unreachable. WHY holds the words, ANSWER all the host printed.
+  local co="$1" b="$2" target="$3" title="$4" held="${5:-}" line rc=0
+  local opts=() lease=()
+  BPUSH=ok WHY="" ANSWER=""
+  [ -z "$held" ] || lease=("--force-with-lease=refs/heads/$b:$held")
+  if [ -n "$title" ] && [ "$HOST" != github ]; then
+    opts=(-o merge_request.create -o "merge_request.target=$target" -o "merge_request.title=$title" -o merge_request.remove_source_branch)
+  fi
+  ANSWER="$(git -C "$co" push --porcelain ${lease[@]+"${lease[@]}"} ${opts[@]+"${opts[@]}"} origin "HEAD:refs/heads/$b" 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ] && [ -n "$title" ] && [ "$HOST" != github ] && ! printf '%s\n' "$ANSWER" | grep -q $'^!\t'; then
+    rc=0; ANSWER="$(git -C "$co" push --porcelain ${lease[@]+"${lease[@]}"} origin "HEAD:refs/heads/$b" 2>&1)" || rc=$?
+  fi
+  [ "$rc" -ne 0 ] || return 0
+  line="$(printf '%s\n' "$ANSWER" | grep -m1 $'^!\t' || true)"
+  case "$line" in
+    *$'\t[rejected]'*) BPUSH=changed ;;
+    *$'\t[remote rejected]'*)
+      BPUSH=refused
+      WHY="$(said "$ANSWER")"
+      [ -n "$WHY" ] || WHY="${line##*$'\t'}" ;;
+    *) BPUSH=unreachable; WHY="$(printf '%s\n' "$ANSWER" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$ANSWER" | tail -n 1)" ;;
   esac
 }
 
@@ -121,8 +170,10 @@ replay() { # replay <hub> <worktree> <tip>…: the worktree sits on the hub's br
   # it, oldest first. A conflict goes to ctx pending settle, which merges an append file itself and applies the
   # answers the user gave. A tip with a question still open is taken out again whole: STOPPED names it, ASK holds
   # the question, and the tips after it are not tried, because they may build on it. DONE lists the tips replayed.
+  # SETTLED is set when a conflict was settled, so the replayed commits differ from the tips by more than their
+  # base.
   local hub="$1" wt="$2" br tip c before rc seen=" "; shift 2; br="$(field "$hub" branch)"
-  DONE=" " STOPPED="" ASK=""
+  DONE=" " STOPPED="" ASK="" SETTLED=""
   for tip in "$@"; do
     before="$(git -C "$wt" rev-parse HEAD)"
     for c in $(git -C "$wt" rev-list --reverse "origin/$br..$tip"); do
@@ -135,6 +186,7 @@ replay() { # replay <hub> <worktree> <tip>…: the worktree sits on the hub's br
           git -C "$wt" cherry-pick --abort; git -C "$wt" reset -q --hard "$before"; STOPPED="$tip"; return 0
         fi
         [ "$rc" -eq 0 ] || { git -C "$wt" cherry-pick --abort 2> /dev/null || true; return 1; }
+        SETTLED=1
       fi
       # Nothing left to commit: the hub already holds this change, or the user's answer kept the hub's text.
       if git -C "$wt" diff --cached --quiet; then
@@ -151,6 +203,8 @@ land() { # land <hub> <worktree> <tip>…: put the tips' commits on the hub's br
   # Fetch, replay them onto the branch, scan and push; when the push fails because the branch moved meanwhile, do
   # all of it again, up to $TRIES pushes. LANDED is pushed or nothing (status 0), or moved, refused, unreachable,
   # scan or error (status 1, WHY holding the words). STOPPED, ASK and DONE are replay's, from the last try.
+  # Where the hub's HUB.md says publish: request, nothing is pushed here: LANDED is ready (status 0), with the
+  # worktree holding the commits for a branch of the writer's own.
   local hub="$1" wt="$2" br base n=0; shift 2; br="$(field "$hub" branch)"
   DONE=" " STOPPED="" ASK="" WHY="" LANDED=error
   while :; do
@@ -167,6 +221,7 @@ land() { # land <hub> <worktree> <tip>…: put the tips' commits on the hub's br
     fi
     [ "$(git -C "$wt" rev-parse HEAD)" != "$base" ] || { LANDED=nothing; return 0; }
     scan "$hub" "$wt" --range "$wt" || { LANDED=scan; return 1; }
+    [ "$(field "$hub" publish)" != request ] || { LANDED=ready; return 0; }
     push_once "$wt" "$br"
     case "$PUSHED" in
       ok) LANDED=pushed; return 0 ;;
@@ -178,6 +233,26 @@ land() { # land <hub> <worktree> <tip>…: put the tips' commits on the hub's br
     esac
     n=$((n + 1)); [ "$n" -lt "$TRIES" ] || { WHY="$TRIES tries"; LANDED=moved; return 1; }
   done
+}
+
+request() { # request <hub> <worktree> <why> [<pending refs>]: the hub takes no direct push (<why> is rule for its
+  # HUB.md, protected for its host). Push the worktree's commits to a new branch of the writer's own, open a
+  # request for it and say what happened; the request then holds what the pending refs held. REQUESTED is yes,
+  # or no with LANDED and WHY saying why, as land leaves them.
+  local hub="$1" wt="$2" reason="$3" took="${4:-}" name branch title
+  REQUESTED=no
+  name="$(ctx pending request name --hub "$hub" --dir "$wt")" || { LANDED=error; WHY="could not name a branch for the request"; return 0; }
+  IFS=$'\t' read -r branch title _ <<< "$name"
+  branch_push "$wt" "$branch" "$(field "$hub" branch)" "$title"
+  case "$BPUSH" in
+    ok) ;;
+    refused) LANDED=refused; return 0 ;;
+    unreachable) LANDED=unreachable; return 0 ;;
+    *) LANDED=error; WHY="branch $branch already exists on the host"; return 0 ;;
+  esac
+  ctx pending request open --hub "$hub" --dir "$wt" --branch "$branch" --title "$title" --why "$reason" --host "$HOST" --took "$took" <<< "$ANSWER" \
+    || { LANDED=error; WHY="pushed to branch $branch, but could not record its request"; return 0; }
+  REQUESTED=yes
 }
 
 asks() { # asks <hub>: a note changed on both sides. Print the question (JSON) for the promote skill; status 3.
@@ -197,39 +272,128 @@ held() { # held <hub>: say why a managed clone's commits were not pushed, record
   esac
 }
 
-own_push() { # own_push <hub> <checkout>: push the user's own checkout as it is. ctx never pulls or rebases it, so a
-  # branch that moved goes back to the user.
-  local hub="$1" co="$2"
-  scan "$hub" "$co" --range "$co" || die "the scan found problems (above); nothing was pushed"
-  push_once "$co" "$(field "$hub" branch)"
-  case "$PUSHED" in
-    moved) why "$hub" --reason moved; die "push rejected: the hub's branch moved; the commit stays in $co — pull there yourself, then run: ctx-promote push $hub" ;;
-    refused) why "$hub" --reason refused --detail "$WHY"; die "the host refused the push ($WHY); the commit stays in $co" ;;
-    unreachable) why "$hub" --reason unreachable --detail "$WHY"; die "could not reach the hub ($WHY); the commit stays in $co — run ctx-promote push $hub when it is reachable" ;;
+own_request() { # own_request <hub> <checkout> <why>: the hub takes no direct push. Push the checkout's unpushed
+  # commits to the one branch of the writer's own that this checkout has, which every later push updates, open a
+  # request for it and say what happened.
+  local hub="$1" co="$2" reason="$3" br name branch title held rc=0; br="$(field "$hub" branch)"
+  name="$(ctx pending request name --hub "$hub" --dir "$co" --id own)" || die "nothing was pushed for $hub"
+  IFS=$'\t' read -r branch title held <<< "$name"
+  branch_push "$co" "$branch" "$br" "$title" "$held"
+  if [ "$BPUSH" = changed ] && [ -n "$held" ]; then
+    git -C "$co" ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 2 ]; then # the branch is gone from the host, as after its request was merged or closed: start anew
+      ctx pending request forget --hub "$hub" --id own
+      name="$(ctx pending request name --hub "$hub" --dir "$co" --id own)" || die "nothing was pushed for $hub"
+      IFS=$'\t' read -r branch title held <<< "$name"
+      branch_push "$co" "$branch" "$br" "$title" "$held"
+    fi
+  fi
+  case "$BPUSH" in
+    ok) ;;
+    changed) die "branch $branch is not as ctx left it on the host, so ctx did not replace it; the commit stays in $co" ;;
+    refused) why "$hub" --reason refused --detail "$WHY"; die "the host refused the push to branch $branch ($WHY); the commit stays in $co" ;;
+    *) why "$hub" --reason unreachable --detail "$WHY"; die "could not reach the hub ($WHY); the commit stays in $co — run ctx-promote push $hub when it is reachable" ;;
   esac
-  why "$hub"
+  ctx pending request open --hub "$hub" --dir "$co" --id own --branch "$branch" --title "$title" --why "$reason" --host "$HOST" <<< "$ANSWER" \
+    || die "pushed to branch $branch, but could not record its request"
+  why "$hub"; synced "$hub"
+}
+
+own_push() { # own_push <hub> <checkout>: push the user's own checkout as it is and say what happened. ctx never pulls
+  # or rebases it, so a branch that moved goes back to the user.
+  local hub="$1" co="$2" br reason=rule; br="$(field "$hub" branch)"
+  scan "$hub" "$co" --range "$co" || die "the scan found problems (above); nothing was pushed"
+  if [ "$(field "$hub" publish)" != request ]; then
+    push_once "$co" "$br"
+    case "$PUSHED" in
+      ok) why "$hub"; synced "$hub"; echo "pushed $(git -C "$co" rev-parse --short HEAD) to $br"; return 0 ;;
+      moved) why "$hub" --reason moved; die "push rejected: the hub's branch moved; the commit stays in $co — pull there yourself, then run: ctx-promote push $hub" ;;
+      refused) protected "$WHY" || { why "$hub" --reason refused --detail "$WHY"; die "the host refused the push ($WHY); the commit stays in $co"; } ;;
+      unreachable) why "$hub" --reason unreachable --detail "$WHY"; die "could not reach the hub ($WHY); the commit stays in $co — run ctx-promote push $hub when it is reachable" ;;
+    esac
+    reason=protected
+  fi
+  own_request "$hub" "$co" "$reason"
 }
 
 synced() { [ -n "${CTX_PROMOTE_NO_SYNC:-}" ] || ctx sync --hub "$1" --no-views > /dev/null 2>&1 || true; }
 
-send_pending() { # send_pending <hub>: replay a managed clone's pending commits onto the hub's branch and push them
+refresh_requests() { # refresh_requests <hub>: bring this writer's requests in a managed clone in line with the hub's
+  # branch. Each is replayed onto the branch in a worktree of ctx's own. Nothing left to replay: the branch holds
+  # its changes, and the request is over. A conflict ctx settled, or a request recorded as no longer merging: the
+  # replayed commits replace ctx's own branch on the host. A note that changed on both sides asks, as in any
+  # replay: REQ_ASK keeps the first such question. Any other request stays as it is. SAID is set once a line told
+  # the user what happened.
+  local hub="$1" r br list id b tip state wt base n=0
+  r="$(field "$hub" root)"; br="$(field "$hub" branch)"
+  REQ_ASK="" SAID=""
+  list="$(ctx pending request list --hub "$hub" 2> /dev/null || true)"
+  [ -n "$list" ] || return 0
+  git -C "$r" fetch -q origin "$br" 2> /dev/null || return 0 # a hub that cannot be reached keeps its requests as they are
+  mkdir -p "$PROMOTE"
+  while IFS=$'\t' read -r id b tip state <&3; do
+    [ -n "$id" ] || continue
+    n=$((n + 1)); wt="$PROMOTE/$hub-request-$(date +%Y%m%d-%H%M%S)-$$-$n"
+    git -C "$r" worktree add -q --detach "$wt" "origin/$br"
+    base="$(git -C "$wt" rev-parse HEAD)"
+    if ! replay "$hub" "$wt" "$tip"; then
+      echo "ctx-promote: could not replay branch $b onto $br; its request stays as it is" >&2; SAID=1
+    elif [ -n "$STOPPED" ]; then
+      [ -n "$REQ_ASK" ] || REQ_ASK="$ASK"
+    elif [ "$(git -C "$wt" rev-parse HEAD)" = "$base" ]; then
+      ctx pending request landed --hub "$hub" --id "$id"; SAID=1
+    elif [ -n "$SETTLED" ] || [ "$state" = conflict ]; then
+      SAID=1
+      if ! scan "$hub" "$wt" --range "$wt"; then
+        echo "ctx-promote: the scan found problems (above) in branch $b; it was not pushed" >&2
+      else
+        branch_push "$wt" "$b" "$br" "" "$tip"
+        case "$BPUSH" in
+          ok) ctx pending request refreshed --hub "$hub" --dir "$wt" --id "$id" ;;
+          changed)
+            ctx pending request changed --hub "$hub" --id "$id"
+            echo "ctx-promote: branch $b is not as ctx left it on the host (someone added to it, or it is gone), so ctx did not replace it; its request stays as it is" >&2 ;;
+          *) echo "ctx-promote: could not update branch $b ($WHY); its request stays as it is" >&2 ;;
+        esac
+      fi
+    fi
+    git -C "$r" worktree remove --force "$wt"; git -C "$r" worktree prune
+  done 3<<< "$list"
+}
+
+send_pending() { # send_pending <hub>: bring a managed clone's requests up to date, then replay its pending commits
+  # onto the hub's branch and push them, or open a request for them where the hub takes no direct push
   local hub="$1" r br refs wt ref sha
   r="$(field "$hub" root)"; br="$(field "$hub" branch)"
+  refresh_requests "$hub"
   refs="$(git -C "$r" for-each-ref --sort=refname --format='%(refname)' "refs/ctx/pending/$hub/")"
-  [ -n "$refs" ] || { why "$hub"; echo "nothing pending for $hub"; exit 0; }
+  if [ -z "$refs" ]; then
+    why "$hub"
+    [ -z "$REQ_ASK" ] || { ASK="$REQ_ASK"; asks "$hub"; }
+    [ -n "$SAID" ] || echo "nothing pending for $hub"
+    exit 0
+  fi
   git -C "$r" fetch -q origin "$br" 2> /dev/null || true # land fetches again and reports a hub it cannot reach
   mkdir -p "$PROMOTE"; wt="$PROMOTE/$hub-retry-$(date +%Y%m%d-%H%M%S)-$$"
   git -C "$r" worktree add -q --detach "$wt" "origin/$br"
   # shellcheck disable=SC2086 # ref names hold no spaces
   land "$hub" "$wt" $refs || true
+  REQUESTED=no
+  if [ "$LANDED" = ready ]; then request "$hub" "$wt" rule "$DONE"
+  elif [ "$LANDED" = refused ] && protected "$WHY"; then request "$hub" "$wt" protected "$DONE"; fi
   sha="$(git -C "$wt" rev-parse --short HEAD)"
   git -C "$r" worktree remove --force "$wt"; git -C "$r" worktree prune
-  case "$LANDED" in pushed | nothing) ;; *) held "$hub" ;; esac
-  for ref in $DONE; do git -C "$r" update-ref -d "$ref"; done
-  why "$hub"
-  if [ "$LANDED" = pushed ]; then synced "$hub"; echo "pushed $sha to $br"; fi
+  if [ "$REQUESTED" = yes ]; then
+    why "$hub"; synced "$hub"
+  else
+    case "$LANDED" in pushed | nothing) ;; *) held "$hub" ;; esac
+    for ref in $DONE; do git -C "$r" update-ref -d "$ref"; done
+    why "$hub"
+    if [ "$LANDED" = pushed ]; then synced "$hub"; echo "pushed $sha to $br"; fi
+  fi
   [ -z "$STOPPED" ] || asks "$hub"
-  [ "$LANDED" = pushed ] || echo "nothing to push for $hub: $br already holds every pending change"
+  [ -z "$REQ_ASK" ] || { ASK="$REQ_ASK"; asks "$hub"; }
+  [ "$LANDED" = pushed ] || [ "$REQUESTED" = yes ] || echo "nothing to push for $hub: $br already holds every pending change"
 }
 
 cmd="${1:-}"; shift || true
@@ -269,6 +433,14 @@ case "$cmd" in
       if [ "$LANDED" = nothing ] && [ -z "$STOPPED" ]; then
         why "$HUB"; echo "nothing to push for $HUB: $BR already holds this change"; exit 0
       fi
+      REQUESTED=no
+      if [ "$LANDED" = ready ]; then request "$HUB" "$CO" rule
+      elif [ "$LANDED" = refused ] && protected "$WHY"; then request "$HUB" "$CO" protected; fi
+      if [ "$REQUESTED" = yes ]; then
+        # The request's ref holds the commit from here on, so the worktree lets go of it, as below.
+        git -C "$CO" checkout -q --detach "origin/$BR" 2> /dev/null || true
+        why "$HUB"; synced "$HUB"; exit 0
+      fi
       if [ "$LANDED" != pushed ]; then
         # The pending ref holds the commit from here on, so the worktree lets go of it: cleanup would otherwise
         # keep it a second time after a later push put it on the hub.
@@ -278,22 +450,19 @@ case "$cmd" in
         held "$HUB"
       fi
       why "$HUB"
+      synced "$HUB"
+      echo "pushed $(git -C "$CO" rev-parse --short HEAD) to $BR"
     else
       own_push "$HUB" "$CO"
-    fi
-    SHA="$(git -C "$CO" rev-parse --short HEAD)"
-    synced "$HUB"
-    echo "pushed $SHA to $BR" ;;
+    fi ;;
   push)
     [ $# -eq 1 ] || die "usage: ctx-promote push <hub>"
-    HUB="$(hubname "$1")"; BR="$(field "$HUB" branch)"; lock "$HUB"
+    HUB="$(hubname "$1")"; lock "$HUB"
     if managed "$HUB"; then
       send_pending "$HUB"
     else
       CO="$(check_co "$HUB" "$(field "$HUB" root)")"
       own_push "$HUB" "$CO"
-      synced "$HUB"
-      echo "pushed $(git -C "$CO" rev-parse --short HEAD) to $BR"
     fi ;;
   resolve)
     [ $# -eq 3 ] || die "usage: ctx-promote resolve <hub> <id> top|theirs|dispute"

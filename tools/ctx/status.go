@@ -105,10 +105,11 @@ type hubStatus struct {
 	EntriesHash string          `json:"entries_hash"`
 	Description string          `json:"description,omitempty"`
 	AppliesTo   []string        `json:"applies_to,omitempty"`
-	Pending     int             `json:"pending,omitempty"`  // commits kept under refs/ctx/pending (managed clones)
-	Unpushed    int             `json:"unpushed,omitempty"` // commits ahead of upstream (the user's checkout)
-	Drifted     int             `json:"drifted,omitempty"`  // linked copies out of step
-	Waiting     []waitingCommit `json:"waiting,omitempty"`  // each pending or unpushed commit: why it waits, what clears it
+	Pending     int             `json:"pending,omitempty"`   // commits kept under refs/ctx/pending or refs/ctx/request (managed clones)
+	Unpushed    int             `json:"unpushed,omitempty"`  // commits ahead of upstream (the user's checkout)
+	Requested   int             `json:"requested,omitempty"` // of those, the commits that wait in a request
+	Drifted     int             `json:"drifted,omitempty"`   // linked copies out of step
+	Waiting     []waitingCommit `json:"waiting,omitempty"`   // each pending or unpushed commit: why it waits, what clears it
 }
 
 func hubStatuses(db *sql.DB) []hubStatus {
@@ -223,6 +224,9 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 			for _, w := range waitingCommits(h) {
 				w.Conflicts = nil // the texts stay in ctx pending --json: the mod reads this on every prompt
 				s.Hubs[i].Waiting = append(s.Hubs[i].Waiting, w)
+				if w.Reason == "request" || w.Reason == "request-conflict" {
+					s.Hubs[i].Requested++
+				}
 			}
 			// A pending ref can hold more than one commit, and the lines below name each one.
 			if n := len(s.Hubs[i].Waiting); n > 0 && h.Path == "" {
@@ -248,9 +252,10 @@ func statusErrorJSON(msg string) []byte {
 	return append(b, '\n')
 }
 
-// pendingCount counts commits kept under refs/ctx/pending/<hub>/ in a managed clone (spec §5.4).
+// pendingCount counts the refs that keep commits for a managed clone's hub: refs/ctx/pending/<hub>/ (spec §5.4)
+// and refs/ctx/request/<hub>/.
 func pendingCount(h Hub, root string) int {
-	out, err := gitCmd(root, "for-each-ref", "--format=%(refname)", "refs/ctx/pending/"+h.Name+"/")
+	out, err := gitCmd(root, "for-each-ref", "--format=%(refname)", "refs/ctx/pending/"+h.Name+"/", requestRefs(h.Name))
 	if err != nil || out == "" {
 		return 0
 	}
@@ -300,13 +305,12 @@ func waitingLines(s statusData) []string {
 	var out []string
 	for _, h := range s.Hubs {
 		hint := " (ctx-promote push " + h.Name + ")"
-		if len(h.Waiting) > 0 {
-			hint = ""
-		}
-		if h.Pending > 0 {
+		switch {
+		case len(h.Waiting) > 0:
+			out = append(out, waitingHead(h.Name, h.Unpushed > 0, h.Waiting))
+		case h.Pending > 0:
 			out = append(out, h.Name+": "+countOf(h.Pending, "commit pending", "commits pending")+hint)
-		}
-		if h.Unpushed > 0 {
+		case h.Unpushed > 0:
 			out = append(out, h.Name+": "+countOf(h.Unpushed, "commit not pushed", "commits not pushed")+hint)
 		}
 		out = append(out, waitingText(h.Waiting)...)

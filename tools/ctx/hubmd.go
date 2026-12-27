@@ -32,7 +32,10 @@ type HubSpec struct {
 	Exclude     []string               `yaml:"exclude"`
 	Owners      []string               `yaml:"owners"`
 	Block       []string               `yaml:"block"` // terms that must not leave this hub (hub routing spec §4.3)
-	Rules       string                 `yaml:"-"`
+	// Publish is how a confirmed note reaches the hub's branch: push (the default), or request, where the
+	// writer's commit goes to a branch of their own and waits in a merge or pull request.
+	Publish string `yaml:"publish"`
+	Rules   string `yaml:"-"`
 }
 
 func parseHubSpec(text string) (*HubSpec, error) {
@@ -55,6 +58,12 @@ func parseHubSpec(text string) (*HubSpec, error) {
 	}
 	if s.Links == "" {
 		s.Links = "wikilink"
+	}
+	if s.Publish == "" {
+		s.Publish = "push"
+	}
+	if s.Publish != "push" && s.Publish != "request" {
+		return nil, fmt.Errorf("HUB.md publish must be push or request, got %q", s.Publish)
 	}
 	for k, v := range s.StaleAfter {
 		if _, err := parseDays(v); err != nil {

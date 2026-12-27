@@ -13,8 +13,9 @@ import (
 )
 
 // A commit ctx made for a hub waits while the hub's branch does not hold it: under refs/ctx/pending/<hub>/ in a
-// clone ctx manages, or ahead of its upstream in the user's own checkout. This file keeps why each one waits and
-// prints the pending list; settle.go settles the conflicts bin/ctx-promote meets when it replays one.
+// clone ctx manages, under refs/ctx/request/<hub>/ there once it is in a request, or ahead of its upstream in the
+// user's own checkout. This file keeps why each one waits and prints the pending list; settle.go settles the
+// conflicts bin/ctx-promote meets when it replays one, and request.go keeps the requests.
 
 // pendingOut is where ctx pending prints; tests capture it.
 var pendingOut io.Writer = os.Stdout
@@ -28,8 +29,9 @@ type waitRecord struct {
 
 // waits is one hub's ~/.config/ctx/hubs/<hub>.waits.json.
 type waits struct {
-	Commits map[string]waitRecord `json:"commits"`           // full commit id → why it waits
-	Answers map[string]string     `json:"answers,omitempty"` // conflict id → top | theirs | dispute
+	Commits  map[string]waitRecord    `json:"commits"`            // full commit id → why it waits
+	Answers  map[string]string        `json:"answers,omitempty"`  // conflict id → top | theirs | dispute
+	Requests map[string]requestRecord `json:"requests,omitempty"` // request id → the writer's branch and its request
 }
 
 func waitsPath(hub string) string { return filepath.Join(hubsDir(), hub+".waits.json") }
@@ -45,13 +47,16 @@ func loadWaits(hub string) waits {
 	if w.Answers == nil {
 		w.Answers = map[string]string{}
 	}
+	if w.Requests == nil {
+		w.Requests = map[string]requestRecord{}
+	}
 	return w
 }
 
 // saveWaits writes the file with mode 0600, because a conflict holds note text, and removes it once empty.
 func saveWaits(hub string, w waits) error {
 	p := waitsPath(hub)
-	if len(w.Commits) == 0 && len(w.Answers) == 0 {
+	if len(w.Commits) == 0 && len(w.Answers) == 0 && len(w.Requests) == 0 {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -71,26 +76,39 @@ func saveWaits(hub string, w waits) error {
 	return os.Rename(tmp, p)
 }
 
-type heldCommit struct{ SHA, Subject string }
+// heldCommit is one commit the hub's branch does not hold yet. Request names the request it waits in, if any.
+type heldCommit struct{ SHA, Subject, Request string }
 
-// heldCommits lists, oldest first, the commits made for h that its branch does not hold yet.
+// heldCommits lists the commits made for h that its branch does not hold yet: the ones in a request first, then
+// the pending ones, each group oldest first.
 func heldCommits(h Hub) []heldCommit {
 	root := h.Root()
-	ranges := []string{"@{u}..HEAD"}
+	type span struct{ commits, request string }
+	var spans []span
 	if h.Path == "" {
-		refs, err := gitCmd(root, "for-each-ref", "--sort=refname", "--format=%(refname)", "refs/ctx/pending/"+h.Name+"/")
+		refs, err := gitCmd(root, "for-each-ref", "--sort=refname", "--format=%(refname)", requestRefs(h.Name), "refs/ctx/pending/"+h.Name+"/")
 		if err != nil || refs == "" {
 			return nil
 		}
-		ranges = nil
+		var pending []span
 		for _, r := range strings.Split(refs, "\n") {
-			ranges = append(ranges, "origin/"+h.Branch+".."+r)
+			if id, ok := strings.CutPrefix(r, requestRefs(h.Name)); ok {
+				spans = append(spans, span{"origin/" + h.Branch + ".." + r, id})
+			} else {
+				pending = append(pending, span{"origin/" + h.Branch + ".." + r, ""})
+			}
 		}
+		spans = append(spans, pending...)
+	} else {
+		if rec, ok := loadWaits(h.Name).Requests[ownRequest]; ok {
+			spans = append(spans, span{"@{u}.." + rec.Tip, ownRequest})
+		}
+		spans = append(spans, span{"@{u}..HEAD", ""})
 	}
 	seen := map[string]bool{}
 	var out []heldCommit
-	for _, r := range ranges {
-		log, err := gitCmd(root, "log", "--reverse", "--format=%H%x09%s", r)
+	for _, sp := range spans {
+		log, err := gitCmd(root, "log", "--reverse", "--format=%H%x09%s", sp.commits)
 		if err != nil {
 			continue
 		}
@@ -100,10 +118,22 @@ func heldCommits(h Hub) []heldCommit {
 				continue
 			}
 			seen[sha] = true
-			out = append(out, heldCommit{sha, subject})
+			out = append(out, heldCommit{sha, subject, sp.request})
 		}
 	}
-	return out
+	if h.Path == "" {
+		return out
+	}
+	// A checkout of the person's own holds what is ahead of its upstream and nothing else: a commit of the
+	// request that their rebase replaced is no longer theirs to push.
+	ahead, _ := gitCmd(root, "rev-list", "@{u}..HEAD")
+	var mine []heldCommit
+	for _, c := range out {
+		if strings.Contains("\n"+ahead+"\n", "\n"+c.SHA+"\n") {
+			mine = append(mine, c)
+		}
+	}
+	return mine
 }
 
 // waitingCommit is one commit of the pending list: why it waits and what clears it.
@@ -111,15 +141,16 @@ type waitingCommit struct {
 	Hub       string     `json:"hub,omitempty"`
 	Commit    string     `json:"commit"`
 	Subject   string     `json:"subject"`
-	Reason    string     `json:"reason"` // unsent | asks | behind | refused | moved | unreachable | scan
+	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | scan
 	Why       string     `json:"why"`
 	Clears    string     `json:"clears"`
 	Conflicts []conflict `json:"conflicts,omitempty"`
 }
 
-// waitingCommits is h's pending list, oldest first. A commit with no record was never tried: the person said
-// not yet, or the session ended first. The commits after one that asks are replayed in order, so they wait on
-// the same answer.
+// waitingCommits is h's pending list: the commits in a request, then the pending ones, each group oldest first.
+// A commit with no record was never tried: the person said not yet, or the session ended first. The commits
+// after one that asks are replayed in order, so they wait on the same answer; each request is replayed by
+// itself, so a question in one holds no other.
 func waitingCommits(h Hub) []waitingCommit {
 	held := heldCommits(h)
 	if len(held) == 0 {
@@ -127,11 +158,15 @@ func waitingCommits(h Hub) []waitingCommit {
 	}
 	w := loadWaits(h.Name)
 	push := "ctx-promote push " + h.Name
-	asking := ""
+	asking, group := "", ""
 	var out []waitingCommit
 	for _, c := range held {
+		if c.Request != group {
+			asking, group = "", c.Request
+		}
 		wc := waitingCommit{Commit: c.SHA[:7], Subject: c.Subject, Reason: "unsent", Why: "not pushed yet", Clears: push}
 		rec := w.Commits[c.SHA]
+		req, requested := w.Requests[c.Request]
 		switch {
 		case rec.Reason == "asks" && len(rec.Conflicts) > 0:
 			var notes, cmds []string
@@ -144,6 +179,8 @@ func waitingCommits(h Hub) []waitingCommit {
 			asking = wc.Commit
 		case asking != "":
 			wc.Reason, wc.Why, wc.Clears = "behind", "it is pushed after "+asking+", which waits for an answer", "the answer "+asking+" waits for"
+		case requested:
+			wc.Reason, wc.Why, wc.Clears = requestWait(h, req)
 		case rec.Reason == "refused":
 			wc.Reason, wc.Why, wc.Clears = "refused", "the host refused the push: "+rec.Detail, push+", once the host allows the push"
 		case rec.Reason == "moved" && h.Path != "":
@@ -160,6 +197,24 @@ func waitingCommits(h Hub) []waitingCommit {
 	return out
 }
 
+// waitingHead is the line over a hub's waiting commits: how many, and whether they wait to be pushed (from a
+// clone ctx manages, or from a checkout of the person's own) or all wait in a request.
+func waitingHead(hub string, own bool, ws []waitingCommit) string {
+	requested := 0
+	for _, w := range ws {
+		if w.Reason == "request" || w.Reason == "request-conflict" {
+			requested++
+		}
+	}
+	switch {
+	case requested == len(ws):
+		return hub + ": " + countOf(len(ws), "commit in a request", "commits in a request")
+	case own:
+		return hub + ": " + countOf(len(ws), "commit not pushed", "commits not pushed")
+	}
+	return hub + ": " + countOf(len(ws), "commit pending", "commits pending")
+}
+
 // waitingText is the pending list as ctx status and ctx pending print it under a hub's line.
 func waitingText(ws []waitingCommit) []string {
 	var out []string
@@ -170,14 +225,21 @@ func waitingText(ws []waitingCommit) []string {
 }
 
 // noteWait records why h's waiting commits wait (reason "" records nothing) and forgets the commits that no
-// longer wait. A commit that asks keeps its question: the push that failed did not answer it.
+// longer wait, the requests the hub's branch now holds among them. A commit that asks keeps its question: the
+// push that failed did not answer it. A commit in a request waits for its request, whatever a later push of
+// other commits met.
 func noteWait(h Hub, reason, detail string) error {
+	if err := sweepRequests(h); err != nil {
+		return err
+	}
 	w := loadWaits(h.Name)
 	held := heldCommits(h)
 	keep := map[string]waitRecord{}
 	for _, c := range held {
 		rec, ok := w.Commits[c.SHA]
-		if reason != "" && rec.Reason != "asks" {
+		if c.Request != "" {
+			ok = ok && rec.Reason == "asks"
+		} else if reason != "" && rec.Reason != "asks" {
 			rec, ok = waitRecord{Reason: reason, Detail: detail}, true
 		}
 		if ok {
@@ -211,9 +273,11 @@ func answerConflict(h Hub, id, answer string) error {
 
 const pendingUsage = "usage: ctx pending [--hub H] [--json]"
 
-// pendingCommand is `ctx pending [--hub H] [--json]`, the pending list, and the three steps bin/ctx-promote
-// runs while it holds the hub's lock: settle --hub H --dir WORKTREE (exit 3 when a conflict needs the person's
-// answer, printed as JSON), note --hub H [--reason R --detail D] and answer --hub H ID top|theirs|dispute.
+// pendingCommand is `ctx pending [--hub H] [--json]`, the pending list, and the steps bin/ctx-promote runs:
+// refusal --words W (exit 0 and gitlab, github or other when a host's words say the branch is protected), and,
+// while it holds the hub's lock, settle --hub H --dir WORKTREE (exit 3 when a conflict needs the person's
+// answer, printed as JSON), note --hub H [--reason R --detail D], answer --hub H ID top|theirs|dispute and
+// request <step> --hub H (requestCommand).
 func pendingCommand(args []string) (int, error) {
 	sub := "list"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -225,9 +289,27 @@ func pendingCommand(args []string) (int, error) {
 	dir := fs.String("dir", "", "")
 	reason := fs.String("reason", "", "")
 	detail := fs.String("detail", "", "")
+	words := fs.String("words", "", "")
+	id := fs.String("id", "", "")
+	branch := fs.String("branch", "", "")
+	title := fs.String("title", "", "")
+	host := fs.String("host", "", "")
+	why := fs.String("why", "", "")
+	took := fs.String("took", "", "")
 	flagArgs, pos := splitArgs(fs, args)
 	if err := fs.Parse(flagArgs); err != nil {
 		return 2, err
+	}
+	if sub == "refusal" {
+		host, ok := protectedRefusal(*words)
+		if !ok {
+			return 1, nil
+		}
+		if host == "" {
+			host = "other"
+		}
+		fmt.Fprintln(pendingOut, host)
+		return 0, nil
 	}
 	var hubs []Hub
 	for _, h := range resolvedHubs() {
@@ -253,11 +335,7 @@ func pendingCommand(args []string) (int, error) {
 			if len(ws) == 0 {
 				continue
 			}
-			head := h.Name + ": " + countOf(len(ws), "commit pending", "commits pending")
-			if h.Path != "" {
-				head = h.Name + ": " + countOf(len(ws), "commit not pushed", "commits not pushed")
-			}
-			text = append(append(text, head), waitingText(ws)...)
+			text = append(append(text, waitingHead(h.Name, h.Path != "", ws)), waitingText(ws)...)
 			for _, w := range ws {
 				w.Hub = h.Name
 				all = append(all, w)
@@ -296,6 +374,22 @@ func pendingCommand(args []string) (int, error) {
 			return 1, err
 		}
 		return 0, nil
+	case "request":
+		if len(pos) != 1 {
+			return 2, fmt.Errorf("usage: ctx pending request name|open|list|refreshed|changed|landed|forget --hub H")
+		}
+		a := requestArgs{Dir: *dir, ID: *id, Branch: *branch, Title: *title, Why: *why, Took: strings.Fields(*took)}
+		if *host == "gitlab" || *host == "github" {
+			a.Host = *host
+		}
+		if pos[0] == "open" {
+			answer, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				return 1, err
+			}
+			a.Answer = string(answer)
+		}
+		return requestCommand(hubs[0], pos[0], a, time.Now())
 	case "answer":
 		if len(pos) != 2 {
 			return 2, fmt.Errorf("usage: ctx pending answer --hub H ID top|theirs|dispute")

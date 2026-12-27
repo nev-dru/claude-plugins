@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.0
+
+You can share a note into a hub whose `main` you may not push to. That is GitLab's default for the Developer role.
+
+- When the host refuses the push as protected, `ctx-promote publish` and `ctx-promote push` put your commit on a branch of your own, `ctx/<your name>/<date>-<title>`, and open a request for it. Your confirm in `/ctx:promote` covers it: nothing more is asked. Before, the commit stayed pending and every retry was refused again.
+- On GitLab the merge request opens with the push itself, through git push options, so nothing but `git` is needed. On GitHub ctx runs `gh pr create` when `gh` is installed and signed in, and prints the address that opens the pull request otherwise. On any other host it prints the branch name.
+- It prints which of these happened: the branch, why `main` was not pushed, and the request's address.
+- New: `publish: request` in a hub's `HUB.md` sends every note through a request without trying `main` first. `ctx hub show <hub> --field publish` prints the rule.
+- `ctx status` and `ctx pending` list a note that waits in a request, with its address, and clear it once `main` holds it, also after a squash or a rebase. `ctx status --json` gains a `requested` count per hub.
+- When the hub changed so that a request no longer merges, `ctx pending` says so, and `ctx-promote push <hub>` rebases ctx's own branch and updates the request. It leaves a branch that someone else added to.
+- **A push the host refuses as protected is no longer kept pending with the host's words.** A script that waited for that message sees the request lines and exit status 0. Any other refusal is kept pending as before.
+- ctx needs git 2.38 or later to notice a squash merge or a request that no longer merges without a push. With an older git, `ctx-promote push <hub>` finds both.
+
 ## 0.15.3
 
 `ctx-promote commit` and `publish` take two kinds of row that they refused as text copied from a private hub.

@@ -494,11 +494,11 @@ func hubShow(args []string) error {
 	h := raw.resolved()
 	m := map[string]any{"name": h.Name, "root": h.Root(), "git": h.Git, "path": h.Path, "branch": h.Branch, "mode": h.Mode,
 		"visibility": h.Visibility, "confirm": h.Confirm, "format": h.Format, "managed": h.Git != "" && h.Path == "",
-		"main": h.Name == mainTeamHub(resolvedHubs())}
+		"main": h.Name == mainTeamHub(resolvedHubs()), "publish": publishRule(h)}
 	if *field != "" {
 		v, ok := m[*field]
 		if !ok {
-			return fmt.Errorf("unknown field %q (name, root, git, path, branch, mode, visibility, confirm, format, managed, main)", *field)
+			return fmt.Errorf("unknown field %q (name, root, git, path, branch, mode, visibility, confirm, format, managed, main, publish)", *field)
 		}
 		fmt.Fprintln(hubOut, v)
 		return nil
