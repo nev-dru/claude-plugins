@@ -169,7 +169,7 @@ hub_gets_decision() { # hub_gets_decision <title> <slug>: another writer's decis
   MAINTAINER=1 maintainer push -q origin HEAD:main 2> /dev/null
 }
 
-for p in bob carol; do
+for p in bob carol erin; do
   mkdir -p "$T/$p/.config/ctx"
   printf 'hubs:\n    personal:\n        path: ~/.config/ctx/local\n        mode: editable\n        vectors: false\n        format: builtin:ctx-personal\n' > "$T/$p/.config/ctx/hubs.yaml"
   as "$p" setup ctx hub add "$URL" --name orbit --editable > /dev/null 2>&1 || fail "$p could not add the hub"
@@ -351,6 +351,18 @@ as bob retry ctx-promote push orbit > "$T/bob.out" 2> "$T/bob.err" || fail "Bob'
 [ "$(hub rev-parse "$BRANCH")" = "$REVIEWED" ] || fail "ctx replaced a branch that holds a reviewer's commit"
 has "$(cat "$T/bob.err")" "branch $BRANCH is not as ctx left it on the host" || fail "Bob is not told why his branch was left: $(cat "$T/bob.err")"
 listed bob "$(clone bob)" "$SHA" "merge request $MR no longer merges into main, and branch $BRANCH is not as ctx left it on the host, so ctx does not replace it" "a rebase of that branch by whoever changed it, or the request merging on the host"
+# With an older git no sync notices the reviewer's commit on Erin's branch. His push rebases his decision, and
+# replaces the branch only if it still ends where ctx left it, so that commit stays all the same
+PATH="$T/old-git:$PATH"
+share erin decision "Chunks expire after 7 days" "The gateway deletes a chunk nobody fetched for 7 days."
+requested erin promote-chunks-expire-after-7-days "main is protected on this hub's host"
+reviewer_edits "$BRANCH" decisions/2026-03-09-chunks-expire-after-7-days.md "Reviewed: 7 days covers a long weekend."
+REVIEWED="$(hub rev-parse "$BRANCH")"
+hub_gets_decision "Gateways log in UTC" gateways-log-in-utc
+as erin retry ctx-promote push orbit > "$T/erin.out" 2> "$T/erin.err" || fail "Erin's push failed: $(cat "$T/erin.err")"
+[ "$(hub rev-parse "$BRANCH")" = "$REVIEWED" ] || fail "ctx replaced a branch that a reviewer changed after ctx last looked"
+has "$(cat "$T/erin.err")" "branch $BRANCH is not as ctx left it on the host" || fail "Erin is not told why his branch was left: $(cat "$T/erin.err")"
+PATH="$NEWER"
 
 # Q6: Carol and another writer edited the same note, so her request no longer merges and her push asks which text to
 # keep. A reviewer settles that on the request's branch first: the request merges again, her question is gone, and her
