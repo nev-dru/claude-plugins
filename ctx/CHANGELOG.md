@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- `ctx-promote commit` takes a row you accepted with `yes N` when its commit message repeats the title copied from a private note. Before, a copied title of about 11 words or more refused the commit.
+- Your yes covers that title only. A copied title you did not accept still stops the commit, and an accepted title beside it no longer hides it.
+
 ## 0.14.0
 
 Several people can write to one hub at the same moment, and nobody's note stays stuck.
