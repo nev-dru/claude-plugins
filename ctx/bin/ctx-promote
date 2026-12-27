@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # ctx-promote: the only way skills commit and push hub changes (hub routing spec §5.4). Two kinds of checkout:
-# a private worktree under ~/.config/ctx/promote for hubs ctx clones itself (managed clones; rebased onto the
-# remote before a push), and the hub's own folder for hubs registered at a path the user works in (never pulled,
-# rebased, merged or stashed). Every argument is validated here, so a permission rule that allows this script
-# cannot be widened by argument shape. Only the files `ctx place apply` wrote (the session manifest) are staged,
-# and `ctx scan` runs before every commit and push.
+# a private worktree under ~/.config/ctx/promote for hubs ctx clones itself (managed clones), and the hub's own
+# folder for hubs registered at a path the user works in (never pulled, rebased, merged or stashed). Every
+# argument is validated here, so a permission rule that allows this script cannot be widened by argument shape.
+# Only the files `ctx place apply` wrote (the session manifest) are staged, and `ctx scan` runs before every
+# commit and push.
+#
+# Several people write to one hub, so a push that is refused only because the branch moved is not a failure. In
+# a managed clone ctx-promote fetches, replays its own commits onto the new branch and pushes again, a bounded
+# number of times and never with force. `ctx pending settle` merges a conflict in a HUB.md append file itself.
+# A note that changed on both sides stops the commit with status 3 and prints both texts as JSON: it stays
+# pending, with nothing discarded, until the user answers through `resolve`. `ctx status` and `ctx pending` say
+# why each commit waits and what clears it.
 #
 #   ctx-promote start <hub>                                  → prints the checkout to write into
 #   ctx-promote commit <hub> <checkout> <message>            → scan, validate, stage the manifest's files, commit
 #   ctx-promote publish <hub> <checkout> main                → push to the hub's branch
 #   ctx-promote push <hub>                                   → retry pending (managed) or unpushed (own checkout) commits
+#   ctx-promote resolve <hub> <id> top|theirs|dispute        → answer a note that changed on both sides, then push:
+#                                                              my edit on top of theirs, keep theirs and drop mine,
+#                                                              or keep theirs and add mine to it as a dispute
 #   ctx-promote cleanup <hub> <checkout>                     → keep unpushed work as a pending ref, remove the worktree,
 #                                                              clear the session folder
 set -euo pipefail
@@ -59,7 +69,7 @@ check_co() { # check_co <hub> <checkout>: prints the resolved checkout, or dies
   printf '%s' "$r"
 }
 
-scan() { # scan <hub> <checkout> <ctx scan args…>: refuse on any hit or error
+scan() { # scan <hub> <checkout> <ctx scan args…>: status 1, with the hits on stderr, on any hit or error
   local hub="$1" co="$2" s; shift 2
   s="$(ctx place session)"
   local extra=()
@@ -67,17 +77,159 @@ scan() { # scan <hub> <checkout> <ctx scan args…>: refuse on any hit or error
   [ -f "$s/$hub.manifest" ] && extra+=(--manifest "$s/$hub.manifest")
   if ! (cd "$co" && ctx scan --hub "$hub" ${extra[@]+"${extra[@]}"} "$@") > "$s/scan.json"; then
     cat "$s/scan.json" >&2
-    die "the scan found problems (above); nothing was committed or pushed"
+    return 1
   fi
 }
 
-keep_pending() { # keep_pending <hub> <checkout>: save HEAD under refs/ctx/pending/<hub>/ when the remote lacks it
-  local br; br="$(field "$1" branch)"
-  if git -C "$2" merge-base --is-ancestor HEAD "origin/$br" 2>/dev/null; then return 0; fi
-  if [ -n "$(git -C "$2" branch -r --contains HEAD 2>/dev/null)" ]; then return 0; fi # on another remote branch already
-  if [ -n "$(git -C "$2" for-each-ref --points-at HEAD "refs/ctx/pending/$1/")" ]; then return 0; fi # already kept
-  git -C "$2" update-ref "refs/ctx/pending/$1/$(date +%Y%m%d-%H%M%S)-$$" HEAD
-  echo "kept the unpushed commit as a pending ref; push it later with: ctx-promote push $1" >&2
+keep_pending() { # keep_pending <hub> <checkout> [<commit>]: save the commit (HEAD when none is given) under
+  # refs/ctx/pending/<hub>/ when the remote lacks it. KEPT is new when this call made the ref.
+  local br c; br="$(field "$1" branch)"; c="$(git -C "$2" rev-parse "${3:-HEAD}")"; KEPT=""
+  if git -C "$2" merge-base --is-ancestor "$c" "origin/$br" 2>/dev/null; then return 0; fi
+  if [ -n "$(git -C "$2" branch -r --contains "$c" 2>/dev/null)" ]; then return 0; fi # on another remote branch already
+  if [ -n "$(git -C "$2" for-each-ref --points-at "$c" "refs/ctx/pending/$1/")" ]; then return 0; fi # already kept
+  git -C "$2" update-ref "refs/ctx/pending/$1/$(date +%Y%m%d-%H%M%S)-$$" "$c"; KEPT=new
+}
+
+# why <hub> [--reason refused|moved|unreachable|scan [--detail <words>]]: record why the hub's commits wait, for ctx
+# status, and forget the commits that no longer wait. The pending ref or the unpushed commit is what keeps the
+# work; this record only explains it, so a failure to write it changes nothing.
+why() { local hub="$1"; shift; ctx pending note --hub "$hub" "$@" > /dev/null 2>&1 || true; }
+
+TRIES=5 # pushes tried while the hub's branch keeps moving under them
+
+oneline() { tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; } # git pads a host's lines to the terminal's width
+
+push_once() { # push_once <checkout> <branch>: one push, never forced. PUSHED is ok, moved (git saw the branch ahead
+  # of this commit), refused (the host answered no) or unreachable, read from git's own report for the ref
+  # (--porcelain: "!<tab>ref<tab>[rejected] (…)" against "[remote rejected] (…)"). WHY holds the host's own
+  # words, or git's.
+  local out line
+  PUSHED=ok WHY=""
+  if out="$(git -C "$1" push --porcelain origin "HEAD:refs/heads/$2" 2>&1)"; then return 0; fi
+  line="$(printf '%s\n' "$out" | grep -m1 $'^!\t' || true)"
+  case "$line" in
+    *$'\t[rejected]'*) PUSHED=moved ;;
+    *$'\t[remote rejected]'*)
+      PUSHED=refused
+      WHY="$(printf '%s\n' "$out" | sed -n 's/^remote: *//p' | oneline)"
+      [ -n "$WHY" ] || WHY="${line##*$'\t'}" ;;
+    *) PUSHED=unreachable; WHY="$(printf '%s\n' "$out" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$out" | tail -n 1)" ;;
+  esac
+}
+
+replay() { # replay <hub> <worktree> <tip>…: the worktree sits on the hub's branch; cherry-pick each tip's commits onto
+  # it, oldest first. A conflict goes to ctx pending settle, which merges an append file itself and applies the
+  # answers the user gave. A tip with a question still open is taken out again whole: STOPPED names it, ASK holds
+  # the question, and the tips after it are not tried, because they may build on it. DONE lists the tips replayed.
+  local hub="$1" wt="$2" br tip c before rc seen=" "; shift 2; br="$(field "$hub" branch)"
+  DONE=" " STOPPED="" ASK=""
+  for tip in "$@"; do
+    before="$(git -C "$wt" rev-parse HEAD)"
+    for c in $(git -C "$wt" rev-list --reverse "origin/$br..$tip"); do
+      case "$seen" in *" $c "*) continue ;; esac # two pending refs can share commits
+      seen="$seen$c "
+      git -C "$wt" cherry-pick "$c" > /dev/null 2>&1 && continue
+      if [ -n "$(git -C "$wt" ls-files -u)" ]; then
+        rc=0; ASK="$(ctx pending settle --hub "$hub" --dir "$wt")" || rc=$?
+        if [ "$rc" -eq 3 ]; then
+          git -C "$wt" cherry-pick --abort; git -C "$wt" reset -q --hard "$before"; STOPPED="$tip"; return 0
+        fi
+        [ "$rc" -eq 0 ] || { git -C "$wt" cherry-pick --abort 2> /dev/null || true; return 1; }
+      fi
+      # Nothing left to commit: the hub already holds this change, or the user's answer kept the hub's text.
+      if git -C "$wt" diff --cached --quiet; then
+        git -C "$wt" cherry-pick --skip > /dev/null 2>&1 || return 1
+      else
+        git -C "$wt" -c core.editor=true cherry-pick --continue > /dev/null 2>&1 || return 1
+      fi
+    done
+    DONE="$DONE$tip "
+  done
+}
+
+land() { # land <hub> <worktree> <tip>…: put the tips' commits on the hub's branch from one of ctx's own worktrees.
+  # Fetch, replay them onto the branch, scan and push; when the push fails because the branch moved meanwhile, do
+  # all of it again, up to $TRIES pushes. LANDED is pushed or nothing (status 0), or moved, refused, unreachable,
+  # scan or error (status 1, WHY holding the words). STOPPED, ASK and DONE are replay's, from the last try.
+  local hub="$1" wt="$2" br base n=0; shift 2; br="$(field "$hub" branch)"
+  DONE=" " STOPPED="" ASK="" WHY="" LANDED=error
+  while :; do
+    if ! WHY="$(git -C "$wt" fetch -q origin "$br" 2>&1)"; then
+      WHY="$(printf '%s\n' "$WHY" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$WHY" | tail -n 1)"; LANDED=unreachable; return 1
+    fi
+    base="$(git -C "$wt" rev-parse "origin/$br")"
+    if [ $# -eq 1 ] && git -C "$wt" merge-base --is-ancestor "$base" "$1"; then # already on top of the branch
+      git -C "$wt" checkout -q --detach "$1" || { WHY="could not check out $1"; LANDED=error; return 1; }
+      DONE=" $1 " STOPPED="" ASK=""
+    else
+      git -C "$wt" checkout -q --detach "$base" 2> /dev/null || { WHY="$wt has uncommitted changes"; LANDED=error; return 1; }
+      replay "$hub" "$wt" "$@" || { WHY="could not replay onto origin/$br"; LANDED=error; return 1; }
+    fi
+    [ "$(git -C "$wt" rev-parse HEAD)" != "$base" ] || { LANDED=nothing; return 0; }
+    scan "$hub" "$wt" --range "$wt" || { LANDED=scan; return 1; }
+    push_once "$wt" "$br"
+    case "$PUSHED" in
+      ok) LANDED=pushed; return 0 ;;
+      unreachable) LANDED=unreachable; return 1 ;;
+      refused) # A host also answers no to the later of two pushes it received at once. That is the branch moving,
+        # not the host's refusal: the branch is then no longer where this push started from.
+        git -C "$wt" fetch -q origin "$br" 2> /dev/null || true
+        [ "$(git -C "$wt" rev-parse "origin/$br")" != "$base" ] || { LANDED=refused; return 1; } ;;
+    esac
+    n=$((n + 1)); [ "$n" -lt "$TRIES" ] || { WHY="$TRIES tries"; LANDED=moved; return 1; }
+  done
+}
+
+asks() { # asks <hub>: a note changed on both sides. Print the question (JSON) for the promote skill; status 3.
+  printf '%s\n' "$ASK"
+  echo "ctx-promote: a note changed on the hub and in this commit. Both texts are above; neither is discarded and the commit stays pending. Ask the user, then: ctx-promote resolve $1 <id> top|theirs|dispute" >&2
+  exit 3
+}
+
+held() { # held <hub>: say why a managed clone's commits were not pushed, record it for ctx status, and stop
+  local hub="$1" br; br="$(field "$hub" branch)"
+  case "$LANDED" in
+    moved) why "$hub" --reason moved --detail "$WHY"; die "$br moved during each of $TRIES tries; the commit stays pending: run ctx-promote push $hub" ;;
+    refused) why "$hub" --reason refused --detail "$WHY"; die "the host refused the push ($WHY); the commit stays pending" ;;
+    unreachable) why "$hub" --reason unreachable --detail "$WHY"; die "could not reach the hub ($WHY); the commit stays pending: run ctx-promote push $hub when it is reachable" ;;
+    scan) why "$hub" --reason scan; die "the scan found problems (above); nothing was pushed" ;;
+    *) why "$hub"; die "$WHY; the commit stays pending: run ctx-promote push $hub" ;;
+  esac
+}
+
+own_push() { # own_push <hub> <checkout>: push the user's own checkout as it is. ctx never pulls or rebases it, so a
+  # branch that moved goes back to the user.
+  local hub="$1" co="$2"
+  scan "$hub" "$co" --range "$co" || die "the scan found problems (above); nothing was pushed"
+  push_once "$co" "$(field "$hub" branch)"
+  case "$PUSHED" in
+    moved) why "$hub" --reason moved; die "push rejected: the hub's branch moved; the commit stays in $co — pull there yourself, then run: ctx-promote push $hub" ;;
+    refused) why "$hub" --reason refused --detail "$WHY"; die "the host refused the push ($WHY); the commit stays in $co" ;;
+    unreachable) why "$hub" --reason unreachable --detail "$WHY"; die "could not reach the hub ($WHY); the commit stays in $co — run ctx-promote push $hub when it is reachable" ;;
+  esac
+  why "$hub"
+}
+
+synced() { [ -n "${CTX_PROMOTE_NO_SYNC:-}" ] || ctx sync --hub "$1" --no-views > /dev/null 2>&1 || true; }
+
+send_pending() { # send_pending <hub>: replay a managed clone's pending commits onto the hub's branch and push them
+  local hub="$1" r br refs wt ref sha
+  r="$(field "$hub" root)"; br="$(field "$hub" branch)"
+  refs="$(git -C "$r" for-each-ref --sort=refname --format='%(refname)' "refs/ctx/pending/$hub/")"
+  [ -n "$refs" ] || { why "$hub"; echo "nothing pending for $hub"; exit 0; }
+  git -C "$r" fetch -q origin "$br" 2> /dev/null || true # land fetches again and reports a hub it cannot reach
+  mkdir -p "$PROMOTE"; wt="$PROMOTE/$hub-retry-$(date +%Y%m%d-%H%M%S)-$$"
+  git -C "$r" worktree add -q --detach "$wt" "origin/$br"
+  # shellcheck disable=SC2086 # ref names hold no spaces
+  land "$hub" "$wt" $refs || true
+  sha="$(git -C "$wt" rev-parse --short HEAD)"
+  git -C "$r" worktree remove --force "$wt"; git -C "$r" worktree prune
+  case "$LANDED" in pushed | nothing) ;; *) held "$hub" ;; esac
+  for ref in $DONE; do git -C "$r" update-ref -d "$ref"; done
+  why "$hub"
+  if [ "$LANDED" = pushed ]; then synced "$hub"; echo "pushed $sha to $br"; fi
+  [ -z "$STOPPED" ] || asks "$hub"
+  [ "$LANDED" = pushed ] || echo "nothing to push for $hub: $br already holds every pending change"
 }
 
 cmd="${1:-}"; shift || true
@@ -102,7 +254,7 @@ case "$cmd" in
     FILES=(); while IFS=$'\t' read -r rel _; do [ -n "$rel" ] && FILES+=("$rel"); done < "$MAN"
     TEXT="$S/$HUB.message"
     { printf '%s\n' "$MSG"; if [ -s "$S/$HUB.trailers" ]; then echo; cat "$S/$HUB.trailers"; fi; } > "$TEXT"
-    scan "$HUB" "$CO" --text "$TEXT" "${FILES[@]}"
+    scan "$HUB" "$CO" --text "$TEXT" "${FILES[@]}" || die "the scan found problems (above); nothing was committed or pushed"
     if [ -x "$CO/scripts/validate.sh" ]; then "$CO/scripts/validate.sh" >/dev/null; fi
     git -C "$CO" add -- "${FILES[@]}"
     git -C "$CO" commit -q -F "$TEXT"
@@ -111,64 +263,58 @@ case "$cmd" in
   publish)
     [ $# -eq 3 ] && [ "$3" = main ] || die "usage: ctx-promote publish <hub> <checkout> main"
     HUB="$(hubname "$1")"; CO="$(check_co "$HUB" "$2")"; BR="$(field "$HUB" branch)"; lock "$HUB"
-    if managed "$HUB" && ! git -C "$CO" pull -q --rebase origin "$BR"; then
-      git -C "$CO" rebase --abort 2>/dev/null || true
-      keep_pending "$HUB" "$CO"; die "could not rebase onto origin/$BR; nothing pushed"
-    fi
-    scan "$HUB" "$CO" --range "$CO"
-    if ! git -C "$CO" push -q origin "HEAD:refs/heads/$BR"; then
-      if managed "$HUB"; then keep_pending "$HUB" "$CO"; die "push rejected; nothing pushed"; fi
-      die "push rejected; the commit stays in $CO — pull there yourself, then run: ctx-promote push $HUB"
+    if managed "$HUB"; then
+      ORIG="$(git -C "$CO" rev-parse HEAD)"
+      land "$HUB" "$CO" "$ORIG" || true
+      if [ "$LANDED" = nothing ] && [ -z "$STOPPED" ]; then
+        why "$HUB"; echo "nothing to push for $HUB: $BR already holds this change"; exit 0
+      fi
+      if [ "$LANDED" != pushed ]; then
+        # The pending ref holds the commit from here on, so the worktree lets go of it: cleanup would otherwise
+        # keep it a second time after a later push put it on the hub.
+        keep_pending "$HUB" "$CO" "$ORIG"
+        git -C "$CO" checkout -q --detach "origin/$BR" 2> /dev/null || true
+        [ -z "$STOPPED" ] || asks "$HUB"
+        held "$HUB"
+      fi
+      why "$HUB"
+    else
+      own_push "$HUB" "$CO"
     fi
     SHA="$(git -C "$CO" rev-parse --short HEAD)"
-    [ -n "${CTX_PROMOTE_NO_SYNC:-}" ] || ctx sync --hub "$HUB" --no-views >/dev/null 2>&1 || true
+    synced "$HUB"
     echo "pushed $SHA to $BR" ;;
   push)
     [ $# -eq 1 ] || die "usage: ctx-promote push <hub>"
     HUB="$(hubname "$1")"; BR="$(field "$HUB" branch)"; lock "$HUB"
     if managed "$HUB"; then
-      R="$(field "$HUB" root)"; git -C "$R" fetch -q origin
-      REFS="$(git -C "$R" for-each-ref --sort=refname --format='%(refname)' "refs/ctx/pending/$HUB/")"
-      [ -n "$REFS" ] || { echo "nothing pending for $HUB"; exit 0; }
-      mkdir -p "$PROMOTE"; WT="$PROMOTE/$HUB-retry-$(date +%Y%m%d-%H%M%S)-$$"
-      git -C "$R" worktree add -q --detach "$WT" "origin/$BR"
-      SEEN=" "
-      for ref in $REFS; do
-        for c in $(git -C "$R" rev-list --reverse "origin/$BR..$ref"); do
-          case "$SEEN" in *" $c "*) continue;; esac   # two pending refs can share commits
-          SEEN="$SEEN$c "
-          if ! git -C "$WT" cherry-pick "$c" >/dev/null 2>&1; then
-            git -C "$WT" cherry-pick --abort 2>/dev/null || true
-            git -C "$R" worktree remove --force "$WT"
-            die "pending commit $c conflicts with origin/$BR; it stays pending under refs/ctx/pending/$HUB/"
-          fi
-        done
-      done
-      scan "$HUB" "$WT" --range "$WT"
-      if ! git -C "$WT" push -q origin "HEAD:refs/heads/$BR"; then
-        git -C "$R" worktree remove --force "$WT"; die "push rejected; the commits stay pending"
-      fi
-      SHA="$(git -C "$WT" rev-parse --short HEAD)"
-      for ref in $REFS; do git -C "$R" update-ref -d "$ref"; done
-      git -C "$R" worktree remove --force "$WT"; git -C "$R" worktree prune
+      send_pending "$HUB"
     else
       CO="$(check_co "$HUB" "$(field "$HUB" root)")"
-      scan "$HUB" "$CO" --range "$CO"
-      git -C "$CO" push -q origin "HEAD:refs/heads/$BR" || die "push rejected; pull in $CO yourself, then run: ctx-promote push $HUB"
-      SHA="$(git -C "$CO" rev-parse --short HEAD)"
-    fi
-    [ -n "${CTX_PROMOTE_NO_SYNC:-}" ] || ctx sync --hub "$HUB" --no-views >/dev/null 2>&1 || true
-    echo "pushed $SHA to $BR" ;;
+      own_push "$HUB" "$CO"
+      synced "$HUB"
+      echo "pushed $(git -C "$CO" rev-parse --short HEAD) to $BR"
+    fi ;;
+  resolve)
+    [ $# -eq 3 ] || die "usage: ctx-promote resolve <hub> <id> top|theirs|dispute"
+    HUB="$(hubname "$1")"
+    [[ "$2" =~ ^[0-9a-f]{12}$ ]] || die "bad question id: $2 (ctx pending --hub $HUB lists them)"
+    case "$3" in top | theirs | dispute) ;; *) die "the answer is top, theirs or dispute, got: $3" ;; esac
+    managed "$HUB" || die "hub $HUB is a checkout of your own: ctx never replays its commits, so it holds no question"
+    lock "$HUB"
+    ctx pending answer --hub "$HUB" "$2" "$3" || die "no answer recorded for $HUB (ctx pending --hub $HUB lists the open questions)"
+    send_pending "$HUB" ;;
   cleanup)
     [ $# -eq 2 ] || die "usage: ctx-promote cleanup <hub> <checkout>"
     HUB="$(hubname "$1")"
     if managed "$HUB"; then
       CO="$(check_co "$HUB" "$2")"; R="$(field "$HUB" root)"
       keep_pending "$HUB" "$CO"
+      [ -z "$KEPT" ] || echo "kept the unpushed commit as a pending ref; push it later with: ctx-promote push $HUB" >&2
       git -C "$R" worktree remove --force "$CO"; git -C "$R" worktree prune
     else
       check_co "$HUB" "$2" >/dev/null
     fi
     ctx place cleanup ;;
-  *) die "usage: ctx-promote start | commit | publish | push | cleanup (see the header of this script)" ;;
+  *) die "usage: ctx-promote start | commit | publish | push | resolve | cleanup (see the header of this script)" ;;
 esac

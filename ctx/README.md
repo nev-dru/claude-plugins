@@ -98,6 +98,18 @@ Every session on a machine reads the same local index (`~/.config/ctx/index/`), 
 
 `ctx sync` with no flags still also rewrites the repo's `docs/ctx/INDEX.md` and `.claude/rules/ctx-*.md`; run it when you want those refreshed.
 
+## Several people writing to one hub
+
+A hub is a git repository, so two people can push to it at the same moment, or change the same note.
+
+- **A teammate pushed first.** `ctx-promote` fetches, puts your commit on top of theirs and pushes again, up to five times. It never force-pushes.
+- **You both added a line to an append file** (a file `HUB.md` names under `append:`, such as `timeline.md`). ctx keeps the hub's lines and adds yours after them. The hub needs no `.gitattributes` for this.
+- **You both filed a new note that got the same file name.** Theirs keeps the name and yours is filed under the next free one (`-2`).
+- **You both changed the same note.** Your commit is kept, and nothing is pushed, merged or dropped until you answer: put your edit on top of theirs, keep theirs and drop yours, or keep theirs and add yours to the note as a dispute. `/ctx:promote` asks you. Later, `ctx pending` shows the question and `ctx-promote resolve <hub> <id> top|theirs|dispute` takes the answer.
+- **The host refuses the push**, for example because the branch is protected. The push is not tried again and the commit is kept, with the host's words.
+
+`ctx pending` lists every commit that is not on its hub yet, with why it waits and what clears it; `ctx status` shows the same lines under each hub. ctx never pulls or rebases a hub folder you work in yourself: when its branch moved, pull there, then run `ctx-promote push <hub>`.
+
 ## Skills
 
 - `/ctx:hub` — add, list, change or remove hubs (repos, folders, local search tools)
@@ -107,7 +119,7 @@ Every session on a machine reads the same local index (`~/.config/ctx/index/`), 
 
 ## CLI (on the Bash PATH inside Claude Code)
 
-`ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx new KIND "title"`.
+`ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx pending [--hub H] [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx new KIND "title"`.
 
 `bin/ctx` is a shim. On first use it downloads the build that `bin/ctx.pin` names from this repository's public releases with `curl`, checks it against the checksum in that file, and keeps it under `~/.config/ctx/bin`. It uses no `gh` and no token.
 The program's source is in [`tools/ctx`](../tools/ctx) of this repository, which builds and tests it and publishes its releases.

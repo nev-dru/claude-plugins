@@ -1,0 +1,316 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// A commit ctx made for a hub waits while the hub's branch does not hold it: under refs/ctx/pending/<hub>/ in a
+// clone ctx manages, or ahead of its upstream in the user's own checkout. This file keeps why each one waits and
+// prints the pending list; settle.go settles the conflicts bin/ctx-promote meets when it replays one.
+
+// pendingOut is where ctx pending prints; tests capture it.
+var pendingOut io.Writer = os.Stdout
+
+// waitRecord is why one commit waits, as the last try to push it found.
+type waitRecord struct {
+	Reason    string     `json:"reason"` // asks | refused | moved | unreachable | scan
+	Detail    string     `json:"detail,omitempty"`
+	Conflicts []conflict `json:"conflicts,omitempty"` // asks: the files that wait for an answer
+}
+
+// waits is one hub's ~/.config/ctx/hubs/<hub>.waits.json.
+type waits struct {
+	Commits map[string]waitRecord `json:"commits"`           // full commit id → why it waits
+	Answers map[string]string     `json:"answers,omitempty"` // conflict id → top | theirs | dispute
+}
+
+func waitsPath(hub string) string { return filepath.Join(hubsDir(), hub+".waits.json") }
+
+func loadWaits(hub string) waits {
+	w := waits{}
+	if b, err := os.ReadFile(waitsPath(hub)); err == nil {
+		json.Unmarshal(b, &w)
+	}
+	if w.Commits == nil {
+		w.Commits = map[string]waitRecord{}
+	}
+	if w.Answers == nil {
+		w.Answers = map[string]string{}
+	}
+	return w
+}
+
+// saveWaits writes the file with mode 0600, because a conflict holds note text, and removes it once empty.
+func saveWaits(hub string, w waits) error {
+	p := waitsPath(hub)
+	if len(w.Commits) == 0 && len(w.Answers) == 0 {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(w, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+type heldCommit struct{ SHA, Subject string }
+
+// heldCommits lists, oldest first, the commits made for h that its branch does not hold yet.
+func heldCommits(h Hub) []heldCommit {
+	root := h.Root()
+	ranges := []string{"@{u}..HEAD"}
+	if h.Path == "" {
+		refs, err := gitCmd(root, "for-each-ref", "--sort=refname", "--format=%(refname)", "refs/ctx/pending/"+h.Name+"/")
+		if err != nil || refs == "" {
+			return nil
+		}
+		ranges = nil
+		for _, r := range strings.Split(refs, "\n") {
+			ranges = append(ranges, "origin/"+h.Branch+".."+r)
+		}
+	}
+	seen := map[string]bool{}
+	var out []heldCommit
+	for _, r := range ranges {
+		log, err := gitCmd(root, "log", "--reverse", "--format=%H%x09%s", r)
+		if err != nil {
+			continue
+		}
+		for _, l := range strings.Split(log, "\n") {
+			sha, subject, ok := strings.Cut(l, "\t")
+			if !ok || seen[sha] {
+				continue
+			}
+			seen[sha] = true
+			out = append(out, heldCommit{sha, subject})
+		}
+	}
+	return out
+}
+
+// waitingCommit is one commit of the pending list: why it waits and what clears it.
+type waitingCommit struct {
+	Hub       string     `json:"hub,omitempty"`
+	Commit    string     `json:"commit"`
+	Subject   string     `json:"subject"`
+	Reason    string     `json:"reason"` // unsent | asks | behind | refused | moved | unreachable | scan
+	Why       string     `json:"why"`
+	Clears    string     `json:"clears"`
+	Conflicts []conflict `json:"conflicts,omitempty"`
+}
+
+// waitingCommits is h's pending list, oldest first. A commit with no record was never tried: the person said
+// not yet, or the session ended first. The commits after one that asks are replayed in order, so they wait on
+// the same answer.
+func waitingCommits(h Hub) []waitingCommit {
+	held := heldCommits(h)
+	if len(held) == 0 {
+		return nil
+	}
+	w := loadWaits(h.Name)
+	push := "ctx-promote push " + h.Name
+	asking := ""
+	var out []waitingCommit
+	for _, c := range held {
+		wc := waitingCommit{Commit: c.SHA[:7], Subject: c.Subject, Reason: "unsent", Why: "not pushed yet", Clears: push}
+		rec := w.Commits[c.SHA]
+		switch {
+		case rec.Reason == "asks" && len(rec.Conflicts) > 0:
+			var notes, cmds []string
+			for _, k := range rec.Conflicts {
+				notes = append(notes, k.Note)
+				cmds = append(cmds, "ctx-promote resolve "+h.Name+" "+k.ID+" "+strings.Join(k.Answers, "|"))
+			}
+			wc.Reason, wc.Why, wc.Clears = "asks", strings.Join(notes, " and ")+" changed on the hub and here", strings.Join(cmds, "; ")
+			wc.Conflicts = rec.Conflicts
+			asking = wc.Commit
+		case asking != "":
+			wc.Reason, wc.Why, wc.Clears = "behind", "it is pushed after "+asking+", which waits for an answer", "the answer "+asking+" waits for"
+		case rec.Reason == "refused":
+			wc.Reason, wc.Why, wc.Clears = "refused", "the host refused the push: "+rec.Detail, push+", once the host allows the push"
+		case rec.Reason == "moved" && h.Path != "":
+			wc.Reason, wc.Why, wc.Clears = "moved", "the hub's branch moved, and ctx never pulls a checkout of your own", "git pull in "+h.Root()+", then "+push
+		case rec.Reason == "moved":
+			wc.Reason, wc.Why = "moved", "the hub's branch moved during every try ("+rec.Detail+")"
+		case rec.Reason == "unreachable":
+			wc.Reason, wc.Why = "unreachable", "the hub could not be reached: "+rec.Detail
+		case rec.Reason == "scan":
+			wc.Reason, wc.Why, wc.Clears = "scan", "the scan found a problem in what would be pushed", push+", which prints the scan's hits, once the scan passes"
+		}
+		out = append(out, wc)
+	}
+	return out
+}
+
+// waitingText is the pending list as ctx status and ctx pending print it under a hub's line.
+func waitingText(ws []waitingCommit) []string {
+	var out []string
+	for _, w := range ws {
+		out = append(out, "  "+w.Commit+" "+w.Subject, "    waits: "+w.Why, "    clears: "+w.Clears)
+	}
+	return out
+}
+
+// noteWait records why h's waiting commits wait (reason "" records nothing) and forgets the commits that no
+// longer wait. A commit that asks keeps its question: the push that failed did not answer it.
+func noteWait(h Hub, reason, detail string) error {
+	w := loadWaits(h.Name)
+	held := heldCommits(h)
+	keep := map[string]waitRecord{}
+	for _, c := range held {
+		rec, ok := w.Commits[c.SHA]
+		if reason != "" && rec.Reason != "asks" {
+			rec, ok = waitRecord{Reason: reason, Detail: detail}, true
+		}
+		if ok {
+			keep[c.SHA] = rec
+		}
+	}
+	w.Commits = keep
+	if len(held) == 0 {
+		w.Answers = map[string]string{}
+	}
+	return saveWaits(h.Name, w)
+}
+
+// answerConflict keeps the person's answer to one open question; the next replay applies it.
+func answerConflict(h Hub, id, answer string) error {
+	w := loadWaits(h.Name)
+	for _, rec := range w.Commits {
+		for _, k := range rec.Conflicts {
+			if k.ID != id {
+				continue
+			}
+			if !slices.Contains(k.Answers, answer) {
+				return fmt.Errorf("%s cannot take %q (its answers: %s)", k.Note, answer, strings.Join(k.Answers, ", "))
+			}
+			w.Answers[id] = answer
+			return saveWaits(h.Name, w)
+		}
+	}
+	return fmt.Errorf("hub %s has no open question %s (ctx pending --hub %s lists them)", h.Name, id, h.Name)
+}
+
+const pendingUsage = "usage: ctx pending [--hub H] [--json]"
+
+// pendingCommand is `ctx pending [--hub H] [--json]`, the pending list, and the three steps bin/ctx-promote
+// runs while it holds the hub's lock: settle --hub H --dir WORKTREE (exit 3 when a conflict needs the person's
+// answer, printed as JSON), note --hub H [--reason R --detail D] and answer --hub H ID top|theirs|dispute.
+func pendingCommand(args []string) (int, error) {
+	sub := "list"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		sub, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet("pending", flag.ContinueOnError)
+	hubName := fs.String("hub", "", "")
+	asJSON := fs.Bool("json", false, "")
+	dir := fs.String("dir", "", "")
+	reason := fs.String("reason", "", "")
+	detail := fs.String("detail", "", "")
+	flagArgs, pos := splitArgs(fs, args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2, err
+	}
+	var hubs []Hub
+	for _, h := range resolvedHubs() {
+		if (*hubName == "" || h.Name == *hubName) && h.Mode == "editable" && h.Git != "" && isClone(h.Root()) {
+			hubs = append(hubs, h)
+		}
+	}
+	if *hubName != "" && len(hubs) == 0 {
+		return 2, fmt.Errorf("no editable git hub named %s (ctx hub list)", *hubName)
+	}
+	if sub != "list" && *hubName == "" {
+		return 2, fmt.Errorf("ctx pending %s needs --hub", sub)
+	}
+	switch sub {
+	case "list":
+		if len(pos) > 0 {
+			return 2, fmt.Errorf("%s", pendingUsage)
+		}
+		all := []waitingCommit{}
+		var text []string
+		for _, h := range hubs {
+			ws := waitingCommits(h)
+			if len(ws) == 0 {
+				continue
+			}
+			head := h.Name + ": " + countOf(len(ws), "commit pending", "commits pending")
+			if h.Path != "" {
+				head = h.Name + ": " + countOf(len(ws), "commit not pushed", "commits not pushed")
+			}
+			text = append(append(text, head), waitingText(ws)...)
+			for _, w := range ws {
+				w.Hub = h.Name
+				all = append(all, w)
+			}
+		}
+		if *asJSON {
+			b, _ := json.MarshalIndent(all, "", "  ")
+			fmt.Fprintln(pendingOut, string(b))
+		} else if len(text) == 0 {
+			fmt.Fprintln(pendingOut, "nothing pending")
+		} else {
+			fmt.Fprintln(pendingOut, strings.Join(text, "\n"))
+		}
+		return 0, nil
+	case "settle":
+		ask, did, err := settle(hubs[0], *dir, time.Now())
+		if err != nil {
+			return 1, err
+		}
+		for _, d := range did {
+			fmt.Fprintln(os.Stderr, "ctx: "+d)
+		}
+		if ask == nil {
+			return 0, nil
+		}
+		b, _ := json.MarshalIndent(ask, "", "  ")
+		fmt.Fprintln(pendingOut, string(b))
+		return 3, nil
+	case "note":
+		switch *reason {
+		case "", "refused", "moved", "unreachable", "scan":
+		default:
+			return 2, fmt.Errorf("reason must be refused, moved, unreachable or scan, got %q", *reason)
+		}
+		if err := noteWait(hubs[0], *reason, *detail); err != nil {
+			return 1, err
+		}
+		return 0, nil
+	case "answer":
+		if len(pos) != 2 {
+			return 2, fmt.Errorf("usage: ctx pending answer --hub H ID top|theirs|dispute")
+		}
+		if err := answerConflict(hubs[0], pos[0], pos[1]); err != nil {
+			return 1, err
+		}
+		return 0, nil
+	}
+	return 2, fmt.Errorf("unknown pending command %q; %s", sub, pendingUsage)
+}
+
+func countOf(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}

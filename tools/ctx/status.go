@@ -91,23 +91,24 @@ func memoryFile(cwd string) (string, int) {
 
 // hubStatus is one hub for ctx status --json (the mod's pointer and pane).
 type hubStatus struct {
-	Name        string         `json:"name"`
-	Visibility  string         `json:"visibility"`
-	Mode        string         `json:"mode"`
-	Format      string         `json:"format"`
-	Notes       int            `json:"notes"`
-	Active      int            `json:"active"`
-	Scopes      map[string]int `json:"scopes"`
-	State       string         `json:"state"`
-	LastSync    string         `json:"last_sync,omitempty"`
-	Skipped     int            `json:"skipped"`
-	Warning     string         `json:"warning,omitempty"`
-	EntriesHash string         `json:"entries_hash"`
-	Description string         `json:"description,omitempty"`
-	AppliesTo   []string       `json:"applies_to,omitempty"`
-	Pending     int            `json:"pending,omitempty"`  // commits kept under refs/ctx/pending (managed clones)
-	Unpushed    int            `json:"unpushed,omitempty"` // commits ahead of upstream (the user's checkout)
-	Drifted     int            `json:"drifted,omitempty"`  // linked copies out of step
+	Name        string          `json:"name"`
+	Visibility  string          `json:"visibility"`
+	Mode        string          `json:"mode"`
+	Format      string          `json:"format"`
+	Notes       int             `json:"notes"`
+	Active      int             `json:"active"`
+	Scopes      map[string]int  `json:"scopes"`
+	State       string          `json:"state"`
+	LastSync    string          `json:"last_sync,omitempty"`
+	Skipped     int             `json:"skipped"`
+	Warning     string          `json:"warning,omitempty"`
+	EntriesHash string          `json:"entries_hash"`
+	Description string          `json:"description,omitempty"`
+	AppliesTo   []string        `json:"applies_to,omitempty"`
+	Pending     int             `json:"pending,omitempty"`  // commits kept under refs/ctx/pending (managed clones)
+	Unpushed    int             `json:"unpushed,omitempty"` // commits ahead of upstream (the user's checkout)
+	Drifted     int             `json:"drifted,omitempty"`  // linked copies out of step
+	Waiting     []waitingCommit `json:"waiting,omitempty"`  // each pending or unpushed commit: why it waits, what clears it
 }
 
 func hubStatuses(db *sql.DB) []hubStatus {
@@ -216,6 +217,17 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 			} else {
 				s.Hubs[i].Unpushed = unpushedCount(h)
 			}
+			if s.Hubs[i].Pending+s.Hubs[i].Unpushed == 0 {
+				continue
+			}
+			for _, w := range waitingCommits(h) {
+				w.Conflicts = nil // the texts stay in ctx pending --json: the mod reads this on every prompt
+				s.Hubs[i].Waiting = append(s.Hubs[i].Waiting, w)
+			}
+			// A pending ref can hold more than one commit, and the lines below name each one.
+			if n := len(s.Hubs[i].Waiting); n > 0 && h.Path == "" {
+				s.Hubs[i].Pending = n
+			}
 		}
 	}
 	s.Sources = []otherSource{}
@@ -282,23 +294,24 @@ func driftCounts(db *sql.DB) map[string]int {
 }
 
 // waitingLines are the text-status lines for hubs with commits waiting to push or linked copies out of step.
+// Under a hub's count comes each commit with why it waits and what clears it; a count with no such list names
+// the command that pushes.
 func waitingLines(s statusData) []string {
-	plural := func(n int, one, many string) string {
-		if n == 1 {
-			return "1 " + one
-		}
-		return strconv.Itoa(n) + " " + many
-	}
 	var out []string
 	for _, h := range s.Hubs {
+		hint := " (ctx-promote push " + h.Name + ")"
+		if len(h.Waiting) > 0 {
+			hint = ""
+		}
 		if h.Pending > 0 {
-			out = append(out, h.Name+": "+plural(h.Pending, "commit pending", "commits pending")+" (ctx-promote push "+h.Name+")")
+			out = append(out, h.Name+": "+countOf(h.Pending, "commit pending", "commits pending")+hint)
 		}
 		if h.Unpushed > 0 {
-			out = append(out, h.Name+": "+plural(h.Unpushed, "commit not pushed", "commits not pushed")+" (ctx-promote push "+h.Name+")")
+			out = append(out, h.Name+": "+countOf(h.Unpushed, "commit not pushed", "commits not pushed")+hint)
 		}
+		out = append(out, waitingText(h.Waiting)...)
 		if h.Drifted > 0 {
-			out = append(out, h.Name+": "+plural(h.Drifted, "linked copy out of step", "linked copies out of step"))
+			out = append(out, h.Name+": "+countOf(h.Drifted, "linked copy out of step", "linked copies out of step"))
 		}
 	}
 	return out
