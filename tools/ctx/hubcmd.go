@@ -98,10 +98,12 @@ func hubList() error {
 		fmt.Fprintln(hubOut, "⚠ block pattern in hubs.yaml does not compile (writes into team hubs are refused): "+b)
 	}
 	for _, h := range resolved {
-		if spec := hubSpecQuiet(h); spec != nil {
-			for _, b := range badPatterns(spec.Block) {
-				fmt.Fprintln(hubOut, "⚠ block pattern in "+h.Name+"'s HUB.md does not compile (writes into team hubs are refused): "+b)
-			}
+		l, err := hubBlockList(h)
+		if err != nil {
+			fmt.Fprintln(hubOut, "⚠ writes into other team hubs are refused: "+err.Error())
+		}
+		for _, b := range badPatterns(l) {
+			fmt.Fprintln(hubOut, "⚠ block pattern in "+h.Name+"'s HUB.md does not compile (writes into team hubs are refused): "+b)
 		}
 	}
 	return nil

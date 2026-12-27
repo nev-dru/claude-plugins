@@ -3,10 +3,12 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -142,20 +144,31 @@ func newScanTarget(target Hub, hubs []Hub, user []string) scanTarget {
 		if h.Name == target.Name {
 			continue
 		}
-		if spec := hubSpecQuiet(h); spec != nil && len(spec.Block) > 0 {
-			st.Blocks = append(st.Blocks, blockList{"hub", spec.Block}) // never the hub's name: it may be private
+		l, err := hubBlockList(h)
+		st.fail(err)
+		if len(l) > 0 {
+			st.Blocks = append(st.Blocks, blockList{"hub", l}) // never the hub's name: it may be private
 		}
 	}
 	if target.Name == mainTeamHub(hubs) || len(hubs) == 0 && target.Format == "builtin:ctx-agent" {
 		l, err := teamBlockList(target.Root())
-		if err != nil {
-			st.Err = err
-		}
+		st.fail(err)
 		if len(l) > 0 {
 			st.Blocks = append(st.Blocks, blockList{"team-block-yaml", l})
 		}
 	}
 	return st
+}
+
+// fail records a block list that could not be read, beside the ones before it: the person corrects every file at once.
+func (st *scanTarget) fail(err error) {
+	switch {
+	case err == nil:
+	case st.Err == nil:
+		st.Err = err
+	default:
+		st.Err = fmt.Errorf("%w; %w", st.Err, err)
+	}
 }
 
 // hubSpecQuiet is a hub's parsed HUB.md, or nil for formats without one or a HUB.md that does not parse.
@@ -172,6 +185,99 @@ func hubSpecQuiet(h Hub) *HubSpec {
 		return nil
 	}
 	return s
+}
+
+// hubBlockList is the terms a hub's HUB.md says must not leave it (hub routing spec §4.3), also when another line of
+// the file is wrong. Its error names the file to correct and never a term, because the terms are private.
+func hubBlockList(h Hub) ([]string, error) {
+	if h.Format != "hub" && h.Format != "local" {
+		return nil, nil
+	}
+	p := hubSpecPath(h)
+	b, err := os.ReadFile(p)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the terms that must not leave hub %s cannot be read: %w", h.Name, err)
+	}
+	if spec, err := parseHubSpec(string(b)); err == nil {
+		return spec.Block, nil
+	}
+	l, err := blockTerms(string(b))
+	if err == nil {
+		return l, nil
+	}
+	if h.Format == "hub" && h.Path == "" { // an edit in ctx's own clone reaches nobody and stops the clone's updates
+		p = "HUB.md in " + shownAddress(h.Git) + " (ctx reads its copy, " + p + ")"
+	}
+	return nil, fmt.Errorf("the terms that must not leave hub %s cannot be read: correct %s: %w", h.Name, p, err)
+}
+
+var (
+	blockLineRe  = regexp.MustCompile(`^["']?block["']?[ \t]*:(\s|$)`)
+	blockKeyRe   = regexp.MustCompile(`block["']?\s*:`)         // also after a letter: a lost line break joins the key to the line above
+	blockStartRe = regexp.MustCompile(`^[^\w#]*block["']?\s*:`) // outside the frontmatter, where a sentence may say block:
+	topKeyRe     = regexp.MustCompile(`^["']?\w[\w-]*["']?[ \t]*:(\s|$)`)
+	listItemRe   = regexp.MustCompile(`^\s*-(\s|$)`)
+)
+
+// blockTerms reads the block list of a HUB.md that does not parse, from its own lines: one top-level block key, up to
+// the next top-level key. Where the mistake may have cut the list short it returns an error that names the line:
+// a list that lost a term would let that term leave the hub, and nothing would say so.
+func blockTerms(text string) ([]string, error) {
+	if strings.Contains(text, "\x00") { // UTF-16, as some Windows editors save it: no line would match below
+		return nil, errors.New("it is not UTF-8 text")
+	}
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strings.TrimPrefix(text, "\ufeff"))
+	lines := strings.Split(text, "\n")
+	end := 0 // the line that closes the frontmatter; 0 when there is none
+	if lines[0] == "---" {
+		end = 1 + slices.IndexFunc(lines[1:], func(l string) bool { return strings.HasPrefix(l, "---") })
+	}
+	key, inBlock, listMayFollow := 0, false, false
+	var own []string
+	for i, l := range lines {
+		if i == 0 && end > 0 {
+			continue
+		}
+		if i >= end {
+			if blockStartRe.MatchString(l) {
+				return nil, fmt.Errorf("line %d starts a block list outside the frontmatter, the lines from the first --- to the next", i+1)
+			}
+			continue
+		}
+		t := strings.TrimSpace(l)
+		note, item := t == "" || t[0] == '#', listItemRe.MatchString(l)
+		switch {
+		case note:
+		case blockKeyRe.MatchString(l):
+			if !blockLineRe.MatchString(l) {
+				return nil, fmt.Errorf("line %d names block where no top-level key stands", i+1)
+			}
+			if key > 0 {
+				return nil, fmt.Errorf("lines %d and %d both start a block list", key, i+1)
+			}
+			key, inBlock = i+1, true
+		case topKeyRe.MatchString(l):
+			inBlock = false
+		case item && !listMayFollow: // its key is gone, or another key was put into the middle of its list
+			return nil, fmt.Errorf("line %d is a list item that belongs to no list", i+1)
+		}
+		if inBlock {
+			own = append(own, l)
+		}
+		if !note {
+			listMayFollow = inBlock || item || strings.HasSuffix(t, ":")
+		}
+	}
+	var s struct {
+		Block []string `yaml:"block"`
+	}
+	if yaml.Unmarshal([]byte(strings.Join(own, "\n")), &s) != nil {
+		return nil, fmt.Errorf("the block list at line %d is not a list of terms", key) // the parser's own words can quote one
+	}
+	return s.Block, nil
 }
 
 // teamBlockList reads block.yaml at the team hub's root: a YAML list of RE2 patterns.
