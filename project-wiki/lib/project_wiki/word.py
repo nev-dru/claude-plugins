@@ -1,12 +1,25 @@
 """Word files (.docx): paragraphs, numbered lists, tables, footnotes, comments and pictures, in reading order."""
 from __future__ import annotations
 
-from .office import Package, attr, local
-from .pieces import Cutter
+import re
+from typing import NamedTuple
+
+from .office import Package, attr, below, first_choice, local, on
+from .pieces import Cutter, run_together, struck
 
 
 def read(data: bytes, cut: Cutter) -> None:
     _Word(Package(data), cut).read()
+
+
+class _Style(NamedTuple):
+    """What a style says itself. None is what it leaves to the style it is based on."""
+    name: str = ""
+    level: int | None = None
+    listed: tuple | None = None
+    strike: bool | None = None
+    dstrike: bool | None = None
+    vanish: bool | None = None
 
 
 class _Word:
@@ -26,36 +39,35 @@ class _Word:
                 return self.package.xml(target)
         return None
 
-    def _styles(self) -> dict[str, tuple[str, int | None, tuple | None]]:
-        """Style id → (its English name, its outline level, its list), following the styles it is based on."""
+    def _styles(self) -> dict[str, _Style]:
+        """Style id → the style, with what it takes over from the styles it is based on."""
         raw = {}
         root = self._part("styles")
         for style in root if root is not None else ():
             if local(style.tag) != "style":
                 continue
-            name = based = ""
-            level = listed = None
+            based, says = "", {}
             for el in style.iter():
                 tag = local(el.tag)
                 if tag == "name":
-                    name = attr(el, "val").lower()
+                    says["name"] = attr(el, "val").lower()  # the English name, whatever language the ids are in
                 elif tag == "basedOn":
                     based = attr(el, "val")
                 elif tag == "outlineLvl":
-                    level = int(attr(el, "val") or 9)
+                    says["level"] = int(attr(el, "val") or 9)
                 elif tag == "numPr":
-                    listed = _list_of(el)
-            raw[attr(style, "styleId")] = (name, based, level, listed)
+                    says["listed"] = _list_of(el)
+                elif tag in ("strike", "dstrike", "vanish"):
+                    says[tag] = on(el)
+            raw[attr(style, "styleId")] = (based, _Style(**says))
         out = {}
-        for style_id, (name, based, level, listed) in raw.items():
+        for style_id, (based, style) in raw.items():
             seen = {style_id}
-            while based in raw and based not in seen and (level is None or listed is None):
+            while based in raw and based not in seen:
                 seen.add(based)
-                _, parent, parent_level, parent_list = raw[based]
-                level = parent_level if level is None else level
-                listed = parent_list if listed is None else listed
-                based = parent
-            out[style_id] = (name, level, listed)
+                based, parent = raw[based]
+                style = _Style(*(theirs if own is None else own for own, theirs in zip(style, parent)))
+            out[style_id] = style
         return out
 
     def _notes(self, kind: str, tag: str) -> dict[str, tuple[str, str]]:
@@ -82,6 +94,8 @@ class _Word:
                         text = _Paragraph(self, p).text.strip()
                         if text:
                             self.cut.note(f"The page {kind} is not in the pieces. It says: {text}")
+                if part is not None and any(local(el.tag) in ("blip", "imagedata") for el in below(part)):
+                    self.cut.left_out(f"Page {kind}s with a picture, which is not in the pieces")
 
     def _blocks(self, parent) -> None:
         for el in parent:
@@ -91,7 +105,7 @@ class _Word:
             elif tag == "tbl":
                 self._table(el)
             elif tag == "AlternateContent":
-                self._blocks(_first_choice(el))
+                self._blocks(first_choice(el))
             elif tag in ("sdt", "sdtContent", "customXml", "ins", "moveTo", "smartTag"):
                 self._blocks(el)
             elif tag in ("del", "moveFrom"):
@@ -101,12 +115,12 @@ class _Word:
 
     def _paragraph(self, el, **facts) -> None:
         p = _Paragraph(self, el)
-        name, level, listed = self.styles.get(p.style, ("", None, None))
+        name, level = p.style.name, p.style.level
         if name.startswith("toc ") and name != "toc heading":
             self.cut.left_out("Lines of the table of contents, left out because the headings repeat them")
             return
         level = level if p.level is None else p.level
-        number = self.numbers.next(p.listed or listed) if p.text.strip() else ""
+        number = self._number(p)
         if name == "title":
             self.cut.heading(1, p.text, number=number, **facts)
         elif level is not None and level < 9:
@@ -114,6 +128,14 @@ class _Word:
         else:
             self.cut.text(p.text, number=number, **facts)
         self._extras(p)
+
+    def _number(self, p: _Paragraph) -> str:
+        """The number Word shows before the paragraph. An empty one counts too, so ask for each in its turn."""
+        return self.numbers.next(p.listed or p.style.listed)
+
+    def _in_cell(self, p: _Paragraph) -> str:
+        """A row is one piece, so the numbers in its cells can only stand in its text. Often one is the requirement's ID."""
+        return f"{self._number(p)} {p.text}".strip()
 
     def _extras(self, p: _Paragraph) -> None:
         """What stands in a paragraph besides its text, each as a piece after it."""
@@ -155,13 +177,14 @@ class _Word:
                             elif local(prop.tag) == "vMerge":
                                 merged = attr(prop, "val") or "continue"
                 paragraphs = [_Paragraph(self, p) for p in _paragraphs(tc)]
-                text = "\n".join(p.text for p in paragraphs if p.text.strip())
-                if merged == "continue":
-                    text = text or open_cells.get(len(row), "")
-                elif merged:
-                    open_cells[len(row)] = text
+                if merged == "continue" and not any(p.text.strip() for p in paragraphs):  # Word shows no number in it either
+                    text = open_cells.get(len(row), "")
                 else:
+                    text = "\n".join(filter(None, map(self._in_cell, paragraphs)))
+                if not merged:
                     open_cells.pop(len(row), None)
+                elif merged != "continue":
+                    open_cells[len(row)] = text
                 found += paragraphs
                 row += [text] + [""] * (span - 1)
             rows.append(row)
@@ -200,14 +223,6 @@ def _paragraphs(parent):
             yield from _paragraphs(el)
 
 
-def _first_choice(alternate):
-    """Word writes a drawing twice, for new and old versions. Reading both would double its text."""
-    for el in alternate:
-        if local(el.tag) in ("Choice", "Fallback"):
-            return el
-    return ()
-
-
 def _list_of(num_pr) -> tuple[str, int] | None:
     num, level = "", 0
     for el in num_pr:
@@ -218,39 +233,41 @@ def _list_of(num_pr) -> tuple[str, int] | None:
     return (num, level) if num else None
 
 
-def _on(el) -> bool:
-    return attr(el, "val") not in ("0", "false", "none", "off")
-
-
 class _Paragraph:
     """One paragraph's text, and what else stands in it."""
 
     def __init__(self, word: _Word, el):
         self.word = word
-        self.style, self.level, self.listed = "", None, None
+        self.style, self.level, self.listed = _Style(), None, None
         self.hidden: list[str] = []
         self.boxes: list = []
         self.pictures: list[tuple[str, str]] = []
         self.footnotes: list[str] = []
         self.endnotes: list[str] = []
         self.comments: list[str] = []
+        self.addresses: list[str] = []
         self._out: list[str] = []
         for child in el:
             if local(child.tag) == "pPr":
                 for prop in child:
                     tag = local(prop.tag)
                     if tag == "pStyle":
-                        self.style = attr(prop, "val")
+                        self.style = word.styles.get(attr(prop, "val"), self.style)
                     elif tag == "outlineLvl":
                         self.level = int(attr(prop, "val") or 9)
                     elif tag == "numPr":
                         self.listed = _list_of(prop)
             else:
                 self._inline(child)
-        self.text = "".join(self._out).replace("~~~~", "")
+        self.text = run_together("".join(self._out))
+        word.cut.links(self.addresses, self.text)
 
     def _inline(self, el) -> None:
         tag, cut = local(el.tag), self.word.cut
+        if tag == "hyperlink":
+            self.addresses.append(self.word.relations.get(attr(el, "id"), ("", ""))[1])
+        elif tag == "fldSimple":
+            self._field(attr(el, "instr"))
         if tag == "r":
             self._run(el)
         elif tag in ("del", "moveFrom"):
@@ -261,31 +278,35 @@ class _Paragraph:
             self._out.append("".join(t.text or "" for t in el.iter() if local(t.tag) == "t"))
             cut.left_out("Formulas, kept as plain characters without their layout")
         elif tag == "AlternateContent":
-            for child in _first_choice(el):
+            for child in first_choice(el):
                 self._inline(child)
         elif tag not in ("pPr", "rPr", "sdtPr", "proofErr", "bookmarkStart", "bookmarkEnd"):
             for child in el:
                 self._inline(child)
 
+    def _field(self, code: str) -> None:
+        address = re.match(r'\s*HYPERLINK\s+"([^"]+)"', code)
+        self.addresses += address.groups() if address else ()
+
     def _run(self, run) -> None:
-        struck = hidden = False
+        style, own = _Style(), {}
         for el in run:
             if local(el.tag) == "rPr":
                 for prop in el:
-                    if local(prop.tag) in ("strike", "dstrike"):
-                        struck = struck or _on(prop)
-                    elif local(prop.tag) == "vanish":
-                        hidden = _on(prop)
+                    if local(prop.tag) == "rStyle":
+                        style = self.word.styles.get(attr(prop, "val"), style)
+                    elif local(prop.tag) in ("strike", "dstrike", "vanish"):
+                        own[local(prop.tag)] = on(prop)
+        # Word lets a mark of the run's style take away the same mark of the paragraph's style.
+        crossed, twice, hidden = (own.get(mark, bool(getattr(self.style, mark)) != bool(getattr(style, mark))) for mark in ("strike", "dstrike", "vanish"))
         text: list[str] = []
         for el in run:
             self._in_run(el, text)
         words = "".join(text)
         if hidden and words.strip():
             self.hidden.append(words)
-        elif struck and words.strip():
-            self._out.append(f"~~{words}~~")
         else:
-            self._out.append(words)
+            self._out.append(struck(words) if crossed or twice else words)
 
     def _in_run(self, el, text: list[str]) -> None:
         tag, cut = local(el.tag), self.word.cut
@@ -295,6 +316,8 @@ class _Paragraph:
             text.append(" ")
         elif tag in ("br", "cr"):
             text.append("\n")
+        elif tag == "instrText":
+            self._field(el.text or "")
         elif tag == "noBreakHyphen":
             text.append("-")
         elif tag == "sym":
@@ -306,7 +329,7 @@ class _Paragraph:
         elif tag == "commentReference":
             self.comments.append(attr(el, "id"))
         elif tag == "AlternateContent":
-            for child in _first_choice(el):
+            for child in first_choice(el):
                 self._in_run(child, text)
         elif tag in ("drawing", "pict", "object"):
             self._drawing(el)
@@ -314,7 +337,7 @@ class _Paragraph:
     def _drawing(self, drawing) -> None:
         alt, found = "", False
         cut = self.word.cut
-        for el in _outside_boxes(drawing):
+        for el in below(drawing, "txbxContent"):  # a box's content is read as paragraphs of their own
             tag = local(el.tag)
             if tag == "docPr":
                 alt = attr(el, "descr") or attr(el, "title")
@@ -337,17 +360,6 @@ class _Paragraph:
                 found = True
         if not found:
             cut.left_out("Drawings made of shapes, which are not converted")
-
-
-def _outside_boxes(el):
-    """Every element below, without going into a text box: its content is read as paragraphs of their own."""
-    for child in el:
-        if local(child.tag) == "AlternateContent":
-            yield from _outside_boxes(_first_choice(child))
-            continue
-        yield child
-        if local(child.tag) != "txbxContent":
-            yield from _outside_boxes(child)
 
 
 class _Numbers:

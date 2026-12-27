@@ -73,8 +73,24 @@ BOOKKEEPING = {
 }
 
 
+def struck(text: str) -> str:
+    """The text marked as crossed out: it no longer holds, and it must not read as if it did."""
+    text = bare(text)
+    words = text.strip()  # a mark next to a space marks nothing in Markdown
+    return text.replace(words, f"~~{words}~~", 1) if words else text
+
+
+def bare(text: str) -> str:
+    return text.replace("~~", "")
+
+
+def run_together(text: str) -> str:
+    """The text with crossed-out parts that follow each other as one."""
+    return re.sub(r"~~([ \t]*)~~", r"\1", text)
+
+
 def _column(headers: list[str], names: tuple[str, ...], wanted: str = "") -> int | None:
-    plain = [one_line(h).casefold() for h in headers]
+    plain = [one_line(bare(h)).casefold() for h in headers]
     for name in (wanted.casefold(),) if wanted else names:
         if name in plain:
             return plain.index(name)
@@ -152,7 +168,7 @@ class Cutter:
             else:
                 text = "\n".join(f"{one_line(names[c])}: {v}" if names[c] else v for c, v in enumerate(row) if v)
                 if id_at is not None and row[id_at]:
-                    own["id"] = one_line(row[id_at], 60)
+                    own["id"] = one_line(bare(row[id_at]), 60)
                 if status_at is not None and row[status_at]:
                     own["status"] = one_line(row[status_at], 60)
             self._add(text, **own)
@@ -166,12 +182,20 @@ class Cutter:
 
     def note(self, text: str) -> None:
         """Say something was not converted."""
+        text = one_line(text)
         if text not in self.notes:
             self.notes.append(text)
 
     def left_out(self, what: str, count: int = 1) -> None:
         """Count something that was not converted; done() writes one note for each kind."""
         self._left_out[what] += count
+
+    def links(self, addresses: list[str], text: str) -> None:
+        """Count the links whose address the text around them does not show."""
+        shown = "".join(text.split())
+        for address in addresses:
+            if address and re.sub(r"^[A-Za-z][\w+.-]*:/*|/$", "", address) not in shown:
+                self.left_out("Links whose address is not in the pieces; the file has it")
 
     def done(self) -> None:
         self._ids_in_text()
@@ -200,10 +224,10 @@ class Cutter:
             return False
         names = [r[0].rstrip(":") for r in rows]
         id_at = _column(names, ID_COLUMNS, self._id_column)
-        if id_at is None or not re.fullmatch(OWN_ID, one_line(rows[id_at][1])):
+        if id_at is None or not re.fullmatch(OWN_ID, one_line(bare(rows[id_at][1]))):
             return False
         status_at = _column(names, STATUS_COLUMNS, self._status_column)
-        own = {**facts[0], "id": rows[id_at][1]}
+        own = {**facts[0], "id": bare(rows[id_at][1])}
         if status_at is not None:
             own["status"] = rows[status_at][1]
         self._add("\n".join(f"{one_line(n)}: {r[1]}" for n, r in zip(names, rows) if r[1]), **own)
@@ -237,7 +261,7 @@ class Cutter:
         prefixes: dict[str, set] = {}
         for i, piece in enumerate(self.pieces):
             numbered = _STARTS_WITH_ID.match(piece.get("number"))
-            match = numbered or _STARTS_WITH_ID.match(piece.text)
+            match = numbered or _STARTS_WITH_ID.match(bare(piece.text))
             if match and not piece.get("id") and piece.get("kind") in ("", "heading"):
                 found[i] = match[1]
                 prefixes.setdefault(re.split(r"[-_]\d", match[1])[0], set()).add(match[1])

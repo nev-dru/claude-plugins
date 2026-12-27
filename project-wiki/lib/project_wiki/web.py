@@ -10,14 +10,21 @@ from datetime import datetime
 from html.parser import HTMLParser
 from urllib.parse import unquote, unquote_to_bytes
 
-from . import Problem
 from .pictures import kind
-from .pieces import Cutter
+from .pieces import Cutter, run_together, struck
+from .plain import read_text
 
-_SKIP = {"script", "style", "head", "noscript", "template", "svg", "iframe", "object", "select", "button"}
+_SILENT = {"script", "style", "head", "title"}  # what a browser does not show either
+_SKIP = _SILENT | {"noscript", "template", "svg", "iframe", "object", "select", "button"}
 _BLOCKS = {
     "p", "div", "li", "ul", "ol", "dl", "dt", "dd", "section", "article", "main", "header", "footer", "nav", "aside", "blockquote", "figure", "figcaption",
     "address", "details", "summary", "form", "fieldset", "hr", "body", "html", "caption",
+}
+# The end tag of these may be missing. What comes next then ends them.
+_HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+_ENDED_BY = {
+    "p": _BLOCKS | _HEADINGS | {"table", "pre", "tr", "td", "th"}, "li": {"li"}, "dt": {"dt", "dd"}, "dd": {"dt", "dd"},
+    "td": {"td", "th", "tr", "tbody", "tfoot"}, "th": {"td", "th", "tr", "tbody", "tfoot"}, "tr": {"tr", "tbody", "tfoot"},
 }
 _VOID = {"br", "img", "hr", "input", "meta", "link", "col", "wbr", "area", "base", "embed", "source", "track", "param"}
 
@@ -27,21 +34,17 @@ def read(html: str, cut: Cutter, pictures, sheet: bool = False) -> None:
 
     sheet: the page is a spreadsheet export, whose table can have a title and a filter above the column names.
     """
-    title = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
     page = _Page(cut, pictures, sheet)
-    if title:
-        text = _Page(Cutter(), pictures)
-        text.feed(title[1])
-        cut.title = " ".join("".join(text.out).split())
-    cut.date = _last_modified(html)
     page.feed(html)
     page.close()
     page.flush()
+    cut.links(page.links, "")
+    cut.title, cut.date = " ".join(page.title.split()), _last_modified(html)
 
 
 def _last_modified(html: str) -> str:
     """The date in the line a Confluence export writes under a page's title."""
-    line = re.search(r"class=[\"']page-metadata[\"'][^>]*>(.*?)</div>", html, re.I | re.S)
+    line = re.search(r"class=[\"']page-metadata[\"'][^>]{0,300}>(.{0,2000}?)</div>", html, re.I | re.S)
     words = " ".join(re.sub(r"<[^>]*>", " ", line[1]).split()) if line else ""
     when = re.search(r" on ([^()]*\d)\W*$", words)
     for shape in ("%b %d, %Y", "%B %d, %Y", "%d %b %Y", "%d %B %Y", "%Y-%m-%d"):
@@ -52,22 +55,54 @@ def _last_modified(html: str) -> str:
     return ""
 
 
-def read_archive(data: bytes, cut: Cutter) -> None:
-    """A web archive (MHTML): the page and its pictures as parts of one mail message."""
+def read_message(data: bytes, cut: Cutter) -> None:
+    """A mail, or a web archive (MHTML), which is a page and its pictures as the parts of one mail."""
     message = email.message_from_bytes(data, policy=email.policy.default)
-    page, found = None, {}
-    for part in message.walk():
-        body = part.get_payload(decode=True) or b""
-        if part.get_content_type() == "text/html" and page is None:
+    page, texts, pictures, others = None, [], {}, {}  # pictures: name → number of the part; others: number → (name, bytes)
+    for at, (part, is_twin) in enumerate(_leaves(message)):
+        body, shape = part.get_payload(decode=True) or b"", part.get_content_type()
+        name = part.get_filename() or ""
+        if shape == "text/html" and page is None and not name:
             page = decode_html(body, part.get_content_charset() or "")
-        elif kind(body):  # Confluence calls its pictures application/octet-stream
-            for name in (part.get("Content-Location", ""), "cid:" + str(part.get("Content-ID", "")).strip("<> ")):
-                if name and name != "cid:":
-                    found[unquote(name)] = body
-                    found[unquote(name).rsplit("/", 1)[-1]] = body
-    if page is None:
-        raise Problem("The web archive holds no page.")
-    read(page, cut, lambda src: found.get(unquote(src)) or found.get(unquote(src).split("?")[0].rsplit("/", 1)[-1]))
+        elif shape == "text/plain" and not name:
+            texts.append((decode_html(body, part.get_content_charset() or ""), is_twin))
+        elif shape not in ("text/css", "text/javascript", "application/javascript"):
+            address, own = unquote(str(part.get("Content-Location", ""))), str(part.get("Content-ID", "")).strip("<> ")
+            others[at] = (name or address.rsplit("/", 1)[-1] or shape, body)
+            if kind(body):  # Confluence calls its pictures application/octet-stream
+                pictures.update({key: at for key in (address, address.rsplit("/", 1)[-1], own and f"cid:{own}") if key})
+    head = [f"{name}: {message[name]}" for name in ("From", "To", "Cc", "Date", "Subject") if message[name]]
+    is_mail = "@" in str(message["From"] or "")
+    if is_mail:
+        cut.text("\n".join(head), kind="properties")
+    shown = set()
+
+    def picture(src: str) -> bytes | None:
+        src = unquote(src)
+        at = pictures.get(src, pictures.get(src.split("?")[0].rsplit("/", 1)[-1]))
+        shown.add(at)
+        return others[at][1] if at is not None else None
+
+    if page is not None:
+        read(page, cut, picture)
+    for text, is_twin in texts:
+        if page is None or not is_twin:  # a mail often says the same twice, as a page and as text
+            read_text(text, cut)
+    if is_mail:
+        when = message["Date"].datetime if message["Date"] else None
+        cut.title, cut.date = str(message["Subject"] or ""), when.strftime("%Y-%m-%d") if when else ""
+    left = [name for at, (name, _) in others.items() if at not in shown]
+    if left:
+        cut.note(f"These files in it are not converted. Save each on its own and add it: {', '.join(left)}")
+
+
+def _leaves(message, is_twin: bool = False):
+    """The parts that hold something, each with whether it says the same as the one beside it. A forwarded mail is one part."""
+    for part in message.iter_parts() if message.get_content_maintype() == "multipart" else [message]:
+        if part.get_content_maintype() == "multipart":
+            yield from _leaves(part, part.get_content_subtype() == "alternative")
+        else:
+            yield part, is_twin
 
 
 def decode_html(data: bytes, charset: str = "") -> str:
@@ -90,15 +125,22 @@ def data_picture(src: str) -> bytes | None:
         return None
 
 
+_CROSSES = re.compile(r"text-decoration(?:-line)?\s*:[^;{}]{0,200}line-through", re.I)
+
+
 class _Page(HTMLParser):
     def __init__(self, cut: Cutter, pictures, sheet: bool = False):
         super().__init__(convert_charrefs=True)
         self.cut, self.pictures, self.sheet = cut, pictures, sheet
         self.out: list[str] = []
         self.skip: list[str] = []  # the open element whose content is not text, and those of its name inside it
-        self.hidden: list[str] = []
+        self.within = ""  # the innermost of those: the title and the style rules are read all the same
+        self.title = self.rules = ""
+        self.crossing: set[tuple[str, str]] = set()  # (element or "", class) that a style rule crosses out
+        self.links: list[str] = []  # the addresses in the text being read
+        self.open: list[tuple[str, bool, bool]] = []  # each open element, whether it crosses out, whether it hides
+        self.crossed = self.hidden = 0  # how many of the open ones do
         self.pre = 0
-        self.struck = 0
         self.level = 0
         self.lists: list[list] = []  # [is numbered, next number]
         self.item = ""
@@ -109,16 +151,22 @@ class _Page(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         if self.skip:
+            if self.skip[0] in _SILENT:
+                self.title += data if self.within == "title" else ""
+                self.rules += data if self.within == "style" else ""
             return
         if not self.pre:
             data = re.sub(r"\s+", " ", data)
-        if self.struck and data.strip():
-            data = f"~~{data.strip()}~~ "
+        if self.crossed and data.strip():
+            data = f"{struck(data.strip())} "
         self.out.append(data)
 
     def flush(self) -> None:
-        text = "".join(self.out).replace("~~ ~~", " ")
+        text = run_together("".join(self.out))
         self.out = []
+        if text.strip():
+            self.cut.links(self.links, text)
+            self.links = []
         if self.tables:
             table = self.tables[-1]
             if table.cell is not None:
@@ -139,20 +187,23 @@ class _Page(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs) -> None:
         facts = {k: v or "" for k, v in attrs}
+        if tag == "body" and self.skip[:1] == ["head"]:  # </head> may be missing
+            self.skip = []
         if self.skip:
+            self.within = tag
             if tag == self.skip[0] and tag not in _VOID:
                 self.skip.append(tag)
             return
         if tag in _SKIP:
-            if tag in ("iframe", "object", "svg"):
+            if tag not in _SILENT:
                 self.cut.left_out(f"Parts of the page of the kind <{tag}>, which are not converted")
+            self.within = tag
             self.skip.append(tag)
             return
-        if self.hidden and tag == self.hidden[0] and tag not in _VOID:
-            self.hidden.append(tag)
-        elif not self.hidden and tag not in _VOID and ("hidden" in facts or re.search(r"display\s*:\s*none", facts.get("style", ""), re.I)):
-            self.flush()
-            self.hidden.append(tag)
+        while self.open and tag in _ENDED_BY.get(self.open[-1][0], ()):
+            self._end()
+        if tag not in _VOID:
+            self._begin(tag, facts)
         if tag == "br":
             self.out.append("\n" if self.pre or self.tables or self.out else "")
         elif tag == "img":
@@ -167,8 +218,8 @@ class _Page(HTMLParser):
         elif tag == "pre":
             self.flush()
             self.pre += 1
-        elif tag in ("s", "strike", "del"):
-            self.struck += 1
+        elif tag == "a":
+            self.links += [facts["href"]] if facts.get("href") and not re.match(r"#|javascript:", facts["href"], re.I) else []
         elif tag in _BLOCKS:
             self.flush()
             if tag in ("ul", "ol"):
@@ -180,13 +231,18 @@ class _Page(HTMLParser):
                     self.lists[-1][1] += 1
                 if "data-inline-task-id" in facts or "task-list-item" in facts.get("class", ""):
                     self.out.append("[x] " if "checked" in facts.get("class", "") else "[ ] ")
-        elif tag == "input" and facts.get("type", "") == "checkbox":
+        elif tag == "input" and facts.get("type", "").lower() in ("checkbox", "radio"):
             self.out.append("[x] " if "checked" in facts else "[ ] ")
-        elif tag in ("video", "audio", "canvas"):
+        elif tag == "input" and facts.get("value") and facts.get("type", "").lower() not in ("hidden", "submit", "button", "reset", "image"):
+            self.cut.left_out("Fields of a form with something typed in, which is not in the pieces")
+        elif tag in ("video", "audio", "canvas", "embed"):
             self.cut.left_out(f"Parts of the page of the kind <{tag}>, which are not converted")
 
     def handle_endtag(self, tag: str) -> None:
         if self.skip:
+            if tag == "style":
+                self._read_rules()
+            self.within = ""
             if tag == self.skip[0]:
                 self.skip.pop()
             return
@@ -200,15 +256,46 @@ class _Page(HTMLParser):
         elif tag == "pre":
             self.flush()
             self.pre = max(0, self.pre - 1)
-        elif tag in ("s", "strike", "del"):
-            self.struck = max(0, self.struck - 1)
         elif tag in _BLOCKS:
             self.flush()
             if tag in ("ul", "ol") and self.lists:
                 self.lists.pop()
-        if self.hidden and tag == self.hidden[0]:
+        for at in range(len(self.open) - 1, max(-1, len(self.open) - 513), -1):  # browsers nest 512 deep at most
+            if self.open[at][0] == tag:
+                while len(self.open) > at:
+                    self._end()
+                break
+            if self.open[at][0] in ("td", "th") and tag not in ("tr", "tbody", "thead", "tfoot", "table"):
+                break  # an end tag in a cell ends nothing outside it
+
+    def _begin(self, tag: str, facts: dict) -> None:
+        crosses = tag in ("s", "strike", "del") or bool(_CROSSES.search(facts.get("style", ""))) or any(
+            (name, one) in self.crossing for one in facts.get("class", "").split() for name in ("", tag))
+        hides = "hidden" in facts or bool(re.search(r"display\s*:\s*none", facts.get("style", ""), re.I))
+        if hides and not self.hidden:
             self.flush()
-            self.hidden.pop()
+        self.open.append((tag, crosses, hides))
+        self.crossed += crosses
+        self.hidden += hides
+
+    def _end(self) -> None:
+        _, crosses, hides = self.open.pop()
+        if hides and self.hidden == 1:
+            self.flush()
+        self.crossed -= crosses
+        self.hidden -= hides
+
+    def _read_rules(self) -> None:
+        """Which classes the page's own style rules cross out. Google Docs and Excel write such rules when they save a page."""
+        rules, self.rules = "".join(part.split("*/", 1)[-1] for part in self.rules.split("/*")), ""
+        for rule in rules.split("}"):
+            names, _, says = rule.rpartition("{")
+            for name in names.split("{")[-1].split(",") if _CROSSES.search(says) else ():
+                simple = re.fullmatch(r"(\w*)\.([\w-]+)", name.strip())
+                if simple:
+                    self.crossing.add((simple[1].lower(), simple[2]))
+                elif name.strip().lower() not in ("s", "strike", "del"):
+                    self.cut.note(f"A style rule of the page crosses out text, and the pieces do not show where; look at the page: {name.strip()}")
 
     def _picture(self, facts: dict) -> None:
         src = facts.get("src", "") or facts.get("data-image-src", "")
@@ -248,7 +335,7 @@ class _Page(HTMLParser):
         self.flush()
         table = self.tables.pop()
         table.close_cell()
-        rows = [r for r in table.rows]
+        rows = table.rows
         if self.tables and self.tables[-1].cell is not None:  # a table inside a cell belongs to that cell's text
             self.tables[-1].cell += [" | ".join(" ".join(c.split()) for c in row if c.strip()) for row in rows]
             for pictures in table.extras.values():
@@ -266,7 +353,8 @@ class _Page(HTMLParser):
                 after(i)
             return
         header = True if table.named and len(rows) > 1 else None
-        self.cut.table(rows, header, [dict(hidden) for _ in rows], after, self.sheet)
+        # With its row a piece is known as one of a sheet, and the columns that an export fills in anew do not count as a change.
+        self.cut.table(rows, header, [{"row": i if self.sheet else "", **hidden} for i in range(1, len(rows) + 1)], after, self.sheet)
 
 
 def _span(value: str | None) -> int:

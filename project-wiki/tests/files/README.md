@@ -8,6 +8,7 @@ Every name, place and rule in these files is invented. They describe pickup lock
 | `prd-v1.pdf` | LibreOffice, from `prd-v1.docx` |
 | `locked.pdf` | LibreOffice, with the password `elm` |
 | `requirements-v1.xlsx`, `requirements-v2.xlsx` | LibreOffice, from what `src/make_requirements.py` writes, in the columns of a requirements tool's Excel export |
+| `desk-rules.docx`, `desk-rules.xlsx` | LibreOffice, from `src/desk-rules.fodt` and `src/desk-rules.fods`: words crossed out by a style, by a cell and by a rule, numbers that Word makes, links, a text box |
 | `requirements-old.xls` | LibreOffice, from `requirements-v1.xlsx`, in the format of Excel 97 |
 | `retention.pdf`, `scan.pdf` | Chrome's print to PDF, from `src/retention.html` and `src/scan.html`. `scan.pdf` holds a picture and no text |
 | `door-screen.png`, `door-screen-v2.png`, `attachments/98310.png` | Chrome's screenshot of `src/door-screen.html`. In the second, two of its texts are changed |

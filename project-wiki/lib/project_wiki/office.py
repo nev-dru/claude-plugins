@@ -5,6 +5,7 @@ import io
 import posixpath
 import re
 import zipfile
+import zlib
 from xml.etree import ElementTree
 
 from . import Problem
@@ -29,7 +30,7 @@ class Package:
     def bytes(self, name: str) -> bytes:
         try:
             return self.zip.read(self.names[name.lower()])
-        except (KeyError, zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError) as error:
+        except (KeyError, zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, zlib.error) as error:
             raise Problem(f"The file is damaged: its part {name} cannot be read ({error}).")
 
     def xml(self, name: str):
@@ -81,6 +82,30 @@ class Package:
 
 def local(tag) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def first_choice(alternate):
+    """Office writes a drawing twice, for new and old versions. Reading both would double its text."""
+    for el in alternate:
+        if local(el.tag) in ("Choice", "Fallback"):
+            return el
+    return ()
+
+
+def below(el, closed: str = ""):
+    """Every element below, without going into those of the name `closed`."""
+    for child in el:
+        if local(child.tag) == "AlternateContent":
+            yield from below(first_choice(child), closed)
+            continue
+        yield child
+        if local(child.tag) != closed:
+            yield from below(child, closed)
+
+
+def on(el) -> bool:
+    """Whether a property such as <strike/> holds. Without a value it does."""
+    return attr(el, "val") not in ("0", "false", "none", "off")
 
 
 def attr(el, name: str) -> str:

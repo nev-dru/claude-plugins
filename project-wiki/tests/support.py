@@ -5,11 +5,13 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lib"))
+sys.path += map(str, (HERE.parent / "lib/vendor").glob("*.whl"))
 FILES = HERE / "files"
 READS_PDF = sys.version_info >= (3, 11)
 
@@ -28,6 +30,19 @@ def run(*args, stdin: str = "") -> tuple[int, str]:
 
 
 class WikiTest(unittest.TestCase):
+    @contextlib.contextmanager
+    def stopped_before(self, page: str):
+        """The user stops the program just before it writes this file."""
+        write = Wiki.add.__globals__["write"]
+
+        def stopping(path, text):
+            if path.name == page:
+                raise KeyboardInterrupt
+            write(path, text)
+
+        with mock.patch.dict(Wiki.add.__globals__, {"write": stopping}), self.assertRaises(KeyboardInterrupt):
+            yield
+
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
@@ -69,4 +84,16 @@ class WikiTest(unittest.TestCase):
         path = self.scratch / to
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FILES / name, path)
+        return path
+
+    def changed(self, name: str, part: str, old: str, new: str) -> Path:
+        """A Word or Excel file of tests/files with one place in one of its parts changed."""
+        path = self.scratch / name
+        with zipfile.ZipFile(FILES / name) as before, zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as after:
+            for item in before.namelist():
+                data = before.read(item)
+                if item == part:
+                    self.assertIn(old.encode(), data)
+                    data = data.replace(old.encode(), new.encode())
+                after.writestr(item, data)
         return path

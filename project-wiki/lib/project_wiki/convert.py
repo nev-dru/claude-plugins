@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from . import Problem, pdf, pictures, plain, sheets, web, word
-from .pieces import Cutter, Piece
+from .pieces import Cutter, Piece, one_line
 
 NOT_CONVERTED = "not converted"
 _OLD = {".xls": ".xlsx", ".xlt": ".xlsx", ".doc": ".docx", ".dot": ".docx", ".ppt": ".pdf", ".rtf": ".docx", ".msg": ".pdf"}
@@ -26,6 +26,9 @@ def convert(path: Path, id_column: str = "", status_column: str = "") -> Cutter:
     except RecursionError:
         cut = Cutter()
         cut.notes = ["The whole file: its parts are nested too deep to read."]
+    except Exception as error:  # whatever is wrong with one document, it is saved, and the ones after it are too
+        cut = Cutter()
+        cut.notes = [f"The whole file: reading it failed ({type(error).__name__}: {one_line(str(error), 200)}). Save it anew or in another format, then add that."]
     if not cut.pieces:
         cut.note("The whole file: no text and no picture was found in it.") if not cut.notes else None
         cut.pieces = [Piece("This file is saved, but it could not be turned into pieces. " + cut.notes[0], {"kind": NOT_CONVERTED})]
@@ -37,7 +40,7 @@ def _read(path: Path, data: bytes, cut: Cutter) -> None:
     ending = path.suffix.lower()
     if not data:
         raise Problem("The file is empty.")
-    if b"%PDF-" in data[:1024]:
+    if data.startswith(b"%PDF-") or (b"%PDF-" in data[:1024] and b"startxref" in data):
         return pdf.read(path, cut)
     if data[:4] == b"PK\x03\x04":
         return _zip(data, cut)
@@ -53,10 +56,10 @@ def _read(path: Path, data: bytes, cut: Cutter) -> None:
         raise Problem("It is an RTF file. Open it and save it as .docx, then add that.")
     if "urn:schemas-microsoft-com:office:spreadsheet" in head and head.startswith("<?xml"):
         raise Problem("It is an Excel file in the XML format of 2003. Open it and save it as .xlsx, then add that.")
-    if re.match(r"(?:[A-Za-z-]+: .*\n(?:[ \t].*\n)*){2,}", head.replace("\r\n", "\n")) and re.search(r"^content-type:\s*multipart/", head, re.I | re.M):
-        return web.read_archive(data, cut)
+    if re.match(r"(?:[A-Za-z-]+: .*\n(?:[ \t].*\n)*){2,}", head.replace("\r\n", "\n")) and re.search(r"^(?:content-type:\s*multipart/|mime-version:)", head, re.I | re.M):
+        return web.read_message(data, cut)
     beside = _beside(path)
-    if ending in (".html", ".htm", ".xhtml") or re.match(r"(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*)*<(?:!doctype html|html|head|body|table|meta)\b", head, re.I | re.S):
+    if ending in (".html", ".htm", ".xhtml") or re.match(r"<(?:!doctype html|html|head|body|table|meta)\b", pictures.first_element(text[:65536])):
         return web.read(web.decode_html(data), cut, beside, sheet=ending in (".xls", ".xlsx"))
     if ending in (".md", ".markdown", ".mdown"):
         return plain.read_markdown(text, cut, beside)

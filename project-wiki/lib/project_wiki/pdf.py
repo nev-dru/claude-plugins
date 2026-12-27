@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -53,6 +52,7 @@ def read(path: Path, cut: Cutter) -> None:
     for page in pages:
         page["lines"] = [_Line(*line) for line in page["lines"]]
         page["empty"] = not page["lines"]
+        cut.links(page["links"], " ".join(line.text for line in page["lines"]))
     _without_page_furniture(pages, cut)
     look = _Look([page["lines"] for page in pages], [(t["level"], _plain(t["title"]), t["page"]) for t in found["bookmarks"]])
     if look.sizes and not found["bookmarks"]:
@@ -79,6 +79,16 @@ def read(path: Path, cut: Cutter) -> None:
             cut.note(f"Page {number} has no text that a program can read. Look at it as a picture.")
         for trouble in page["trouble"]:
             cut.note(f"Page {number}: {trouble}")
+    for kind, words in (
+        ("crossed", "Words are crossed out by a mark laid over the page, and the pieces show them as if they still held. Look at the pages"),
+        ("comments", "Comments, highlights or stamps laid over the page are not in the pieces. Look at the pages"),
+        ("fields", "What was typed into the fields of a form is not in the pieces. Look at the pages"),
+    ):
+        on = [str(number) for number, page in enumerate(pages, 1) if kind in page["over"]]
+        if on:
+            cut.note(f"{words}: {', '.join(on)}")
+    if found["attached"]:
+        cut.note(f"Files attached to the PDF are not converted. Save each on its own and add it: {', '.join(found['attached'])}")
     if rows:
         cut.note(f"{rows} lines look like rows of a table. A PDF does not hold tables, so each line is one piece, and a row whose cells have several lines may be cut up.")
     if any(page["drawn"] for page in pages):
@@ -228,8 +238,10 @@ def _without_page_furniture(pages: list[dict], cut: Cutter) -> None:
 # -- the process of its own
 
 def _in_own_process(path: Path) -> dict:
-    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
-    with subprocess.Popen([sys.executable, "-m", "project_wiki.pdf", str(path)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+    # -I, and not -m: Python would load a file named like one of its own modules from the folder this runs in.
+    start = "import sys; sys.path.insert(0, sys.argv[1]); from project_wiki import pdf; pdf.main(sys.argv[2])"
+    command = [sys.executable, "-I", "-B", "-c", start, str(Path(__file__).resolve().parent.parent), str(path)]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
         started, stopped = time.monotonic(), ""
         while True:
             try:
@@ -282,7 +294,7 @@ def _extract(path: str) -> dict:
     pages = []
     for i in range(count):
         said.clear()
-        out = {"lines": [], "pictures": [], "drawn": 0, "mark": "", "trouble": []}
+        out = {"lines": [], "pictures": [], "drawn": 0, "mark": "", "trouble": [], "over": [], "links": []}
         pages.append(out)
         try:
             page = reader.pages[i]
@@ -301,9 +313,17 @@ def _extract(path: str) -> dict:
             out["mark"] = hashlib.sha256(content.get_data() if content is not None else b"").hexdigest()[:12]
         except Exception as error:
             out["trouble"].append(f"its pictures could not be read ({type(error).__name__}: {error})")
+        try:
+            out["over"], out["links"] = _laid_over(page)
+        except Exception as error:
+            out["trouble"].append(f"its comments and links could not be read ({type(error).__name__}: {error})")
     info = reader.metadata or {}
     when = re.match(r"D:(\d{4})(\d\d)(\d\d)", str(info.get("/ModDate") or info.get("/CreationDate") or ""))
-    return {"title": str(info.get("/Title") or ""), "date": "-".join(when.groups()) if when else "", "pages": pages, "bookmarks": _bookmarks(reader)}
+    try:
+        attached = [str(name) for name in reader.attachments]
+    except Exception as error:
+        attached = [f"their names could not be read ({type(error).__name__}: {error})"]
+    return {"title": str(info.get("/Title") or ""), "date": "-".join(when.groups()) if when else "", "pages": pages, "bookmarks": _bookmarks(reader), "attached": attached}
 
 
 def _lines(page) -> tuple[list, list[str]]:
@@ -452,6 +472,25 @@ def _pictures(page) -> list[str]:
     return marks
 
 
+def _laid_over(page) -> tuple[list[str], list[str]]:
+    """What kinds of marks lie over the page, outside its own text, and the addresses its links lead to."""
+    kinds, addresses = set(), set()
+    marks = page.get("/Annots")
+    for ref in marks.get_object() if marks is not None else ():
+        mark = ref.get_object()
+        kind = mark.get("/Subtype")
+        if kind == "/Link":
+            action = mark["/A"].get_object() if "/A" in mark else {}
+            addresses.add(str(action.get("/URI") or ""))
+        elif kind == "/Widget":
+            parent = mark["/Parent"].get_object() if "/Parent" in mark else {}
+            if (mark.get("/V") or parent.get("/V") or "/Off") != "/Off":
+                kinds.add("fields")
+        elif kind != "/Popup":  # the window of a comment that is there itself
+            kinds.add("crossed" if kind == "/StrikeOut" else "comments")
+    return sorted(kinds), sorted(addresses)
+
+
 def _drawn(page) -> int:
     """Whether the page holds curves or slanted lines, as a diagram does and a table or an underline does not."""
     content = page.get_contents()
@@ -470,5 +509,5 @@ def _drawn(page) -> int:
     return int(curves >= 8 or slants >= 4)
 
 
-if __name__ == "__main__":
-    json.dump(_extract(sys.argv[1]), sys.stdout)
+def main(path: str) -> None:
+    json.dump(_extract(path), sys.stdout)

@@ -61,16 +61,19 @@ A page points at a piece as `[[prd#p9]]`. The numbers stay when a newer version 
 | File | What becomes a piece | What it cannot do |
 |---|---|---|
 | Word (`.docx`) | paragraph, heading, list item, table row, picture | page headers and footers, deleted passages, charts and SmartArt are named and not converted |
-| Confluence Word export (`.doc`), HTML, `.mht` | the same | a picture that is not beside the file is named |
-| Excel (`.xlsx`) | row, with its column names; also hidden sheets, marked | charts are named; formulas show their last saved value |
+| Confluence Word export (`.doc`), HTML, `.mht` | the same | a picture that is not beside the file is named; so are buttons, choices and filled-in fields |
+| Mail (`.eml`) | the same, with who wrote it and when | files that came with it are named; save and add each one |
+| Excel (`.xlsx`) | row, with its column names; text box; also hidden sheets, marked | charts and page headers are named; formulas show their last saved value |
 | CSV, such as Jira's | row, with its column names | |
-| PDF | paragraph, heading, picture, row of a table | scanned pages and drawings have no text; the page numbers are listed so that Claude looks at them |
+| PDF | paragraph, heading, picture, row of a table | scanned pages and drawings have no text; the page numbers are listed so that Claude looks at them. So are pages with comments, crossed-out marks or filled-in fields |
 | Markdown, text | paragraph, heading, list item, table row | |
 | Picture | the picture | words that Claude reads from one are saved as pieces marked `from_picture` |
 
 - A requirement's own ID and status go with its piece, when the file has a column or field for them. `--id-column` and `--status-column` name a column that was not recognised.
 - An old `.xls` or `.doc`, a file with a password, and any other format are saved and named as not converted. Export them again as `.xlsx`, `.docx` or PDF.
-- Struck-out words stand between `~~` marks. Comments and hidden text are pieces of their own, marked as such.
+- Struck-out words stand between `~~` marks. Where a file crosses out in a way the program cannot follow, such as an Excel rule about a cell's value, it says so. A style sheet beside an HTML page is not read. Comments and hidden text are pieces of their own, marked as such.
+- The addresses behind links are counted and not copied. The saved file has them.
+- Add a file again after you installed a newer Python, put a missing picture beside it, or want to name its ID column: it is converted anew under the same version, and its pieces keep their numbers.
 
 Each saved file's page has a list "Not converted". The program lists what it notices; look at the document itself before you rest something important on a piece.
 

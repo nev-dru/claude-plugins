@@ -1,9 +1,12 @@
-"""Asked for: "turn exported Word, PDF, HTML, Excel, CSV, Markdown and text into numbered pieces; keep a
-requirement's own ID and status; keep pictures as pictures, and mark text read from one; say what could not be
-converted". files/README.md says which program exported each file, and which ones are written by hand in the shape
-of an export. What each file says was typed from the file as such a program shows it.
+"""The rule: every sentence of a document is in a piece, or the program names what it left out. A requirement keeps its
+own ID and status, a picture stays a picture, and what someone read from a picture is marked.
+
+files/README.md says which program exported each file, and which ones are written by hand in the shape of an export.
+What each file says was typed from the file as such a program shows it.
 """
+import os
 import unittest
+from email.message import EmailMessage
 
 from support import FILES, READS_PDF, WikiTest, run
 
@@ -134,6 +137,37 @@ class Formats(WikiTest):
             "REQ-1": "", "REQ-2": "", "REQ-3": "", "REQ-4": "", "LOCK-REQ-31": "Draft",
         })
 
+    def test_a_number_that_word_makes_is_part_of_the_text(self):
+        self.add("desk-rules.docx")
+        self.assertEqual([(p.get("id"), p.get("status"), p.text) for p in self.pieces("desk-rules").values() if p.get("id")], [
+            ("DESK-1", "Agreed", "ID: DESK-1\nRule: Staff check the library card.\nStatus: Agreed"),
+            ("DESK-2", "Dropped", "ID: DESK-2\nRule: ~~Staff phone the borrower.~~\nStatus: Dropped"),
+            ("DESK-3", "Draft", "ID: DESK-3\nRule: Staff keep a list of lost bags.\nStatus: Draft")])
+
+    def test_crossed_out_words_do_not_read_as_valid(self):
+        # Word crosses out by the style of a paragraph, by the style that one is based on, or by a style for single words.
+        # LibreOffice leaves out the link between the first two.
+        word = self.changed("desk-rules.docx", "word/styles.xml", '<w:name w:val="List"/>', '<w:name w:val="List"/><w:basedOn w:val="BodyText"/>')
+        page = self.scratch / "page.html"
+        page.write_text("""<html><head><title>Desk</title><style>/* one editor's */ .c1, p.c2 {color: #999; text-decoration:line-through}</style></head><body>
+            <p>Staff help <span style="text-decoration: line-through;">at night</span> in the morning.</p><p class="c4 c2">Staff carry bags.<p>Staff smile.
+            <table><tr><th>ID</th><th>Rule</th><th>Status</th></tr><tr style="text-decoration-line: line-through"><td>DESK-8<td>Staff lend a pen.<td>Agreed
+            <tr><td>DESK-9<td>Staff sell <span class="c1">pens</span> bags.<td>Agreed</table></body></html>""")
+        for file, wanted, ids in (
+            (word, ["~~Staff print a slip for each locker.~~", "~~The slip names the borrower.~~", "A bag stays at the desk for ~~three~~ five days.",
+                    "ID: DESK-2\nRule: ~~Staff phone the borrower.~~\nStatus: Dropped"], ["DESK-2"]),
+            (FILES / "desk-rules.xlsx", ["ID: ~~DESK-2~~\nRule: ~~Staff phone the borrower.~~\nStatus: ~~Agreed~~", "ID: DESK-3\nRule: A bag stays ~~three~~ five days.\nStatus: Draft",
+                                         "ID: ~~DESK-5~~\nRule: ~~Staff print a slip.~~ Only at Harbour.\nStatus: Draft"], ["DESK-2", "DESK-3", "DESK-5"]),
+            (page, ["Staff help ~~at night~~ in the morning.", "~~Staff carry bags.~~", "ID: ~~DESK-8~~\nRule: ~~Staff lend a pen.~~\nStatus: ~~Agreed~~",
+                    "ID: DESK-9\nRule: Staff sell ~~pens~~ bags.\nStatus: Agreed"], ["DESK-8", "DESK-9"]),
+        ):
+            with self.subTest(file.name):
+                self.setUp()
+                self.add(file, doc="it")
+                crossed = [p for p in self.pieces("it").values() if "~~" in p.text]
+                self.assertEqual([p.text for p in crossed], wanted)
+                self.assertEqual([p.get("id") for p in crossed if p.get("id")], ids)
+
     def test_a_picture_stays_a_picture(self):
         picture = (FILES / "door-screen.png").read_bytes()
         for name in ("prd-v1.docx", "glossary.html", "security-review.doc", "rollout.md", "door-screen.png"):
@@ -163,6 +197,74 @@ class Formats(WikiTest):
         self.assertNotIn("They also see the borrower's name", "".join(p.text for p in self.pieces("prd").values()))
         self.assertIn("Map of the branches", (self.project / "sources/confluence/2026-02-24-glossary-confluence-v1.md").read_text())
 
+    def test_what_stands_beside_the_text_is_named(self):
+        page = self.scratch / "form.html"
+        page.write_text("""<html><body><p>Read <a href="https://wiki.example.org/bags">the page on bags</a>, <a href="#top">the top</a> or <a href="mailto:desk@example.org">desk@example.org</a>.</p>
+            <form><p>Name <input type="text" value="Dana"> <input type="hidden" value="t1"></p><p><input type="radio" checked> small <input type="radio"> large</p>
+            <select><option>Harbour</option></select><button>Send</button></form></body></html>""")
+        for file, notes in (
+            (FILES / "desk-rules.docx", ["Links whose address is not in the pieces; the file has it: 1"]),
+            (FILES / "desk-rules.xlsx", ["The sheet 'Rules' crosses out cells by a rule about their values. The pieces do not show which; look at the sheet.",
+                                         "The page header of the sheet 'Rules' is not in the pieces. It says: For staff only", "Links whose address is not in the pieces; the file has it: 1"]),
+            (page, ["Links whose address is not in the pieces; the file has it: 1", "Fields of a form with something typed in, which is not in the pieces: 1",
+                    "Parts of the page of the kind <select>, which are not converted: 1", "Parts of the page of the kind <button>, which are not converted: 1"]),
+        ):
+            with self.subTest(file.name):
+                self.setUp()
+                said = self.add(file, doc="it")
+                self.assertEqual([line[4:] for line in said.splitlines() if line.startswith("  - ")], notes)
+        self.assertIn("[x] small [ ] large", [p.text for p in self.pieces("it").values()])
+
+    def test_a_text_box_on_a_sheet_is_a_piece(self):
+        self.add("desk-rules.xlsx")
+        self.assertIn("The numbers are from the count in spring.", [p.text for p in self.pieces("desk-rules").values()])
+
+    def test_a_mail_gives_its_words_and_names_its_files(self):
+        mail = EmailMessage()
+        for name, value in (("From", "Tom Berg <tom@example.org>"), ("To", "dana@example.org"), ("Subject", "Bags at the desk"), ("Date", "Thu, 05 Mar 2026 09:12:00 +0100")):
+            mail[name] = value
+        mail.set_content("The desk keeps bags for five days.")
+        mail.add_alternative('<html><body><p>The desk keeps bags for <b>five</b> days.</p><img src="cid:screen"></body></html>', subtype="html")
+        picture = (FILES / "door-screen.png").read_bytes()
+        mail.get_payload()[1].add_related(picture, "image", "png", cid="<screen>")
+        mail.add_attachment(b"branch;bags\nHarbour;12\n", maintype="text", subtype="csv", filename="bags.csv")
+        mail.add_attachment(picture[:-1] + b"!", maintype="image", subtype="png", filename="shelf.png")
+        only_text = EmailMessage()
+        only_text["From"], only_text["Subject"] = "Dana Reyes <dana@example.org>", "Umbrellas"
+        only_text.set_content("The desk keeps umbrellas f\u00fcr one month.", cte="base64")
+        for name, message in (("bags.eml", mail), ("umbrellas.eml", only_text)):
+            (self.scratch / name).write_bytes(message.as_bytes())
+        said = self.add(self.scratch / "bags.eml", self.scratch / "umbrellas.eml", origin="email")
+        self.assertIn("These files in it are not converted. Save each on its own and add it: bags.csv, shelf.png\n", said)
+        self.assertEqual([(p.get("kind"), p.text) for p in self.pieces("bags").values()], [
+            ("properties", "From: Tom Berg <tom@example.org>\nTo: dana@example.org\nDate: Thu, 05 Mar 2026 09:12:00 +0100\nSubject: Bags at the desk"),
+            ("", "The desk keeps bags for five days."), ("picture", "Picture: cid:screen")])
+        self.assertEqual({k: v for k, v in self.facts("sources/email/2026-03-05-bags-v1.md").items() if k in ("title", "date_from")}, {"title": "Bags at the desk", "date_from": "in the file"})
+        self.assertEqual([p.text for p in self.pieces("umbrellas").values()][1:], ["The desk keeps umbrellas f\u00fcr one month."])
+
+    @unittest.skipUnless(READS_PDF, "the bundled PDF library needs Python 3.11")
+    def test_what_lies_over_a_pdf_page_is_named(self):
+        import pypdf
+        from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, TextStringObject
+
+        def mark(kind: str, **more) -> DictionaryObject:
+            facts = {"Type": NameObject("/Annot"), "Subtype": NameObject(f"/{kind}"), "Rect": ArrayObject(FloatObject(n) for n in (80, 80, 200, 100)), **more}
+            return DictionaryObject({NameObject(f"/{name}"): value for name, value in facts.items()})
+
+        writer = pypdf.PdfWriter(clone_from=FILES / "retention.pdf")
+        link = DictionaryObject({NameObject("/S"): NameObject("/URI"), NameObject("/URI"): TextStringObject("https://wiki.example.org/retention")})
+        for page, made in ((0, mark("StrikeOut")), (0, mark("Link", A=link)), (1, mark("Text", Contents=TextStringObject("Is 90 days enough?"))),
+                           (2, mark("Widget", FT=NameObject("/Tx"), T=TextStringObject("agreed"), V=TextStringObject("Dana")))):
+            writer.add_annotation(page, made)
+        writer.add_attachment("counts.csv", b"door;opened\n1;12\n")
+        writer.write(self.scratch / "marked.pdf")
+        said = self.add(self.scratch / "marked.pdf")
+        for note in ("Words are crossed out by a mark laid over the page, and the pieces show them as if they still held. Look at the pages: 1\n",
+                     "Comments, highlights or stamps laid over the page are not in the pieces. Look at the pages: 2\n",
+                     "What was typed into the fields of a form is not in the pieces. Look at the pages: 3\n",
+                     "Links whose address is not in the pieces; the file has it: 1\n", "Save each on its own and add it: counts.csv\n"):
+            self.assertIn(note, said)
+
     @unittest.skipUnless(READS_PDF, "the bundled PDF library needs Python 3.11")
     def test_what_a_pdf_does_not_give_is_named(self):
         said = self.add("retention.pdf", "scan.pdf")
@@ -181,6 +283,37 @@ class Formats(WikiTest):
                 kept, = (self.project / "sources/confluence/original").glob(f"{name.split('.')[0]}-v1-original.*")
                 self.assertEqual(kept.read_bytes(), (FILES / name).read_bytes())
                 self.assertEqual([p.get("kind") for p in self.pieces(name.split(".")[0]).values()], ["not converted"])
+
+    def test_a_list_or_a_page_is_not_taken_for_a_picture(self):
+        for name, text, kept in (("parts.csv", "BMS_ID,Name\n7,Door sensor\n", ["BMS_ID | Name", "BMS_ID: 7\nName: Door sensor"]),
+                                 ("page.html", '<!-- saved from the web --><html><body><p>Doors</p><svg xmlns="http://www.w3.org/2000/svg"></svg></body></html>', ["Doors"]),
+                                 ("mail.txt", "The file begins with %PDF-1.7, says Tom.", ["The file begins with %PDF-1.7, says Tom."])):
+            with self.subTest(name):
+                (self.scratch / name).write_text(text)
+                self.add(self.scratch / name, doc=name.split(".")[0])
+                self.assertEqual([p.text for p in self.pieces(name.split(".")[0]).values()], kept)
+        drawing = self.scratch / "drawing"
+        drawing.write_text('<?xml version="1.0"?>\n<!-- a door -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd">\n<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>')
+        self.add(drawing)
+        self.assertEqual([p.get("picture") for p in self.pieces("drawing").values()], ["drawing-v1-p1.svg"])
+
+    def test_a_page_with_many_comments_is_read_at_once(self):
+        # A pattern that could skip them in many ways took twice as long for each comment more: with 40, for days.
+        page = self.scratch / "export"
+        page.write_text("<!---->" * 40 + "<p>Doors</p>")
+        self.assertIn("saved as export version 1", self.add(page))
+
+    def test_one_bad_file_does_not_stop_the_others(self):
+        broken = self.changed("requirements-v1.xlsx", "xl/worksheets/sheet1.xml", '<row r="4"', '<row r="four"')
+        old_mac = self.scratch / "doors.csv"
+        old_mac.write_bytes(b"Branch,Doors\rHarbour,12\r")
+        locked = self.copy("meeting.txt", "locked.txt")
+        locked.chmod(0)
+        status, said = run("add", self.project, broken, locked, old_mac, "--origin", "email")
+        self.assertEqual(status, 0 if os.geteuid() == 0 else 1)  # root can read every file
+        self.assertIn("The whole file: reading it failed (ValueError: ", said)
+        self.assertIn("locked.txt: NOT SAVED. PermissionError" if status else "locked.txt: saved as", said)
+        self.assertEqual([p.text for p in self.pieces("doors").values()], ["Branch | Doors", "Branch: Harbour\nDoors: 12"])
 
     def test_a_page_cannot_bring_in_a_picture_from_outside_its_folder(self):
         # No export does this. A page someone sends can, and the picture would then lie in the wiki.

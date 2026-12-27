@@ -5,14 +5,16 @@ import csv
 import io
 import re
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
-from .office import Package, attr, local
-from .pieces import Cutter
+from .office import Package, attr, below, local, on
+from .pieces import Cutter, run_together, struck
 
 csv.field_size_limit(1 << 30)
 
 
 def read_csv(text: str, cut: Cutter) -> None:
+    text = text.replace("\r\n", "\n").replace("\r", "\n")  # Python's reader stops at the line ends of an old Mac export
     head = text[:65536]
     first = next((line for line in head.splitlines() if line.strip()), "")
     if re.fullmatch(r"sep=.", first):  # a line Excel writes to name the separator
@@ -42,8 +44,8 @@ def read_excel(data: bytes, cut: Cutter) -> None:
     main = package.part("officeDocument", "xl/workbook.xml")
     relations = package.relations(main)
     targets = {kind: target for kind, target in relations.values()}
-    shared = [_text(si) for si in _children(package.xml(targets.get("sharedStrings", "")), "si")]
-    formats = _formats(package.xml(targets.get("styles", "")))
+    shared = [_parts(si) for si in _children(package.xml(targets.get("sharedStrings", "")), "si")]
+    looks = _looks(package.xml(targets.get("styles", "")))
     book = package.xml(main)
     since_1904 = any(local(el.tag) == "workbookPr" and attr(el, "date1904") in ("1", "true") for el in (book if book is not None else ()))
     for sheet in (el for el in (book.iter() if book is not None else ()) if local(el.tag) == "sheet"):
@@ -53,10 +55,10 @@ def read_excel(data: bytes, cut: Cutter) -> None:
         if kind != "worksheet":
             cut.note(f"The sheet {name!r} is a {'chart' if kind == 'chartsheet' else kind or 'missing part'}, which is not converted")
             continue
-        _sheet(package, target, name, attr(sheet, "state") in ("hidden", "veryHidden"), shared, formats, since_1904, cut)
+        _sheet(package, target, name, attr(sheet, "state") in ("hidden", "veryHidden"), shared, looks, since_1904, cut)
 
 
-def _sheet(package: Package, part: str, name: str, hidden: bool, shared, formats, since_1904: bool, cut: Cutter) -> None:
+def _sheet(package: Package, part: str, name: str, hidden: bool, shared, looks: _Looks, since_1904: bool, cut: Cutter) -> None:
     root = package.xml(part)
     if root is None:
         return
@@ -66,6 +68,7 @@ def _sheet(package: Package, part: str, name: str, hidden: bool, shared, formats
     facts: dict[int, dict] = {}
     hidden_columns: list[str] = []
     row_number = 0
+    relations = package.relations(part)
     for el in root.iter():
         tag = local(el.tag)
         if tag == "col" and attr(el, "hidden") in ("1", "true"):
@@ -77,12 +80,25 @@ def _sheet(package: Package, part: str, name: str, hidden: bool, shared, formats
             column = 0
             for c in el:
                 column = _column_number(c.get("r", "")) or column + 1
-                row[column] = _value(c, shared, formats, since_1904, cut)
+                row[column] = _value(c, shared, looks, since_1904, cut)
+                for formula in _children(c, "f"):
+                    cut.links(re.findall(r'HYPERLINK\(\s*"([^"#][^"]*)"', formula.text or "", re.I), row[column])
         elif tag == "mergeCell":
             _fill(cells, el.get("ref", ""))
+        elif tag == "hyperlink":
+            at = re.match(r"([A-Z]+)(\d+)", el.get("ref", ""))
+            text = cells.get(int(at[2]), {}).get(_column_number(at[1]), "") if at else ""
+            cut.links([relations.get(attr(el, "id"), ("", ""))[1]], text)
+        elif tag == "cfRule" and (el.get("dxfId", "") in looks.crossing or any(local(p.tag) == "strike" and on(p) for p in el.iter())):
+            cut.note(f"The sheet {name!r} crosses out cells by a rule about their values. The pieces do not show which; look at the sheet.")
+        elif tag in ("oddHeader", "evenHeader", "firstHeader", "oddFooter", "evenFooter", "firstFooter"):
+            words = re.sub(r'&(?:"[^"]*"|K[0-9A-F]{6}|\d+|.)', " ", el.text or "", flags=re.S)
+            if re.search(r"\w", re.sub(r"(?i)\b(?:page|of)\b", "", words)):
+                cut.note(f"The page {tag[-6:].lower()} of the sheet {name!r} is not in the pieces. It says: {words}")
+        elif tag == "oleObject":
+            cut.note(f"The files placed in the sheet {name!r} are not converted.")
     if hidden_columns:
         cut.note(f"In the sheet {name!r} these columns are hidden in the file and are in the pieces: {', '.join(hidden_columns)}")
-    relations = package.relations(part)
     comments = _comments(package, relations)
     width = max((c for row in cells.values() for c, v in row.items() if v), default=0)
     numbers = sorted(cells)
@@ -98,36 +114,73 @@ def _sheet(package: Package, part: str, name: str, hidden: bool, shared, formats
             cut.text(text, kind="comment", by=by, row=row)
     for kind, target in relations.values():
         if kind == "drawing":
+            _shapes(package.xml(target), cut)
             for found, picture in package.relations(target).values():
                 if found == "image" and picture in package:
                     cut.picture(package.bytes(picture), picture.rsplit("/", 1)[-1])
-                elif found == "chart":
+                elif found in ("chart", "chartEx"):
                     cut.left_out("Charts, which are not converted; their numbers may stand in a sheet")
+                elif found == "diagramData":
+                    cut.left_out("SmartArt drawings, whose words are not in the pieces")
+
+
+def _shapes(drawing, cut: Cutter) -> None:
+    """The words in text boxes and shapes, which lie over the sheet and belong to no row."""
+    for shape in below(drawing if drawing is not None else (), "sp"):
+        if local(shape.tag) in ("sp", "cxnSp"):
+            lines = []
+            for line in (el for el in shape.iter() if local(el.tag) == "p"):
+                runs = [("".join(t.text or "" for t in run if local(t.tag) == "t"), [attr(p, "strike") for p in _children(run, "rPr")]) for run in line]
+                lines.append(run_together("".join(struck(text) if set(marks) - {"", "noStrike"} else text for text, marks in runs)))
+            if "".join(lines).strip():
+                cut.text("\n".join(lines))
+            else:
+                cut.left_out("Drawings made of shapes, which are not converted")
 
 
 def _children(root, name: str):
     return [el for el in (root if root is not None else ()) if local(el.tag) == name]
 
 
-def _text(el) -> str:
-    """The text of a string that may hold differently formatted parts, without the reading aids for Japanese."""
+def _parts(el) -> list[tuple[str, bool | None]]:
+    """The differently formatted parts of a string, each with whether it is crossed out; None is: like the cell.
+
+    The reading aids for Japanese are left out.
+    """
     out = []
     for child in el:
+        text, own = "", None
         if local(child.tag) == "t":
-            out.append(child.text or "")
+            text = child.text or ""
         elif local(child.tag) == "r":
-            struck = any(local(p.tag) == "strike" and attr(p, "val") not in ("0", "false") for pr in child if local(pr.tag) == "rPr" for p in pr)
-            text = "".join(t.text or "" for t in child if local(t.tag) == "t")
-            out.append(f"~~{text}~~" if struck and text.strip() else text)
-    return re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m[1], 16)), "".join(out))
+            text = "".join(t.text or "" for t in _children(child, "t"))
+            for looks in _children(child, "rPr"):
+                own = any(on(mark) for mark in _children(looks, "strike"))
+        out.append((re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m[1], 16)), text), own))
+    return out
+
+
+def _joined(parts: list[tuple[str, bool | None]], crossed: bool = False) -> str:
+    return run_together("".join(struck(text) if (crossed if own is None else own) else text for text, own in parts))
 
 
 _BUILT_IN = {**{n: "date" for n in (14, 15, 16, 17)}, **{n: "time" for n in (18, 19, 20, 21, 45, 46, 47)}, 22: "date time", 9: "percent", 10: "percent"}
 
 
-def _formats(root) -> list[str]:
-    """Cell style number → "date", "time", "date time", "percent" or "". The numbers in the file do not say what they are."""
-    custom, out = {}, []
+class _Looks(NamedTuple):
+    """What the look of a cell says about its content."""
+    shapes: list[str]  # style number → "date", "time", "date time", "percent" or ""; a number does not say what it is
+    crossed: list[bool]  # style number → whether the cell is crossed out
+    crossing: set[str]  # the looks, by number, with which a rule can cross out cells
+
+
+def _looks(root) -> _Looks:
+    custom, shapes, crossed = {}, [], []
+
+    def crosses(font) -> bool:
+        return any(on(mark) for mark in _children(font, "strike"))
+
+    fonts = [crosses(font) for el in _children(root, "fonts") for font in el]
     for el in root.iter() if root is not None else ():
         if local(el.tag) == "numFmt":
             code = re.sub(r'"[^"]*"|\\.|\[(?!h|m|s)[^\]]*\]|[_*].', "", el.get("formatCode", "").split(";")[0].lower())
@@ -136,18 +189,29 @@ def _formats(root) -> list[str]:
             custom[el.get("numFmtId", "")] = shape or ("percent" if "%" in code else "")
     for el in _children(root, "cellXfs"):
         for xf in el:
-            number = xf.get("numFmtId", "0")
-            out.append(custom.get(number, _BUILT_IN.get(int(number), "")))
-    return out
+            number, font = xf.get("numFmtId", "0"), int(xf.get("fontId", 0))
+            shapes.append(custom.get(number, _BUILT_IN.get(int(number), "")))
+            crossed.append(font < len(fonts) and fonts[font])
+    rules = [any(crosses(font) for font in _children(look, "font")) for el in _children(root, "dxfs") for look in el]
+    return _Looks(shapes, crossed, {str(i) for i, crossing in enumerate(rules) if crossing})
 
 
-def _value(c, shared, formats, since_1904: bool, cut: Cutter) -> str:
+def _value(c, shared, looks: _Looks, since_1904: bool, cut: Cutter) -> str:
+    style = int(c.get("s", 0))
+    crossed = style < len(looks.crossed) and looks.crossed[style]
+    index = next((v.text or "" for v in _children(c, "v")), "") if c.get("t") == "s" else ""
+    parts = [_parts(el) for el in _children(c, "is")] + ([shared[int(index)]] if index and int(index) < len(shared) else [])
+    if parts:
+        return _joined(parts[0], crossed)
+    text = _plain_value(c, looks.shapes[style] if style < len(looks.shapes) else "", since_1904, cut)
+    return struck(text) if crossed else text
+
+
+def _plain_value(c, shape: str, since_1904: bool, cut: Cutter) -> str:
     kind = c.get("t", "n")
     raw = ""
     formula = False
     for el in c:
-        if local(el.tag) == "is":
-            return _text(el)
         if local(el.tag) == "v":
             raw = el.text or ""
         elif local(el.tag) == "f":
@@ -156,15 +220,13 @@ def _value(c, shared, formats, since_1904: bool, cut: Cutter) -> str:
         if formula:
             cut.left_out("Cells with a formula whose result is not stored in the file; open and save it in Excel to store them")
         return ""
-    if kind == "s":
-        return shared[int(raw)] if int(raw) < len(shared) else ""
+    if kind == "s":  # the number of a shared text that the file does not hold
+        return ""
     if kind == "b":
         return "TRUE" if raw == "1" else "FALSE"
     if kind != "n":
         return raw
     number = float(raw)
-    style = int(c.get("s", 0))
-    shape = formats[style] if style < len(formats) else ""
     if shape == "percent":
         return f"{round(number * 100, 10):g}%"
     if shape and 0 <= number < 2958466:
@@ -214,7 +276,7 @@ def _comments(package: Package, relations) -> dict[int, list[tuple[str, str, str
         for el in root.iter() if root is not None else ():
             if local(el.tag) == "comment":
                 by = authors[int(el.get("authorId", 0))] if int(el.get("authorId", 0)) < len(authors) else ""
-                text = "".join(_text(t) for t in el if local(t.tag) == "text")
+                text = "".join(_joined(_parts(t)) for t in el if local(t.tag) == "text")
             elif local(el.tag) == "threadedComment":
                 by, text = "", "".join(t.text or "" for t in el if local(t.tag) == "text")
             else:
