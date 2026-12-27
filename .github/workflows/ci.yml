@@ -61,6 +61,37 @@ jobs:
       - name: Plugin test kit
         run: claude plugin test ctx
 
+  project-wiki:
+    name: project-wiki plugin tests
+    # Not ubuntu-latest: Python 3.9, the oldest one the program supports, is built up to this release.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: |
+            3.9
+            3.15
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # test_ctx.sh builds the ctx program from tools/ctx and has it read a wiki the plugin made.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/ctx/go.mod
+          cache-dependency-path: tools/ctx/go.sum
+      - name: Tests on Python 3.9, which reads no PDF
+        working-directory: project-wiki/tests
+        run: python3.9 -B -m unittest
+      - name: Tests on Python 3.15
+        working-directory: project-wiki/tests
+        run: python3.15 -B -m unittest
+      - name: The real ctx reads a wiki
+        run: bash project-wiki/tests/test_ctx.sh
+      - run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - name: Plugin manifest and skill
+        run: claude plugin validate --strict project-wiki
+
   release:
     name: ctx release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
