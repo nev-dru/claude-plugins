@@ -98,11 +98,11 @@ def read_message(data: bytes, cut: Cutter) -> None:
 
 def _leaves(message, is_twin: bool = False):
     """The parts that hold something, each with whether it says the same as the one beside it. A forwarded mail is one part."""
-    for part in message.iter_parts() if message.get_content_maintype() == "multipart" else [message]:
-        if part.get_content_maintype() == "multipart":
-            yield from _leaves(part, part.get_content_subtype() == "alternative")
-        else:
-            yield part, is_twin
+    if message.get_content_maintype() != "multipart" or not message.is_multipart():  # a damaged one names parts and has none
+        yield message, is_twin
+        return
+    for part in message.iter_parts():
+        yield from _leaves(part, message.get_content_subtype() == "alternative")
 
 
 def decode_html(data: bytes, charset: str = "") -> str:
@@ -306,10 +306,10 @@ class _Page(HTMLParser):
             image, name = data_picture(src), "picture"
         else:
             image, name = self.pictures(src), unquote(src).split("?")[0].rsplit("/", 1)[-1]
+        if "emoticon" in facts.get("class", ""):  # with its picture or without: the sentence must read the same when that is added later
+            self.handle_data(alt)
         if image is None:
             self.cut.note(f"A picture is not in the export: {alt or name} ({src[:200]})")
-            if alt and "emoticon" in facts.get("class", ""):
-                self.out.append(alt)
         elif self.tables and self.tables[-1].row is not None:
             self.tables[-1].extras.setdefault(len(self.tables[-1].rows) - 1, []).append((image, name, alt))
         else:

@@ -219,6 +219,12 @@ class Formats(WikiTest):
         self.add("desk-rules.xlsx")
         self.assertIn("The numbers are from the count in spring.", [p.text for p in self.pieces("desk-rules").values()])
 
+    def test_lines_and_formulas_in_a_text_box_do_not_run_together(self):
+        box = '<a:t>The numbers are</a:t></a:r><a:br><a:rPr/></a:br><a:r><a:t>counted as </a:t></a:r><a14:m xmlns:a14="urn:a14" xmlns:m="urn:m"><m:oMath><m:r><m:t>n=12</m:t></m:r></m:oMath></a14:m><a:r><a:t>.</a:t></a:r>'
+        said = self.add(self.changed("desk-rules.xlsx", "xl/drawings/drawing1.xml", "<a:t>The numbers are from the count in spring.</a:t></a:r>", box))
+        self.assertIn("The numbers are\ncounted as n=12.", [p.text for p in self.pieces("desk-rules").values()])
+        self.assertIn("Formulas, kept as plain characters without their layout: 1\n", said)
+
     def test_a_mail_gives_its_words_and_names_its_files(self):
         mail = EmailMessage()
         for name, value in (("From", "Tom Berg <tom@example.org>"), ("To", "dana@example.org"), ("Subject", "Bags at the desk"), ("Date", "Thu, 05 Mar 2026 09:12:00 +0100")):
@@ -241,6 +247,24 @@ class Formats(WikiTest):
             ("", "The desk keeps bags for five days."), ("picture", "Picture: cid:screen")])
         self.assertEqual({k: v for k, v in self.facts("sources/email/2026-03-05-bags-v1.md").items() if k in ("title", "date_from")}, {"title": "Bags at the desk", "date_from": "in the file"})
         self.assertEqual([p.text for p in self.pieces("umbrellas").values()][1:], ["The desk keeps umbrellas f\u00fcr one month."])
+
+    def test_a_mail_that_says_the_same_as_text_and_as_page_is_read_once(self):
+        mail = EmailMessage()
+        mail["From"], mail["Subject"] = "Tom Berg <tom@example.org>", "Bags at the desk"
+        mail.set_content("The desk keeps bags for five days.\n\nREQ-21: A bag gets a paper tag.")
+        mail.add_alternative("<html><body><p>The desk keeps bags for five days.</p><p>REQ-21: A bag gets a paper tag.</p></body></html>", subtype="html")
+        (self.scratch / "bags.eml").write_bytes(mail.as_bytes())
+        self.add(self.scratch / "bags.eml", origin="email")
+        self.assertEqual([p.text for p in self.pieces("bags").values()][1:], ["The desk keeps bags for five days.", "REQ-21: A bag gets a paper tag."])
+
+    def test_a_mail_is_known_below_any_number_of_header_lines(self):
+        passed = "".join(f"Received: from mx{n}.example.org (mx{n}.example.org [192.0.2.{n}])\r\n\tby mx{n + 1}.example.org with ESMTPS; Thu, 05 Mar 2026 09:12:{n:02} +0100\r\n" for n in range(1, 60))
+        mail = (f"X-Mozilla-Status: 0001\r\nX-Mozilla-Status2: 00000000\r\n{passed}From: Tom Berg <tom@example.org>\r\nSubject: Bags\r\nMIME-Version: 1.0\r\n"
+                "Content-Type: text/plain; charset=iso-8859-2\r\nContent-Transfer-Encoding: 8bit\r\n\r\nThe desk in \u0141\xf3d\u017a keeps bags for five days.\r\n")
+        (self.scratch / "bags.eml").write_bytes(mail.encode("iso-8859-2"))
+        said = self.add(self.scratch / "bags.eml", origin="email")
+        self.assertEqual([p.text for p in self.pieces("bags").values()], ["From: Tom Berg <tom@example.org>\nSubject: Bags", "The desk in \u0141\xf3d\u017a keeps bags for five days."])
+        self.assertNotIn("Not converted", said)
 
     @unittest.skipUnless(READS_PDF, "the bundled PDF library needs Python 3.11")
     def test_what_lies_over_a_pdf_page_is_named(self):

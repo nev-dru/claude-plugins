@@ -50,14 +50,14 @@ def _read(path: Path, data: bytes, cut: Cutter) -> None:
         raise Problem(f"It is in an old Office format. Open it and save it as {_OLD.get(ending, '.docx, .xlsx or .pdf')}, then add that.")
     if pictures.kind(data):
         return cut.picture(data, path.name)
+    if _is_message(data):
+        return web.read_message(data, cut)
     text = _text(data, cut)
     head = text[:4096].lstrip("\ufeff \t\r\n")
     if head.startswith("{\\rtf"):
         raise Problem("It is an RTF file. Open it and save it as .docx, then add that.")
     if "urn:schemas-microsoft-com:office:spreadsheet" in head and head.startswith("<?xml"):
         raise Problem("It is an Excel file in the XML format of 2003. Open it and save it as .xlsx, then add that.")
-    if re.match(r"(?:[A-Za-z-]+: .*\n(?:[ \t].*\n)*){2,}", head.replace("\r\n", "\n")) and re.search(r"^(?:content-type:\s*multipart/|mime-version:)", head, re.I | re.M):
-        return web.read_message(data, cut)
     beside = _beside(path)
     if ending in (".html", ".htm", ".xhtml") or re.match(r"<(?:!doctype html|html|head|body|table|meta)\b", pictures.first_element(text[:65536])):
         return web.read(web.decode_html(data), cut, beside, sheet=ending in (".xls", ".xlsx"))
@@ -66,6 +66,13 @@ def _read(path: Path, data: bytes, cut: Cutter) -> None:
     if ending in (".csv", ".tsv", ".tab"):
         return sheets.read_csv(text, cut)
     plain.read_text(text, cut)
+
+
+def _is_message(data: bytes) -> bool:
+    """A mail or a web archive. Each server puts its own lines above the one that says so, so all the header lines count."""
+    if not re.match(rb"(?:[!-9;-~]+:.*\n(?:[ \t].*\n)*){2}", data):
+        return False
+    return bool(re.search(rb"^(?:content-type:\s*multipart/|mime-version:)", re.split(rb"\n\r?\n", data, maxsplit=1)[0], re.I | re.M))
 
 
 def _zip(data: bytes, cut: Cutter) -> None:

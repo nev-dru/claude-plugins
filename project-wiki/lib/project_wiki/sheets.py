@@ -130,8 +130,15 @@ def _shapes(drawing, cut: Cutter) -> None:
         if local(shape.tag) in ("sp", "cxnSp"):
             lines = []
             for line in (el for el in shape.iter() if local(el.tag) == "p"):
-                runs = [("".join(t.text or "" for t in run if local(t.tag) == "t"), [attr(p, "strike") for p in _children(run, "rPr")]) for run in line]
-                lines.append(run_together("".join(struck(text) if set(marks) - {"", "noStrike"} else text for text, marks in runs)))
+                words = []
+                for run in line:
+                    inside = list(below(run))
+                    text = "\n" if local(run.tag) == "br" else "".join(t.text or "" for t in inside if local(t.tag) == "t")
+                    crossed = {attr(p, "strike") for p in _children(run, "rPr")} - {"", "noStrike"}
+                    words.append(struck(text) if crossed else text)
+                    if any(local(el.tag) == "oMath" for el in inside):
+                        cut.left_out("Formulas, kept as plain characters without their layout")
+                lines.append(run_together("".join(words)))
             if "".join(lines).strip():
                 cut.text("\n".join(lines))
             else:
