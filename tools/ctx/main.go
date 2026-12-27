@@ -29,6 +29,7 @@ func usage() {
   ctx report [--today] [--json] [--session current] [--export PATH]
   ctx feedback KEY|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]
   ctx status [--json] [--cwd DIR]
+  ctx pending [--hub H] [--json]
   ctx new [--dir HUB | --local] KIND "title"
   ctx build --hub DIR [--name team] [--format builtin:ctx-agent] --out DIR
   ctx local refresh [--background]
@@ -494,6 +495,12 @@ func main() {
 			b, _ := json.Marshal(map[string]string{"error": e.Error()})
 			fmt.Println(string(b))
 			fmt.Fprintln(os.Stderr, "ctx scan:", e)
+		}
+		os.Exit(code)
+	case "pending":
+		code, e := pendingCommand(args)
+		if e != nil {
+			fmt.Fprintln(os.Stderr, "ctx pending:", e)
 		}
 		os.Exit(code)
 	case "place":

@@ -1,0 +1,198 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The tests here hold the content-level facts of the change that let several people write to one hub. The
+// plugin's tests/test_two_writers.sh owns the journeys through bin/ctx-promote: the retried push, the three
+// answers, and the status wording for a moved branch, a refusal and an open question.
+
+// Requirement: when only a hub's append file conflicts, ctx keeps the hub's lines and adds this writer's lines
+// after them.
+func TestMergeAppendKeepsTheHubsLinesThenAddsTheWriters(t *testing.T) {
+	const base = "# Timeline\n- 2026-03-02 [[2026-03-02-retry-budget-is-7-attempts]] Retry budget is 7 attempts\n"
+	const theirs = base + "- 2026-03-09 [[2026-03-09-uploads-are-chunked-at-4-mb]] Uploads are chunked at 4 MB\n"
+	const mine = base + "- 2026-03-09 [[2026-03-09-park-after-3-auth-failures]] Park after 3 auth failures\n"
+	for name, c := range map[string]struct {
+		theirs, mine string
+		renamed      map[string]string
+		want         string
+	}{
+		"the writer's line follows the hub's": {theirs, mine, nil,
+			theirs + "- 2026-03-09 [[2026-03-09-park-after-3-auth-failures]] Park after 3 auth failures\n"},
+		"a line the hub already holds is not added twice": {
+			theirs + "- 2026-03-09 [[2026-03-09-park-after-3-auth-failures]] Park after 3 auth failures\n", mine, nil,
+			theirs + "- 2026-03-09 [[2026-03-09-park-after-3-auth-failures]] Park after 3 auth failures\n"},
+		"a line points at the name the writer's note was filed under": {theirs, mine,
+			map[string]string{"2026-03-09-park-after-3-auth-failures": "2026-03-09-park-after-3-auth-failures-2"},
+			theirs + "- 2026-03-09 [[2026-03-09-park-after-3-auth-failures-2]] Park after 3 auth failures\n"},
+		"a hub that links by id gets the line unchanged": {
+			theirs, base + "- 2026-03-09 Park after 3 auth failures (01JNV3QK6Z8Y2M4T5R7W9X0ABC)\n", nil,
+			theirs + "- 2026-03-09 Park after 3 auth failures (01JNV3QK6Z8Y2M4T5R7W9X0ABC)\n"},
+	} {
+		if got := mergeAppend(base, c.theirs, c.mine, c.renamed); got != c.want {
+			t.Errorf("%s:\n%s\nwant:\n%s", name, got, c.want)
+		}
+	}
+}
+
+// stoppedPick builds a hub checkout from base, commits mine and then theirs from it, and leaves mine stopped in a
+// cherry-pick onto theirs, as bin/ctx-promote leaves a worktree when it replays a commit that conflicts.
+func stoppedPick(t *testing.T, base, theirs, mine map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	commit := func(files map[string]string, msg string) {
+		for p, c := range files {
+			writeFile(t, filepath.Join(dir, p), c)
+		}
+		gitIn(t, dir, "add", ".")
+		gitIn(t, dir, "commit", "-q", "-m", msg)
+	}
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	commit(base, "seed orbit hub")
+	gitIn(t, dir, "checkout", "-q", "-b", "writer")
+	commit(mine, "promote: Retry budget is 9 attempts")
+	gitIn(t, dir, "checkout", "-q", "main")
+	commit(theirs, "promote: Retry budget is 7 attempts")
+	pick := exec.Command("git", "-C", dir, "cherry-pick", "writer")
+	pick.Env = append(os.Environ(), gitIdentity...)
+	if out, err := pick.CombinedOutput(); err == nil {
+		t.Fatalf("the fixture's commits do not conflict: %s", out)
+	}
+	return dir
+}
+
+func retryNote(title, status, body string) string {
+	return "---\nid: 01JNV3QK6Z8Y2M4T5R7W9X0ABC\ntitle: " + title + "\ndate: \"2026-03-02\"\nstatus: " + status + "\n---\n" + body
+}
+
+// Requirement: when the same note changed on both sides, ctx stops with the note, their text and this writer's
+// text, discards nothing without the answer, and the answer "dispute" adds this writer's edit to the hub's note.
+func TestSettleHoldsANoteBothSidesChangedUntilItsAnswer(t *testing.T) {
+	syncHome(t)
+	const note = "decisions/2026-03-02-retry-budget-is-7-attempts.md"
+	theirs := retryNote("Retry budget is 7 attempts", "active", "Orbit sync retries a failed upload 7 times with jittered backoff, then parks the device.\n")
+	mine := retryNote("Retry budget is 9 attempts", "active", "Orbit sync retries a failed upload 9 times, then parks the device.\n")
+	dir := stoppedPick(t,
+		map[string]string{"HUB.md": orbitHubMD, note: retryNote("Retry budget is 7 attempts", "active", "Orbit sync retries a failed upload 7 times, then parks the device.\n")},
+		map[string]string{note: theirs}, map[string]string{note: mine})
+	h := Hub{Name: "orbit"}
+	now := time.Date(2026, 3, 10, 9, 0, 0, 0, time.UTC)
+
+	ask, _, err := settle(h, dir, now)
+	if err != nil || ask == nil || len(ask.Conflicts) != 1 {
+		t.Fatalf("a note changed on both sides must ask: %v %+v", err, ask)
+	}
+	k := ask.Conflicts[0]
+	if k.Note != note || k.Theirs != theirs || k.Mine != mine || strings.Join(k.Answers, " ") != "top theirs dispute" {
+		t.Fatalf("the question lacks the note, both texts or the three answers: %+v", k)
+	}
+	if left, _ := unmergedPaths(dir); len(left) != 1 {
+		t.Fatalf("the note was settled before its answer: %v", left)
+	}
+
+	if err := answerConflict(h, k.ID, "merge"); err == nil {
+		t.Fatal("an answer the question does not offer was taken")
+	}
+	if err := answerConflict(h, k.ID, "dispute"); err != nil {
+		t.Fatal(err)
+	}
+	if ask, _, err = settle(h, dir, now); err != nil || ask != nil {
+		t.Fatalf("the answered note still asks: %v %+v", err, ask)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, note))
+	want := retryNote("Retry budget is 7 attempts", "disputed", "Orbit sync retries a failed upload 7 times with jittered backoff, then parks the device.\n") +
+		"\n## Dispute\n\n2026-03-10: this note was edited twice at the same time. The other edit reads:\n\n" +
+		"Title: Retry budget is 9 attempts\n\nOrbit sync retries a failed upload 9 times, then parks the device.\n"
+	if string(got) != want {
+		t.Fatalf("the disputed note reads:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// Requirement: ctx status and the pending list say why each commit waits and what clears it.
+func TestWaitingCommitsSayWhyTheyWaitAndWhatClearsIt(t *testing.T) {
+	url, _ := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
+	syncHome(t, &Hub{Name: "orbit", Git: url, Mode: "editable"})
+	h := Hub{Name: "orbit", Git: url, Mode: "editable"}.resolved()
+	clone := h.Root()
+	os.MkdirAll(filepath.Dir(clone), 0o755)
+	gitIn(t, filepath.Dir(clone), "clone", "-q", url, clone)
+	gitIn(t, clone, "checkout", "-q", "--detach", "origin/main")
+	keep := func(file, subject, ref string) string {
+		writeFile(t, filepath.Join(clone, "notes", file), "---\ntitle: "+subject+"\n---\n")
+		gitIn(t, clone, "add", ".")
+		gitIn(t, clone, "commit", "-q", "-m", "promote: "+subject)
+		gitIn(t, clone, "update-ref", "refs/ctx/pending/orbit/"+ref, "HEAD")
+		sha, _ := gitCmd(clone, "rev-parse", "HEAD")
+		return sha
+	}
+	first := keep("chunks.md", "Chunks are hashed", "20260309-101500-411")
+	second := keep("queue.md", "Parked devices keep their queue", "20260309-102000-562")
+
+	expect := func(when string, want ...string) {
+		t.Helper()
+		if got := strings.Join(waitingText(waitingCommits(h)), "\n"); got != strings.Join(want, "\n") {
+			t.Fatalf("%s, the pending list reads:\n%s\nwant:\n%s", when, got, strings.Join(want, "\n"))
+		}
+	}
+	a, b := "  "+first[:7]+" promote: Chunks are hashed", "  "+second[:7]+" promote: Parked devices keep their queue"
+	expect("before any push",
+		a, "    waits: not pushed yet", "    clears: ctx-promote push orbit",
+		b, "    waits: not pushed yet", "    clears: ctx-promote push orbit")
+
+	if err := noteWait(h, "unreachable", "fatal: unable to access 'https://gitlab.example.com/sync/orbit.git/': Could not resolve host: gitlab.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	const unreachable = "    waits: the hub could not be reached: fatal: unable to access 'https://gitlab.example.com/sync/orbit.git/': Could not resolve host: gitlab.example.com"
+	expect("after a push that could not reach the hub",
+		a, unreachable, "    clears: ctx-promote push orbit",
+		b, unreachable, "    clears: ctx-promote push orbit")
+
+	if err := noteWait(h, "scan", ""); err != nil {
+		t.Fatal(err)
+	}
+	const scan, cleared = "    waits: the scan found a problem in what would be pushed", "    clears: ctx-promote push orbit, which prints the scan's hits, once the scan passes"
+	expect("after a scan hit", a, scan, cleared, b, scan, cleared)
+
+	// The first commit asks about a note; the second is replayed after it, so it waits for the same answer.
+	w := loadWaits("orbit")
+	w.Commits[first] = waitRecord{Reason: "asks", Conflicts: []conflict{{ID: "45bc05d758d4", Note: "notes/chunks.md", Answers: []string{"top", "theirs", "dispute"}}}}
+	if err := saveWaits("orbit", w); err != nil {
+		t.Fatal(err)
+	}
+	expect("while the first commit asks",
+		a, "    waits: notes/chunks.md changed on the hub and here", "    clears: ctx-promote resolve orbit 45bc05d758d4 top|theirs|dispute",
+		b, "    waits: it is pushed after "+first[:7]+", which waits for an answer", "    clears: the answer "+first[:7]+" waits for")
+
+	// Once the hub holds both commits nothing waits, and the record, which held note text, is gone.
+	gitIn(t, clone, "push", "-q", "origin", "HEAD:refs/heads/main")
+	gitIn(t, clone, "update-ref", "-d", "refs/ctx/pending/orbit/20260309-101500-411")
+	gitIn(t, clone, "update-ref", "-d", "refs/ctx/pending/orbit/20260309-102000-562")
+	if err := noteWait(h, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	expect("once both commits are on the hub")
+	if _, err := os.Stat(waitsPath("orbit")); !os.IsNotExist(err) {
+		t.Fatalf("the record of why commits wait is still there: %v", err)
+	}
+}
+
+// Requirement: ctx status says why each commit waits and what clears it, under the hub's count.
+func TestStatusTextListsEachWaitingCommitUnderItsHub(t *testing.T) {
+	lines := waitingLines(statusData{Hubs: []hubStatus{{Name: "orbit", Pending: 1, Waiting: []waitingCommit{{
+		Commit: "7e3e9a6", Subject: "promote: Retry budget is 7 attempts", Reason: "refused",
+		Why:    "the host refused the push: GitLab: You are not allowed to push code to protected branches on this project.",
+		Clears: "ctx-promote push orbit, once the host allows the push"}}}}})
+	want := "orbit: 1 commit pending\n  7e3e9a6 promote: Retry budget is 7 attempts\n" +
+		"    waits: the host refused the push: GitLab: You are not allowed to push code to protected branches on this project.\n" +
+		"    clears: ctx-promote push orbit, once the host allows the push"
+	if got := strings.Join(lines, "\n"); got != want {
+		t.Fatalf("status reads:\n%s\nwant:\n%s", got, want)
+	}
+}
