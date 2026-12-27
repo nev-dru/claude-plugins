@@ -77,6 +77,17 @@ func openVerified(indexPath, manifestPath string) (*sql.DB, *Manifest, error) {
 	return db, m, err
 }
 
+// currentIndex says whether db has the columns this ctx reads. A session on another plugin version may have
+// installed the index, and a new ctx starts on the index its older version left.
+func currentIndex(db *sql.DB) bool {
+	rows, err := db.Query(`SELECT author, edited_by, hidden, copy_body FROM entries LIMIT 0`)
+	if err != nil {
+		return false
+	}
+	rows.Close()
+	return true
+}
+
 // dbHandle wraps *sql.DB so main can defer Close on a nil-safe value.
 type dbHandle struct{ *sql.DB }
 

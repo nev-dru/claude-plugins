@@ -28,9 +28,15 @@ type Note struct {
 	Labels       map[string][]string `json:"labels,omitempty"`
 	Sources      []string            `json:"sources,omitempty"`
 	Body         string              `json:"body"`
-	Path         string              `json:"path,omitempty"` // absolute path on disk
+	Author       string              `json:"author,omitempty"`    // name on the first commit of the note's file
+	EditedBy     string              `json:"edited_by,omitempty"` // name on its latest commit
+	Path         string              `json:"path,omitempty"`      // absolute path on disk
 	StaleDays    int                 `json:"stale_days,omitempty"`
 	Links        []Link              `json:"links,omitempty"` // src and dst are keys (applies_to links carry the ref)
+
+	// markHidden sets these on the way into the index.
+	Hidden   string `json:"-"` // the hidden characters it held, "" when none
+	copyBody string // bodyHash of the body as written
 }
 
 func noteKey(hub, id string, adopted bool) string {

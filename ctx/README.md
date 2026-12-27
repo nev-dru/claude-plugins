@@ -110,6 +110,15 @@ A hub is a git repository, so two people can push to it at the same moment, or c
 
 `ctx pending` lists every commit that is not on its hub yet, with why it waits and what clears it; `ctx status` shows the same lines under each hub. ctx never pulls or rebases a hub folder you work in yourself: when its branch moved, pull there, then run `ctx-promote push <hub>`.
 
+## Who wrote a note, and text nobody can see
+
+A card names the note's first author and, when someone else changed it last, that person: `(note · orbit · 2026-12-02 · 3w · by Dana Reyes, edited by Sam Okafor)`. `ctx get` and the pointers the mod adds to a prompt show the same names. They come from the hub's git history, without email addresses. A note that was never committed shows none. Git records whatever name the committer set, so the name says who to ask and proves nothing.
+
+Some characters draw nothing on a screen and can still carry text to a model: zero-width characters (chains of variation selectors included), bidirectional controls and Unicode tags. ctx checks for them twice:
+
+- **When a note is written.** `ctx place apply` and `ctx scan` refuse it, in a private hub too. `/ctx:promote` shows the row with ⛔ and the code points. `redact N` files it without the characters and `allow N <reason>` files it as it is. An emoji built from several, such as 👩‍💻, holds a zero-width character and is refused too.
+- **When a note is synced**, however it reached the hub. The card carries `⚠ hidden characters: 22 Unicode tag in the body`, and ctx leaves the characters out of cards and of `ctx get`. The note stays findable, but neither the mod nor the generated `INDEX.md` and rules suggest it. A note filed with `allow N` is marked too, because a reader cannot tell it from any other. Opening the file itself still shows an agent everything in it.
+
 ## Skills
 
 - `/ctx:hub` — add, list, change or remove hubs (repos, folders, local search tools)

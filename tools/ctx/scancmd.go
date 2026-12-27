@@ -26,6 +26,7 @@ type scanInput struct {
 	Allowed   map[string]bool // fingerprints the user allowed
 	Confirmed bool            // a confirmed widen: the origin check does not apply
 	Accepted  []string        // for a commit message: titles in the commit whose widen the user confirmed
+	Values    []string        // for a commit's added lines: the decoded frontmatter of the note they belong to
 }
 
 // scanOut is where ctx scan prints its JSON; tests capture it.
@@ -39,6 +40,15 @@ func runScan(st scanTarget, db *sql.DB, ins []scanInput) ([]Hit, error) {
 		hits, err := st.scan(in.Where, in.Text)
 		if err != nil {
 			return nil, err
+		}
+		have := map[string]bool{}
+		for _, h := range hits {
+			have[h.Fingerprint] = true
+		}
+		for _, h := range hiddenHits(in.Where, "", in.Values) {
+			if !have[h.Fingerprint] {
+				hits = append(hits, h)
+			}
 		}
 		if db != nil && st.Hub.Visibility == "team" && !in.Confirmed {
 			if copyOrigin(db, withoutTitles(in.Text, in.Accepted)) {
@@ -209,7 +219,14 @@ func rangeInputs(dir, branch string) ([]scanInput, error) {
 		ins = append(ins, scanInput{Where: "commit " + sha + " message", Text: msg, Allowed: ca, Confirmed: widened})
 		added := addedLines(chunk[end+1:])
 		for _, p := range sortedKeys(added) {
-			ins = append(ins, scanInput{Where: "commit " + sha + " " + p, Text: added[p], Allowed: ca, Confirmed: widened})
+			in := scanInput{Where: "commit " + sha + " " + p, Text: added[p], Allowed: ca, Confirmed: widened}
+			// Added lines alone are not a note, so an escape that hides a character in a title reads as plain text.
+			if strings.HasSuffix(p, ".md") && strings.Contains(added[p], `\`) {
+				if note, err := gitText(dir, "show", sha+":"+p); err == nil {
+					in.Values = frontmatterValues(note)
+				}
+			}
+			ins = append(ins, in)
 		}
 	}
 	return ins, nil

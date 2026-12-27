@@ -387,7 +387,8 @@ func (a *applier) scanFailed(h Hub, err error) error {
 	return nil
 }
 
-// redactCopy replaces each redacted match in the copy's title, body and string fields with <redacted>.
+// redactCopy replaces each redacted match in the copy's title, body and string fields with <redacted>;
+// hidden characters go without a trace, because they stood in the middle of words.
 func redactCopy(c PlanCopy, hits []Hit, fps []string) PlanCopy {
 	want := map[string]bool{}
 	for _, f := range fps {
@@ -401,11 +402,15 @@ func redactCopy(c PlanCopy, hits []Hit, fps []string) PlanCopy {
 		if !want[h.Fingerprint] || h.Match == "" {
 			continue
 		}
-		c.Title = strings.ReplaceAll(c.Title, h.Match, "<redacted>")
-		c.Body = strings.ReplaceAll(c.Body, h.Match, "<redacted>")
+		with := "<redacted>"
+		if h.Check == "hidden" {
+			with = ""
+		}
+		c.Title = strings.ReplaceAll(c.Title, h.Match, with)
+		c.Body = strings.ReplaceAll(c.Body, h.Match, with)
 		for k, v := range f {
 			if s, ok := v.(string); ok {
-				f[k] = strings.ReplaceAll(s, h.Match, "<redacted>")
+				f[k] = strings.ReplaceAll(s, h.Match, with)
 			}
 		}
 	}

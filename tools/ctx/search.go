@@ -26,17 +26,22 @@ type Card struct {
 	StaleDays                                                                 int    `json:",omitempty"`
 	Path                                                                      string `json:",omitempty"`
 	Score                                                                     float64
+	Author                                                                    string   `json:",omitempty"` // who first wrote it, by the hub's git history
+	EditedBy                                                                  string   `json:",omitempty"` // who last changed it
+	Hidden                                                                    string   `json:",omitempty"` // hidden characters ctx took out of it
 	Copy                                                                      string   `json:"-"`          // linked-copy stamp
 	Also                                                                      []string `json:",omitempty"` // other hubs holding a linked copy
 	Drift                                                                     string   `json:",omitempty"` // linked copy out of step
 }
 
 const cardCols = `e.key, e.hub, e.id, e.kind, e.title, e.summary, e.scope, COALESCE(e.display,''), COALESCE(e.date,''),
-	COALESCE(e.updated,''), e.status, COALESCE(e.superseded_by,''), COALESCE(e.stale_days,0), COALESCE(e.path,''), COALESCE(e.copy,'')`
+	COALESCE(e.updated,''), e.status, COALESCE(e.superseded_by,''), COALESCE(e.stale_days,0), COALESCE(e.path,''), COALESCE(e.copy,''),
+	e.author, e.edited_by, e.hidden`
 
 func (c *Card) fields() []any {
 	return []any{&c.Key, &c.Hub, &c.ID, &c.Kind, &c.Title, &c.Summary, &c.Scope, &c.Display, &c.Date, &c.Updated,
-		&c.Status, &c.SupersededBy, &c.StaleDays, &c.Path, &c.Copy}
+		&c.Status, &c.SupersededBy, &c.StaleDays, &c.Path, &c.Copy,
+		&c.Author, &c.EditedBy, &c.Hidden}
 }
 
 // visibleStatus: disputed and superseded notes stay visible (the card flags them) so a contradiction is seen,
@@ -126,8 +131,8 @@ func appliesToPath(appliesJSON, rel string) bool {
 // cardNow is the clock for card ages; tests replace it.
 var cardNow = time.Now
 
-// renderCard: `[key] title  (kind · scope · date · age)` then the summary; ⚠ after the age when the note is
-// older than its kind's threshold, and a ⚠ line for any status but active.
+// renderCard: `[key] title  (kind · scope · date · age · by author)` then the summary; ⚠ after the age when the
+// note is older than its kind's threshold, and a ⚠ line for hidden characters and for any status but active.
 func renderCard(c Card) string {
 	scope := c.Display
 	if scope == "" {
@@ -150,11 +155,17 @@ func renderCard(c Card) string {
 		}
 		meta = append(meta, a)
 	}
+	if by := byline(c.Author, c.EditedBy); by != "" {
+		meta = append(meta, by)
+	}
 	also := ""
 	if len(c.Also) > 0 {
 		also = " · also in " + strings.Join(c.Also, ", ")
 	}
 	s := fmt.Sprintf("[%s] %s  (%s)%s\n%s", c.Key, c.Title, strings.Join(meta, " · "), also, c.Summary)
+	if c.Hidden != "" {
+		s += "\n⚠ hidden characters: " + c.Hidden + ". ctx left them out; ask the author before you rely on this note"
+	}
 	if c.Drift != "" {
 		s += "\n⚠ " + c.Drift
 	}

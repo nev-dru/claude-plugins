@@ -11,16 +11,17 @@ import (
 
 // route returns one pointer line per active note whose path: glob matches any of the files, then one line per
 // hub whose HUB.md applies_to names the current repo. repo: and component: refs on notes never route (they
-// would match every file).
+// would match every file). A note that held hidden characters never routes: the mod puts these lines into a
+// session unasked, and someone took care that a reviewer would not see part of that note.
 func route(db *sql.DB, files []string, repo string) ([]string, error) {
-	rows, err := db.Query(`SELECT e.key, e.title, e.applies_to FROM entries e WHERE e.status='active' ORDER BY e.title`)
+	rows, err := db.Query(`SELECT e.key, e.title, e.applies_to, e.author, e.edited_by FROM entries e WHERE e.status='active' AND e.hidden='' ORDER BY e.title`)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for rows.Next() {
-		var key, title, at string
-		if err := rows.Scan(&key, &title, &at); err != nil {
+		var key, title, at, author, editedBy string
+		if err := rows.Scan(&key, &title, &at, &author, &editedBy); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -43,7 +44,11 @@ func route(db *sql.DB, files []string, repo string) ([]string, error) {
 			}
 		}
 		if hit {
-			out = append(out, fmt.Sprintf("[%s] %s → ctx get %s", key, title, key))
+			by := byline(author, editedBy)
+			if by != "" {
+				by = "  (" + by + ")"
+			}
+			out = append(out, fmt.Sprintf("[%s] %s%s → ctx get %s", key, title, by, key))
 		}
 	}
 	rows.Close()

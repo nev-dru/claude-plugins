@@ -23,7 +23,8 @@ CREATE TABLE hubs(name TEXT PRIMARY KEY, visibility TEXT, mode TEXT, format TEXT
   notes INTEGER, skipped INTEGER, description TEXT, applies_to TEXT, root TEXT, entries_hash TEXT, warning TEXT);
 CREATE TABLE entries(key TEXT PRIMARY KEY, hub TEXT, id TEXT, adopted INTEGER, kind TEXT, title TEXT, summary TEXT, status TEXT,
   scope TEXT, display TEXT, date TEXT, updated TEXT, review_by TEXT, superseded_by TEXT, content_hash TEXT, applies_to TEXT,
-  labels TEXT, body TEXT, sources TEXT, path TEXT, visibility TEXT, stale_days INTEGER, copy TEXT);
+  labels TEXT, body TEXT, sources TEXT, path TEXT, visibility TEXT, stale_days INTEGER, copy TEXT,
+  author TEXT, edited_by TEXT, hidden TEXT, copy_body TEXT);
 CREATE INDEX entries_id ON entries(id);
 CREATE INDEX entries_path ON entries(path);
 CREATE TABLE sections(id INTEGER PRIMARY KEY, entry_key TEXT, heading TEXT, text TEXT);
@@ -102,9 +103,10 @@ func insertNote(tx *sql.Tx, n Note, visibility string) error {
 		status = "active"
 	}
 	key := n.Key()
-	if _, err := tx.Exec(`INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	if _, err := tx.Exec(`INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		key, n.Hub, n.ID, n.Adopted, n.Kind, n.Title, n.Summary, status, n.Scope, n.Display, n.Date, n.Updated,
-		n.ReviewBy, sb, n.ContentHash, string(at), string(lb), n.Body, string(srcs), n.Path, visibility, n.StaleDays, n.Copy); err != nil {
+		n.ReviewBy, sb, n.ContentHash, string(at), string(lb), n.Body, string(srcs), n.Path, visibility, n.StaleDays, n.Copy,
+		n.Author, n.EditedBy, n.Hidden, n.copyBody); err != nil {
 		return err
 	}
 	// One entry-level row (summary) plus one row per heading, so a document-level match always exists.
@@ -174,6 +176,7 @@ func writeIndex(dir string, states []hubState) (*Manifest, error) {
 		var notes []Note
 		skipped := len(s.Result.Skipped)
 		for _, n := range s.Result.Notes {
+			n = markHidden(n)
 			if keys[n.Key()] {
 				skipped++
 				continue
@@ -183,11 +186,11 @@ func writeIndex(dir string, states []hubState) (*Manifest, error) {
 		}
 		at, _ := json.Marshal(nonNilList(s.Result.Extras.AppliesTo))
 		if _, err := tx.Exec(`INSERT INTO hubs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, h.Name, h.Visibility, h.Mode, h.Format,
-			s.Fingerprint, s.State, s.LastSync, len(notes), skipped, s.Result.Extras.Description,
-			string(at), h.Root(), notesHash(notes), s.Result.Warning); err != nil {
+			s.Fingerprint, s.State, s.LastSync, len(notes), skipped, withoutHidden(s.Result.Extras.Description),
+			withoutHidden(string(at)), h.Root(), notesHash(notes), s.Result.Warning); err != nil {
 			return nil, err
 		}
-		if text := s.Result.Extras.SourcesYAML; text != "" {
+		if text := withoutHidden(s.Result.Extras.SourcesYAML); text != "" {
 			var probe map[string]any
 			if err := yaml.Unmarshal([]byte(text), &probe); err != nil {
 				return nil, fmt.Errorf("hub %s sources.yaml: %w", h.Name, err)
@@ -202,7 +205,7 @@ func writeIndex(dir string, states []hubState) (*Manifest, error) {
 		}
 		sort.Strings(names)
 		for _, n := range names {
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO howto VALUES(?,?)`, n, s.Result.Extras.Howtos[n]); err != nil {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO howto VALUES(?,?)`, n, withoutHidden(s.Result.Extras.Howtos[n])); err != nil {
 				return nil, err
 			}
 		}

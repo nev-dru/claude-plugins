@@ -14,7 +14,8 @@ import (
 // Repo views are the files `ctx sync` writes into the repo it runs in: docs/ctx/INDEX.md (every active team
 // entry for the repo, grouped by scope, within viewBudget bytes) and .claude/rules/ctx-<scope>.md (pointer
 // rules that fire on the entries' path globs). Only team-visibility hubs contribute: these files are committed
-// and shared, so a private note never reaches them.
+// and shared, so a private note never reaches them. A note that held hidden characters
+// stays out too: agents load these files unasked.
 const viewBudget = 8000
 
 // reposOf names the repos an entry applies to: repo:<r> and path:<r>//<glob>.
@@ -58,7 +59,7 @@ func ruleSlug(s string) string {
 
 // generateViews returns the repo's view files (path relative to the repo → content) from the index.
 func generateViews(db *sql.DB, repo string) (map[string]string, error) {
-	rows, err := db.Query(`SELECT key, title, summary, scope, applies_to FROM entries WHERE status='active' AND visibility='team' ORDER BY title`)
+	rows, err := db.Query(`SELECT key, title, summary, scope, applies_to FROM entries WHERE status='active' AND visibility='team' AND hidden='' ORDER BY title`)
 	if err != nil {
 		return nil, err
 	}

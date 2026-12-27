@@ -19,7 +19,7 @@ import (
 type conflict struct {
 	ID       string   `json:"id"`                  // names this pair of texts: an answer to it settles no other pair
 	Note     string   `json:"note"`                // the file's path in the hub
-	Theirs   string   `json:"theirs"`              // its text on the hub now; "" when the hub no longer has the file
+	Theirs   string   `json:"theirs"`              // its text on the hub now, less hidden characters: the agent reads it; "" when the hub no longer has the file
 	TheirsBy string   `json:"theirs_by,omitempty"` // who last changed it on the hub, and on which day
 	Mine     string   `json:"mine"`                // this writer's text; "" when this writer's commit removes the file
 	Answers  []string `json:"answers"`             // of top, theirs and dispute, the ones this file can take
@@ -225,7 +225,7 @@ func settle(h Hub, dir string, now time.Time) (*asking, []string, error) {
 		case both && st[1] == "" && !appends[p] && p != "HUB.md" && strings.HasSuffix(p, ".md") && !sameNote(blob(st[2]), blob(st[3])):
 			renamed = append(renamed, p)
 		default:
-			k := conflict{ID: conflictID(p, st[2], st[3]), Note: p, Theirs: blob(st[2]), Mine: blob(st[3]), Answers: []string{"top", "theirs"}}
+			k := conflict{ID: conflictID(p, st[2], st[3]), Note: p, Theirs: withoutHidden(blob(st[2])), Mine: blob(st[3]), Answers: []string{"top", "theirs"}}
 			if both && p != "HUB.md" && strings.HasPrefix(k.Theirs, "---\n") {
 				k.Answers = append(k.Answers, "dispute")
 			}

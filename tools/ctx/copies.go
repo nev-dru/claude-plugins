@@ -47,11 +47,11 @@ func mergeCopies(cards []Card) []Card {
 	return out
 }
 
-type copyRow struct{ Hub, Key, Stamp, Body string }
+type copyRow struct{ Hub, Key, Stamp, BodyHash string }
 
 // copyRows lists the stamped copies of id.
 func copyRows(db *sql.DB, id string) []copyRow {
-	rows, err := db.Query(`SELECT hub, key, copy, body FROM entries WHERE id = ? AND COALESCE(copy,'') <> '' ORDER BY hub`, id)
+	rows, err := db.Query(`SELECT hub, key, copy, copy_body FROM entries WHERE id = ? AND COALESCE(copy,'') <> '' ORDER BY hub`, id)
 	if err != nil {
 		return nil
 	}
@@ -59,7 +59,7 @@ func copyRows(db *sql.DB, id string) []copyRow {
 	var out []copyRow
 	for rows.Next() {
 		var r copyRow
-		if rows.Scan(&r.Hub, &r.Key, &r.Stamp, &r.Body) == nil {
+		if rows.Scan(&r.Hub, &r.Key, &r.Stamp, &r.BodyHash) == nil {
 			out = append(out, r)
 		}
 	}
@@ -85,7 +85,7 @@ func copyDrift(rows []copyRow, key string) string {
 			mine = gen
 			continue
 		}
-		if bodyHash(r.Body) != hash {
+		if r.BodyHash != hash {
 			edited = append(edited, r.Hub)
 		}
 	}
