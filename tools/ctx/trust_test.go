@@ -230,7 +230,12 @@ func TestScanBlocksHiddenCharacters(t *testing.T) {
 		t.Errorf("a note that spells an escape out hides nothing: %s", got)
 	}
 	commitAs(t, work, "Lee Marsh", "2026-12-10", "tokens, chunks, escapes")
+	writeFile(t, filepath.Join(work, "notes", "retries.md"), strings.Replace(uploadRetries, "title: Upload retries stop after 7 attempts", `title: "Upload retries stop\u2060 after 7 attempts"`, 1))
+	commitAs(t, work, "Lee Marsh", "2026-12-11", "a new title on an old note")
 	got := scan("--range", work)
+	if !strings.Contains(got, "notes/retries.md") || !strings.Contains(got, "U+2060") {
+		t.Errorf("an edit whose added line hides a character behind an escape: %s", got)
+	}
 	if !strings.Contains(got, "notes/tokens.md") || !strings.Contains(got, "notes/chunks.md") || strings.Contains(got, "notes/escapes.md") {
 		t.Errorf("the commits a push sends: %s", got)
 	}
