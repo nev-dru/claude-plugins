@@ -263,7 +263,7 @@ def _arguments() -> argparse.ArgumentParser:
                   "On a file that is saved already, --date, --title, --url and --their-version correct what its page says.")
     one.add_argument("files", nargs="+", metavar="file")
     one.add_argument("--origin", required=True, help="where the files come from, such as confluence, jama, jira, email or meeting")
-    one.add_argument("--replaces", default="", metavar="DOCUMENT", help="this file is a newer version of that saved document")
+    one.add_argument("--replaces", default="", metavar="DOCUMENT", help="this file is a newer version of that saved document, also when it goes back to an earlier text")
     one.add_argument("--new", action="store_true", help="this is another document, although it looks like a saved one")
     one.add_argument("--doc", default="", metavar="NAME", help="the short name to point at it with; made from the file's name otherwise")
     one.add_argument("--title", default="")

@@ -270,6 +270,51 @@ class NewerVersion(WikiTest):
         self.assertEqual(self.facts("pieces/earlier/prd-v1.md")["source"], "[[2026-02-27-prd-v1]]")
         self.assertEqual((self.facts("sources/confluence/2026-03-16-prd-v2.md"), self.facts("pieces/prd.md")), now)
 
+    def test_a_document_that_goes_back_to_an_earlier_text_gets_a_newer_version(self):
+        self.add("prd-v1.docx")
+        self.add("prd-v2.docx", replaces="prd")
+        self.page("requirements/longer.md", "A borrower can ask for 24 hours more [[prd#p33]].")
+        first = {k: v for k, v in self.everything().items() if "prd-v1" in k}
+        said = self.add("prd-v1.docx", replaces="prd", date="2026-03-20")
+        self.assertIn("prd-v1.docx: saved as prd version 3:", said)
+        self.assertEqual([line for line in said.splitlines() if line.startswith(("### ", "- [[prd-v2", "- [[prd#p34", "- requirements"))], [
+            "### Added: 1",
+            "- [[prd#p34|p34]] (REQ-4): REQ-4: The borrower gets one reminder, a day before the holding time ends.",
+            "### Changed: 8",
+            "### Removed: 2",
+            "- [[prd-v2#p32|p32]] heading: Where",
+            "- [[prd-v2#p33|p33]] (REQ-5): REQ-5: A borrower can extend the holding time once, by 24 hours.",
+            "- requirements/longer.md: p33",
+        ])
+        self.assertEqual({k: v for k, v in self.everything().items() if "prd-v1" in k}, first)
+        self.assertIn("  Corrected date: 2026-03-21 (before: 2026-03-20)\n", self.add("prd-v1.docx", date="2026-03-21"))
+        self.assertEqual([p.name for p in sorted((self.project / "sources/confluence").glob("*.md"))], [
+            "2026-03-02-prd-v1.md", "2026-03-16-prd-v2.md", "2026-03-21-prd-v3.md"])
+        status, said = run("check", self.project)
+        self.assertEqual(status, 0, said)
+        # A date meant for version 1 goes to version 3, which is the same file, so the user has to hear that it does not fit there.
+        self.assertIn("Its date, 2026-02-27, is before the date of version 2, 2026-03-16.", self.add("prd-v1.docx", date="2026-02-27"))
+
+    def test_what_is_said_of_a_newer_save_is_not_written_on_an_earlier_one(self):
+        self.add("prd-v1.docx")
+        self.add("prd-v2.docx", replaces="prd")
+        self.add("rollout.md")
+        before = self.everything()
+        self.assertIn("The current one is version 2. If the document went back to this text, add it with --replaces prd.", self.add("prd-v1.docx"))
+        for name, flags, reason in (
+            ("a later date", ("--date", "2026-03-20"), "the date 2026-03-20 is later than that of version 2, 2026-03-16. If the document went back to this text, "
+                                                       "it is a newer version: add it with --replaces prd."),
+            ("restored on the same day", ("--date", "2026-03-16", "--their-version", "10"), "the own version 10 is later than that of version 2, 2."),
+            ("a version of another document", ("--replaces", "rollout", "--date", "2026-02-27"), "It is saved already, as version 1 of 'prd', and one file belongs to one document."),
+            ("another document", ("--new", "--doc", "faq", "--date", "2026-02-27"), "It is saved already, as version 1 of 'prd', and one file belongs to one document."),
+        ):
+            with self.subTest(name):
+                status, said = run("add", self.project, FILES / "prd-v1.docx", "--origin", "confluence", *flags)
+                self.assertEqual(status, 1)
+                self.assertIn("NOT SAVED.", said)
+                self.assertIn(reason, said)
+        self.assertEqual(self.everything(), before)
+
     def test_a_piece_names_the_pages_that_rest_on_it(self):
         # Pages link to pieces only, so the way back from a piece has to be looked up.
         self.add("prd-v1.docx")

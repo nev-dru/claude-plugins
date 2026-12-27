@@ -215,19 +215,31 @@ class Wiki:
             _day(day)
         versions = self.versions()
         mark = _sha256(file)
-        for found in versions.values():
-            for version in found:
-                if version.facts.get("sha256") == mark:
-                    corrected = self._correct(version, {"date": day, "title": title, "origin_url": url, "their_version": version_name}, "given after it was saved")
-                    saved = (self._convert_again(version, file, id_column, status_column) if version is found[-1]
-                             else Saved(version.doc, version.number, file.name, already=True))
-                    saved.corrected = corrected + saved.corrected
-                    saved.date, saved.date_from = version.facts["date"], version.facts["date_from"]
-                    if origin != version.facts["origin"]:
-                        saved.warnings += (f"It stays under sources/{version.facts['origin']}/, where it was saved first.",)
-                    if doc not in ("", version.doc):
-                        saved.warnings += (f"Its name stays {version.doc!r}, because pages can point at it.",)
-                    return saved
+        # The newest one: a document can go back to an earlier text, and then two of its versions are the same file.
+        version = next((v for found in versions.values() for v in reversed(found) if v.facts.get("sha256") == mark), None)
+        if version:
+            other = replaces or (doc if another else "")
+            if other not in ("", version.doc):
+                raise Problem(f"It is saved already, as version {version.number} of {version.doc!r}, and one file belongs to one document. "
+                              f"If it belongs to {other!r} too, export it anew and add that.")
+            after = next((v for v in versions[version.doc] if v.number > version.number), None)
+            if not (replaces and after):
+                given = {"date": day, "title": title, "origin_url": url, "their_version": version_name}
+                if after:
+                    _not_after(version, after, given)
+                corrected = self._correct(version, given, "given after it was saved")
+                saved = Saved(version.doc, version.number, file.name, already=True) if after else self._convert_again(version, file, id_column, status_column)
+                saved.corrected = corrected + saved.corrected
+                saved.date, saved.date_from = version.facts["date"], version.facts["date_from"]
+                if origin != version.facts["origin"]:
+                    saved.warnings += (f"It stays under sources/{version.facts['origin']}/, where it was saved first.",)
+                if doc not in ("", version.doc):
+                    saved.warnings += (f"Its name stays {version.doc!r}, because pages can point at it.",)
+                if after:
+                    saved.warnings += (f"The current one is version {versions[version.doc][-1].number}. If the document went back to this text, "
+                                       f"add it with --replaces {version.doc}.",)
+                saved.warnings += _too_early(saved.date, [v for v in versions[version.doc] if v.number < version.number])
+                return saved
 
         cut = convert(file, id_column, status_column)
         doc = replaces or doc or document_name(file.name)
@@ -278,15 +290,12 @@ class Wiki:
             "their_version": version_name or their_version(file.name), "saved": f"{date.today()}", "original_name": file.name,
             "file": self.name(original), "sha256": mark, "piece_count": len(cut.pieces), **_read_state(done, len(cut.pieces)),
         }
-        warnings = []
-        if earlier and when < earlier[-1].facts.get("date", ""):
-            warnings.append(f"Its date, {when}, is before the date of version {number - 1}, {earlier[-1].facts['date']}. Check that this is the newer one.")
         # Last of the files: until this page is there, the version counts as not saved, and saving it again completes it.
         write(page, _source_page(facts, cut.notes, changes if earlier else None))
         what = f", changed since version {number - 1}: {len(changes.added)} added, {len(changes.changed)} changed, {len(changes.removed)} removed" if earlier else ""
         self.log(f"Saved [[{page.stem}]]: {count_of(len(cut.pieces), 'piece')} from {origin}{what}" + (f"; to check again: {', '.join(marked)}" if marked else ""))
         return Saved(doc, number, file.name, len(cut.pieces), tuple(cut.notes), changes if earlier else None, marked, date=when, date_from=whence,
-                     warnings=tuple(warnings))
+                     warnings=_too_early(when, earlier))
 
     def _correct(self, version: Version, known: dict, whence: str) -> tuple:
         """Take over a better date, title, address or own version of a saved file, also into its page's name and the links to it."""
@@ -611,6 +620,26 @@ def _read_state(read: set[int], count: int) -> dict:
 
 def _read_numbers(facts: dict) -> set[int]:
     return read_ranges(facts.get("read_pieces") or "")
+
+
+def _too_early(day: str, earlier: list[Version]) -> tuple:
+    if not earlier or day >= earlier[-1].facts.get("date", ""):
+        return ()
+    return (f"Its date, {day}, is before the date of version {earlier[-1].number}, {earlier[-1].facts['date']}. Check that this is the newer one. "
+            "If only the date is wrong, add it again with --date.",)
+
+
+def _not_after(version: Version, after: Version, given: dict) -> None:
+    """Refuse a date or own version that would put a saved version behind the one that came after it: that is a new version, not a correction."""
+    def numbers(text: str) -> list[int]:
+        return [int(n) for n in re.findall(r"\d+", text)]
+
+    for name in ("date", "their_version"):
+        new, known, limit = given[name], version.facts.get(name), after.facts.get(name)
+        if new and limit and new != known and numbers(new) > numbers(limit):
+            raise Problem(f"It is saved already, as version {version.number} of {version.doc!r}, and the {CORRECTABLE[name]} {new} is later than that of version {after.number}, "
+                          f"{limit}. If the document went back to this text, it is a newer version: add it with --replaces {version.doc}. "
+                          f"If the {CORRECTABLE[name]} of version {after.number} is wrong, correct that first.")
 
 
 def _day(text: str) -> None:
