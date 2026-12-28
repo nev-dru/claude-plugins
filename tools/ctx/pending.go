@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -78,8 +79,14 @@ func saveWaits(hub string, w waits) error {
 	return os.Rename(tmp, p)
 }
 
-// heldCommit is one commit the hub's branch does not hold yet. Request names the request it waits in, if any.
-type heldCommit struct{ SHA, Subject, Request string }
+// heldCommit is one commit the hub's branch does not hold yet. Request names the request it waits in, if any, and
+// Checkout the folder of the session's checkout while nothing else holds it.
+type heldCommit struct{ SHA, Subject, Request, Checkout string }
+
+// publish is the command that publishes a commit only its session's checkout holds. It works from any session.
+func (c heldCommit) publish(hub string) string {
+	return "ctx-promote publish " + hub + " " + shellWord(c.Checkout) + " main"
+}
 
 // heldCommits lists the commits made for h that its branch does not hold yet, less the ones the person took back: the
 // ones in a request first, then the pending ones, each group oldest first. What git cannot read is left out.
@@ -177,16 +184,18 @@ func gitSaid(out string) error {
 	return fmt.Errorf("git says %s", lines[0])
 }
 
-// openCheckout is a checkout under ~/.config/ctx/promote with the commits that no ref holds yet, oldest first.
-type openCheckout struct {
-	Dir     string
-	Commits []heldCommit
-}
+// replayRe matches the folder name, after the hub's, of a checkout that bin/ctx-promote replays kept commits in. A push
+// that was cut off leaves copies there, and a ref still holds each original.
+var replayRe = regexp.MustCompile(`^(retry|request|drop)-[0-9]`)
 
-// openCheckouts lists the checkouts of h's clone in which a session committed a note and has not published it.
-// bin/ctx-promote gives a commit a ref at publish or cleanup, so before that no pending list names it. A commit on any
-// branch of the host does not count, as in bin/ctx-promote's keep_pending.
-func openCheckouts(h Hub) ([]openCheckout, error) {
+// unpublishedCommits lists the commits that only a session's checkout of h's clone holds, because the session has not
+// published them: the commits of one checkout together, oldest first. bin/ctx-promote gives a commit a ref at publish
+// or cleanup. A commit on any branch of the host does not count, as in bin/ctx-promote's keep_pending. The error says
+// that git could not read some checkout, for a caller about to delete them.
+func unpublishedCommits(h Hub) ([]heldCommit, error) {
+	if h.Path != "" {
+		return nil, nil // a session writes into a checkout of the person's own directly
+	}
 	// git prints a worktree's real path, and the person's ~/.config can be a symbolic link.
 	promote, err := filepath.EvalSymlinks(filepath.Join(localCtxDir(), "promote"))
 	if os.IsNotExist(err) {
@@ -198,7 +207,8 @@ func openCheckouts(h Hub) ([]openCheckout, error) {
 	if err != nil {
 		return nil, gitSaid(list)
 	}
-	var out []openCheckout
+	var out []heldCommit
+	var unread error
 	dir := ""
 	for _, l := range strings.Split(list, "\n") {
 		if path, ok := strings.CutPrefix(l, "worktree "); ok {
@@ -207,18 +217,20 @@ func openCheckouts(h Hub) ([]openCheckout, error) {
 		}
 		head, ok := strings.CutPrefix(l, "HEAD ")
 		// git lists a worktree whose folder somebody deleted until the next prune.
-		if !ok || filepath.Dir(dir) != promote || !dirExists(dir) {
+		if !ok || filepath.Dir(dir) != promote || !dirExists(dir) || replayRe.MatchString(strings.TrimPrefix(filepath.Base(dir), h.Name+"-")) {
 			continue
 		}
 		commits, err := commitsIn(h.Root(), head, "--not", "--remotes", "--glob=refs/ctx/*")
 		if err != nil {
-			return nil, err
+			unread = err
+			continue
 		}
-		if len(commits) > 0 {
-			out = append(out, openCheckout{dir, commits})
+		for _, c := range commits {
+			c.Checkout = dir
+			out = append(out, c)
 		}
 	}
-	return out, nil
+	return out, unread
 }
 
 // waitingCommit is one commit of the pending list: why it waits and what clears it.
@@ -226,17 +238,29 @@ type waitingCommit struct {
 	Hub       string     `json:"hub,omitempty"`
 	Commit    string     `json:"commit"`
 	Subject   string     `json:"subject"`
-	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | rule | scan
+	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | rule | scan | unpublished
 	Why       string     `json:"why"`
 	Clears    string     `json:"clears"`
 	Conflicts []conflict `json:"conflicts,omitempty"`
 }
 
-// waitingCommits is h's pending list: the commits in a request, then the pending ones, each group oldest first.
+// waitingCommits is h's pending list: the commits in a request, then the pending ones, then the ones whose session has
+// not published them, each group oldest first. A checkout git cannot read is left out, like any other commit.
+func waitingCommits(h Hub) []waitingCommit {
+	out := keptWaits(h)
+	unpublished, _ := unpublishedCommits(h)
+	for _, c := range unpublished {
+		out = append(out, waitingCommit{Commit: c.SHA[:7], Subject: c.Subject, Reason: "unpublished",
+			Why: "the session that wrote it has not pushed it yet; if that session is still open, finish there", Clears: c.publish(h.Name)})
+	}
+	return out
+}
+
+// keptWaits is waitingCommits for the commits that a ref or the person's own checkout keeps.
 // A commit with no record was never tried: the person said not yet, or the session ended first. The commits
 // after one that asks are replayed in order, so they wait on the same answer; each request is replayed by
 // itself, so a question in one holds no other.
-func waitingCommits(h Hub) []waitingCommit {
+func keptWaits(h Hub) []waitingCommit {
 	held := heldCommits(h)
 	if len(held) == 0 {
 		return nil

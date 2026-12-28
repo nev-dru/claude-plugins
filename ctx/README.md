@@ -162,7 +162,7 @@ A hub is a git repository, so two people can push to it at the same moment, or c
 - **The host refuses the push because the branch is protected.** ctx opens a request instead: see the next section.
 - **The host refuses the push for another reason**, for example because your role on the project may not push at all, or because you no longer have access to the repository. The push is not tried again and the commit is kept, with the host's words.
 
-`ctx pending` lists every commit that is not on its hub yet, with why it waits and what clears it; `ctx status` shows the same lines under each hub. ctx never pulls or rebases a hub folder you work in yourself: when its branch moved, pull there, then run `ctx-promote push <hub>`.
+`ctx pending` lists every commit that is not on its hub yet, with why it waits and what clears it; `ctx status` shows the same lines under each hub. A note stays on both lists also when its session ended between the commit and the push, for example after a crash. Its line then names the `ctx-promote publish` command, which works from any session. A session that is still open and asks you whether to push looks the same, so finish there if you can. ctx never pulls or rebases a hub folder you work in yourself: when its branch moved, pull there, then run `ctx-promote push <hub>`.
 
 ## Hubs that take requests, not direct pushes
 
@@ -216,6 +216,7 @@ Until a note is on the hub's branch, you can take it back. This is also how a no
 - When the host refuses the change or cannot be reached, nothing is dropped.
 - When a later note of yours that also waits edits the same file, take that one back first.
 - ctx has no undo for this. The answer prints a `git show` command that reads the text until git clears out the hub's folder; copy the text first if you may want it.
+- A note that its session committed and never pushed takes no answer yet. `ctx-promote drop <hub> <commit>` prints its text and the two commands that take it back. Run them once that session is over, because they remove its checkout.
 - In a hub folder you work in yourself, ctx never removes a commit. `ctx-promote drop <hub> <commit>` prints the text and the git commands that take it out, for you to run.
 
 ## Who wrote a note, and text nobody can see

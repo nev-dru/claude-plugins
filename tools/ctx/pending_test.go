@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -196,4 +197,164 @@ func TestStatusTextListsEachWaitingCommitUnderItsHub(t *testing.T) {
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Fatalf("status reads:\n%s\nwant:\n%s", got, want)
 	}
+}
+
+// Requirement: ctx pending and ctx status also list a commit that only a session's checkout under ~/.config/ctx/promote
+// holds, with the command that publishes it, so the note stays in sight when its session ended before its cleanup. The
+// plugin's tests/test_two_writers.sh runs the command.
+func TestBothListsNameACommitItsSessionNeverPublished(t *testing.T) {
+	const id = "20260309-101500-411"
+	row := func(sha, title, waits, clears string) string {
+		return "  " + sha + " promote: " + title + "\n    waits: " + waits + "\n    clears: " + clears + "\n"
+	}
+	const open = "the session that wrote it has not pushed it yet; if that session is still open, finish there"
+	const takeBack = "  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first\n"
+	for name, c := range map[string]struct {
+		before func(t *testing.T, clone, checkout string)
+		want   func(t *testing.T, clone, sha, publish string) string // nil when nothing is listed
+	}{
+		"its session ended": {want: func(_ *testing.T, _, sha, publish string) string {
+			return "orbit: 1 commit pending\n" + row(sha, "Retry budget is 7 attempts", open, publish)
+		}},
+		"a second commit in the same checkout": {
+			before: func(t *testing.T, _, checkout string) {
+				writeAndCommitAs(t, checkout, "Carol Reyes", "carol@example.com", "promote: Uploads resume", map[string]string{"notes/uploads.md": "An upload resumes.\n"})
+			},
+			want: func(t *testing.T, clone, sha, publish string) string {
+				second, _ := gitCmd(filepath.Join(localCtxDir(), "promote", "orbit-"+id), "rev-parse", "HEAD")
+				return "orbit: 2 commits pending\n" + row(sha, "Retry budget is 7 attempts", open, publish) + row(second[:7], "Uploads resume", open, publish)
+			}},
+		"another note is kept as pending": {
+			before: func(t *testing.T, clone, _ string) {
+				keepNote(t, clone, "refs/ctx/pending/orbit/20260309-091200-288", "Uploads resume")
+			},
+			want: func(t *testing.T, clone, sha, publish string) string {
+				kept, _ := gitCmd(clone, "rev-parse", "refs/ctx/pending/orbit/20260309-091200-288")
+				return "orbit: 2 commits pending\n" + row(kept[:7], "Uploads resume", "not pushed yet", "ctx-promote push orbit") + row(sha, "Retry budget is 7 attempts", open, publish)
+			}},
+		"git cannot read another checkout": {
+			before: func(t *testing.T, clone, _ string) {
+				commitNote(t, clone, filepath.Join(localCtxDir(), "promote", "orbit-20260309-091200-288"), "Uploads resume")
+				writeFile(t, filepath.Join(clone, ".git", "worktrees", "orbit-20260309-091200-288", "HEAD"), strings.Repeat("a", 40)+"\n")
+			},
+			want: func(_ *testing.T, _, sha, publish string) string {
+				return "orbit: 1 commit pending\n" + row(sha, "Retry budget is 7 attempts", open, publish)
+			}},
+		"published": {before: func(t *testing.T, _, checkout string) { gitIn(t, checkout, "push", "-q", "origin", "HEAD:main") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clone := orbitClone(t)
+			checkout := filepath.Join(localCtxDir(), "promote", "orbit-"+id)
+			sha := commitNote(t, clone, checkout, "Retry budget is 7 attempts")[:7]
+			// git names the checkout by its real path, and a scratch folder on macOS is behind a symbolic link.
+			real, err := filepath.EvalSymlinks(checkout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.before != nil {
+				c.before(t, clone, checkout)
+			}
+			pending, status := "nothing pending\n", ""
+			if c.want != nil {
+				status = c.want(t, clone, sha, "ctx-promote publish orbit '"+real+"' main") + takeBack
+				pending = status
+			}
+			if got := pendingList(t); got != pending {
+				t.Errorf("ctx pending reads:\n%s\nwant:\n%s", got, pending)
+			}
+			if got := statusList(t); got != status {
+				t.Errorf("ctx status reads:\n%s\nwant:\n%s", got, status)
+			}
+		})
+	}
+}
+
+// Requirement: a push that was cut off leaves a copy of a kept commit in a checkout bin/ctx-promote made for the replay.
+// Neither list names the copy beside its original: publishing it would open a second request for one note. A hub whose
+// own name ends in such a word still has its sessions' notes listed.
+func TestTheListsLeaveOutCopiesOfKeptCommits(t *testing.T) {
+	clone := orbitClone(t)
+	keepNote(t, clone, "refs/ctx/pending/orbit/20260309-091200-288", "Uploads resume")
+	before := pendingList(t)
+	for _, step := range []string{"retry-20260309-101500-411", "request-20260309-101500-411-1", "drop-20260309-101500-411"} {
+		commitNote(t, clone, filepath.Join(localCtxDir(), "promote", "orbit-"+step), "Copy of "+step)
+	}
+	if got := pendingList(t); got != before || !strings.HasPrefix(before, "orbit: 1 commit pending\n") {
+		t.Errorf("ctx pending reads:\n%s\nwant:\n%s", got, before)
+	}
+
+	url, _ := gitCmd(clone, "remote", "get-url", "origin")
+	hubDo(t, "add", url, "--name", "orbit-retry", "--editable")
+	commitNote(t, filepath.Join(hubsDir(), "orbit-retry"), filepath.Join(localCtxDir(), "promote", "orbit-retry-20260309-111500-512"), "Backoff is jittered")
+	if got := pendingList(t); !strings.Contains(got, "\norbit-retry: 1 commit pending\n") {
+		t.Errorf("ctx pending leaves out the note of hub orbit-retry:\n%s", got)
+	}
+}
+
+// Requirement: the list says that ctx-promote drop shows a waiting commit's text first. For a commit only its session's
+// checkout holds, it shows the text and the two commands that take the note back, and it drops nothing itself.
+func TestDropShowsWhatTakesBackACommitItsSessionNeverPublished(t *testing.T) {
+	clone := orbitClone(t)
+	checkout := filepath.Join(localCtxDir(), "promote", "orbit-20260309-101500-411")
+	sha := commitNote(t, clone, checkout, "Retry budget is 7 attempts")[:7]
+	real, err := filepath.EvalSymlinks(checkout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := pendingList(t)
+	h := registeredOrbit(t)
+	lines, err := dropCommand(h, []string{sha}, "", "")
+	got := strings.Join(lines, "\n")
+	for _, want := range []string{"\n    Retry budget is 7 attempts, then the device parks.\n",
+		"once the session that wrote it is over:\n  ctx-promote cleanup orbit '" + real + "'\n  ctx-promote drop orbit " + sha + " here"} {
+		if err != nil || !strings.Contains(got, want) {
+			t.Errorf("the offer lacks %q (%v):\n%s", want, err, got)
+		}
+	}
+	for _, answer := range []string{"here", "host", "branch"} {
+		if _, err := dropCommand(h, []string{sha, answer}, "deleted", ""); err == nil || !strings.Contains(err.Error(), "ctx-promote drop orbit "+sha+" prints") {
+			t.Errorf("the answer %s does not say what to do instead: %v", answer, err)
+		}
+	}
+	if got := pendingList(t); got != listed || !strings.Contains(listed, sha) {
+		t.Errorf("the list changed:\n%s\nwas:\n%s", got, listed)
+	}
+}
+
+// pendingList is what ctx pending prints.
+func pendingList(t *testing.T) string {
+	t.Helper()
+	var out bytes.Buffer
+	pendingOut = &out
+	defer func() { pendingOut = os.Stdout }()
+	if code, err := pendingCommand(nil); code != 0 || err != nil {
+		t.Fatalf("ctx pending: %d %v", code, err)
+	}
+	return out.String()
+}
+
+// statusList is the lines ctx status prints about waiting commits, read from the installed index.
+func statusList(t *testing.T) string {
+	t.Helper()
+	db, m, err := openFromFlag("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var out strings.Builder
+	for _, l := range waitingLines(status(db.DB, m, time.Now(), t.TempDir())) {
+		out.WriteString(l + "\n")
+	}
+	return out.String()
+}
+
+func registeredOrbit(t *testing.T) Hub {
+	t.Helper()
+	for _, h := range resolvedHubs() {
+		if h.Name == "orbit" {
+			return h
+		}
+	}
+	t.Fatal("hub orbit is not registered")
+	return Hub{}
 }

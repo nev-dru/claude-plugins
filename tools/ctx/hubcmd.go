@@ -419,7 +419,7 @@ func refuseWhileWaiting(h Hub) error {
 		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits there its branch %s lacks: %w\nif the hub has another branch: ctx hub set %s branch=<name>\nor pass --force to delete what waits unseen",
 			h.Name, h.Root(), h.Branch, err, h.Name)
 	}
-	open, err := openCheckouts(h)
+	unpublished, err := unpublishedCommits(h)
 	if err != nil {
 		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits wait in its checkouts under %s: %w\nor pass --force to delete what waits unseen",
 			h.Name, h.Root(), filepath.Join(localCtxDir(), "promote"), err)
@@ -442,12 +442,13 @@ func refuseWhileWaiting(h Hub) error {
 	if n > 0 {
 		lines = append(lines, "push first: "+editable+"ctx-promote push "+h.Name)
 	}
-	for _, o := range open {
-		for _, c := range o.Commits {
-			name(c)
+	for i, c := range unpublished {
+		name(c)
+		if i+1 < len(unpublished) && unpublished[i+1].Checkout == c.Checkout {
+			continue // one command publishes the whole checkout
 		}
 		lines = append(lines, "the session that wrote this has not pushed yet: finish there, or",
-			"publish first: "+editable+"ctx-promote publish "+h.Name+" "+shellWord(o.Dir)+" main")
+			"publish first: "+editable+c.publish(h.Name))
 	}
 	if n == 0 {
 		return nil
