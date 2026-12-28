@@ -894,5 +894,16 @@ COMMANDS="$(sed -n 's/^  \(git -C .*\)/\1/p' "$T/dave.out")"
 as dave own bash -ec "$COMMANDS" > /dev/null 2>&1 || fail "the commands Dave is told do not run: $COMMANDS"
 if hub rev-parse -q --verify "refs/heads/$BRANCH" > /dev/null; then fail "Dave's branch is still on the host"; fi
 nothing_waits dave
+# With another note of his in the request, the commands take this one out of the branch and leave the other there
+share dave note "Naps are logged" "Each nap is one line in the log."; ONE="$(git -C "$OWN" rev-parse HEAD)"
+MR="$(sed -n 's/^opened merge request //p' "$T/dave.out")"
+share dave note "Dreams are logged" "Each dream is one line in the log."
+drop dave "${ONE:0:7}"
+COMMANDS="$(sed -n 's/^  \(git -C .*\)/\1/p; s/^  \(ctx-promote push .*\)/\1/p' "$T/dave.out")"
+[ "$(wc -l <<< "$COMMANDS" | tr -d ' ')" = 2 ] || fail "Dave is not told the two commands for a request with two notes: $(cat "$T/dave.out")"
+as dave own bash -ec "$COMMANDS" > /dev/null 2> "$T/dave.err" || fail "the commands Dave is told do not run: $COMMANDS: $(cat "$T/dave.err")"
+BRANCH="$(hub for-each-ref --format='%(refname:short)' refs/heads/ctx/dave/)"
+[ "$(hub log --format=%s "main..$BRANCH")" = "promote: Dreams are logged" ] || fail "Dave's branch does not hold the other note alone: $(hub log --format=%s "main..$BRANCH")"
+listed dave "$OWN" "$(hub rev-parse "$BRANCH")" "in merge request $MR until main holds it" "the merge request merging on the host"
 
 echo "OK review path"
