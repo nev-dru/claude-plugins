@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path"
@@ -106,4 +107,59 @@ sample:
 	}
 	fmt.Fprintf(&b, "links: %s\n---\n# %s\n\nCONFIRM: what this hub is, who uses it, where to start.\n\n## Filing rules\n- CONFIRM: where new notes go.\n", links, h.Name)
 	return b.String()
+}
+
+// redraftLines is what the person should know about a new draft for a hub whose draft they accepted before; none when
+// they accepted none. The new draft is a copy of that one, so it does not show the folders added since by itself.
+func redraftLines(h Hub, draft string, text []byte, spec *HubSpec) []string {
+	accepted, err := os.ReadFile(acceptedSpecPath(h.Name))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	if bytes.Equal(accepted, text) {
+		out = append(out, "This is the draft you accepted, copied from "+acceptedSpecPath(h.Name)+". Edit the copy, then accept it with: ctx hub draft "+h.Name+" --accept")
+	}
+	if folders := undescribedFolders(h, spec); len(folders) > 0 {
+		out = append(out, "Folders with notes that this draft does not describe: "+strings.Join(folders, ", "))
+	}
+	lost, err := lostTermsLine(h, draft, spec)
+	if err != nil {
+		lost = err.Error()
+	}
+	if lost != "" {
+		out = append(out, "⚠ "+lost)
+	}
+	return out
+}
+
+func undescribedFolders(h Hub, spec *HubSpec) []string {
+	exclude := append(append([]string{}, h.Exclude...), spec.Exclude...)
+	var out []string
+	for _, root := range h.Roots() {
+		for _, p := range markdownFiles(root, exclude) {
+			rel, _ := filepath.Rel(h.Root(), p)
+			rel = filepath.ToSlash(rel)
+			if folder := path.Dir(rel); folder != "." && spec.kindFor(rel) == "" {
+				out = appendUnique(out, folder)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// lostTermsLine names the file with the terms that ctx would stop blocking if the person accepted this draft, and what
+// to do. It gives a number and no term, because the terms are private. "" when the draft blocks them all.
+func lostTermsLine(h Hub, draft string, spec *HubSpec) (string, error) {
+	lost, err := draftOnlyTerms(h, spec.Block)
+	if err != nil || len(lost) == 0 {
+		return "", err
+	}
+	them := "it"
+	if len(lost) > 1 {
+		them = "them"
+	}
+	return fmt.Sprintf("the one you accepted before, %s, blocks %s that this one does not. To keep %s, copy %s to block: in %s, or delete that file and draft again. To let %s go, take %s out of %s",
+		acceptedSpecPath(h.Name), countOf(len(lost), "term", "terms"), them, them, draft, them, them, acceptedSpecPath(h.Name)), nil
 }

@@ -109,7 +109,6 @@ func TestATermOnlyTheAcceptedDraftBlocksStaysBlocked(t *testing.T) {
 	if list := hubSays(t); !strings.Contains(list, kept) || !strings.Contains(list, file) || strings.Contains(strings.ToLower(list), "falcon") {
 		t.Errorf("ctx hub list names the file and no term: %s", list)
 	}
-	// A new draft would take the place of the terms that still count.
 	writeFile(t, filepath.Join(hubsDir(), "osprey.draft.HUB.md"), "---\nhub: osprey\n---\n")
 	if why := hubErr(t, "draft", "osprey", "--accept"); !strings.Contains(why, "it has its own HUB.md") {
 		t.Errorf("a draft is refused: %s", why)

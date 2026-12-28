@@ -418,8 +418,7 @@ func hubDraft(args []string) error {
 	if h == nil {
 		return fmt.Errorf("no hub named %s", pos[0])
 	}
-	// Accepting one now would replace an accepted draft whose block terms still count, and the next sync would drop it
-	// for the hub's own file.
+	// Accepting one now would hold only until the next sync, which reads the hub by its own file again.
 	if r := h.resolved(); ownSpecPath(r) != "" {
 		how := ""
 		if r.Format == "plain" || r.Format == "builtin:ctx-agent" {
@@ -432,19 +431,37 @@ func hubDraft(args []string) error {
 	}
 	draft := filepath.Join(hubsDir(), h.Name+".draft.HUB.md")
 	if !fileExists(draft) {
+		// A sample holds none of the person's own edits, and accepting it would take their block list out of force.
+		text, err := os.ReadFile(acceptedSpecPath(h.Name))
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if len(text) == 0 {
+			text = []byte(draftHubSpec(h.resolved()))
+		}
 		os.MkdirAll(hubsDir(), 0o755)
-		if err := os.WriteFile(draft, []byte(draftHubSpec(h.resolved())), 0o644); err != nil {
+		if err := os.WriteFile(draft, text, 0o644); err != nil {
 			return err
 		}
 	}
+	b, _ := os.ReadFile(draft)
+	spec, err := parseHubSpec(string(b))
 	if !*accept {
-		b, _ := os.ReadFile(draft)
 		fmt.Fprintf(hubOut, "%s\n\n%s", draft, b)
+		if err == nil {
+			for _, l := range redraftLines(h.resolved(), draft, b, spec) {
+				fmt.Fprintf(hubOut, "\n%s\n", l)
+			}
+		}
 		return nil
 	}
-	b, _ := os.ReadFile(draft)
-	if _, err := parseHubSpec(string(b)); err != nil {
+	if err != nil {
 		return fmt.Errorf("the draft does not parse; fix %s first: %w", draft, err)
+	}
+	if lost, err := lostTermsLine(*h, draft, spec); err != nil {
+		return fmt.Errorf("the draft is not accepted: %w", err)
+	} else if lost != "" {
+		return fmt.Errorf("the draft is not accepted: %s", lost)
 	}
 	if err := os.Rename(draft, acceptedSpecPath(h.Name)); err != nil {
 		return err

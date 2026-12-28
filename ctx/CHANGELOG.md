@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.4
+
+When you draft a `HUB.md` again for a hub whose draft you accepted, the terms that draft blocks stay blocked.
+
+- `ctx hub draft <name>` starts from the draft you accepted, with your `block:` list and your other edits. Before, it printed a new sample of the hub's folders without them. `--accept` put that sample in the accepted draft's place, and a term you had blocked could reach a team hub with nothing said.
+- Below the draft, ctx names the folders with notes that the draft does not describe, such as a folder added since.
+- `ctx hub draft <name> --accept` is refused when the draft lacks a term that the accepted one blocks. This also covers a draft that an earlier version left waiting. The refusal gives the number of terms, never the terms, and names both files. To let a term go, take it out of the accepted one too.
+- **If you accepted a second draft with an earlier version, look at its `block:` list.** The terms only your first draft held are gone from it, and ctx has no copy of them. The file is `~/.config/ctx/hubs/<name>.HUB.md`.
+
 ## 0.17.3
 
 A term that `block.yaml` on a team hub's `main` keeps out of that hub is caught also when the hub's folder on your computer cannot follow `main`.
