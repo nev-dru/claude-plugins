@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.2
+
+A key or token in a note is caught also when a comma, a full stop or a closing bracket follows it.
+
+- A Stripe or npm key in a sentence such as `use <key>, never the old one` was not seen, and neither were the keys of most other providers. The note could reach a shared hub with nothing said. `ctx scan`, `ctx place signals` and `ctx place apply` now name such a key, and so do the checks before a commit and before a push.
+- The same holds for `:`, `!`, `?`, `>`, `*`, `|`, `…`, `—` and curly quotes, which a sentence or Markdown puts right after a word.
+- Everything the scan found before it still finds, under the same fingerprint, so a `Scan-Allowed` line you wrote keeps working.
+- **Check the hubs you already share.** ctx reads only what a push adds, so a key that went through earlier is still there. `ctx scan --range <hub folder> --since 0` reads every commit of a hub. Replace a key it finds at its provider, because everyone who can read the hub could copy it.
+- The check that `ctx hub new` writes for a hub's host finds these keys too. A hub you already have gets this when you copy the tag and the checksums from `bin/ctx.pin` into its `check-notes.sh`.
+
 ## 0.18.1
 
 When a hub's host no longer lets you in, ctx says so in the host's words, not that the hub could not be reached.
