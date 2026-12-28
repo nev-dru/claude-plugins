@@ -81,16 +81,25 @@ func saveWaits(hub string, w waits) error {
 type heldCommit struct{ SHA, Subject, Request string }
 
 // heldCommits lists the commits made for h that its branch does not hold yet, less the ones the person took back: the
-// ones in a request first, then the pending ones, each group oldest first.
+// ones in a request first, then the pending ones, each group oldest first. What git cannot read is left out.
 func heldCommits(h Hub) []heldCommit {
+	held, _ := readHeld(h)
+	return held
+}
+
+// readHeld is heldCommits, with an error when git could not read some of them, for a caller about to delete them.
+func readHeld(h Hub) ([]heldCommit, error) {
 	root := h.Root()
 	record := loadWaits(h.Name)
 	type span struct{ commits, request string }
 	var spans []span
 	if h.Path == "" {
 		refs, err := gitCmd(root, "for-each-ref", "--sort=refname", "--format=%(refname)", requestRefs(h.Name), "refs/ctx/pending/"+h.Name+"/")
-		if err != nil || refs == "" {
-			return nil
+		if err != nil {
+			return nil, fmt.Errorf("git says %s", refs)
+		}
+		if refs == "" {
+			return nil, nil
 		}
 		var pending []span
 		for _, r := range strings.Split(refs, "\n") {
@@ -109,9 +118,12 @@ func heldCommits(h Hub) []heldCommit {
 	}
 	seen := map[string]bool{}
 	var out []heldCommit
+	var unread error
 	for _, sp := range spans {
 		log, err := gitCmd(root, "log", "--reverse", "--format=%H%x09%s", sp.commits)
 		if err != nil {
+			said, _, _ := strings.Cut(log, "\n")
+			unread = fmt.Errorf("git says %s", said)
 			continue
 		}
 		for _, l := range strings.Split(log, "\n") {
@@ -124,7 +136,7 @@ func heldCommits(h Hub) []heldCommit {
 		}
 	}
 	if h.Path == "" {
-		return out
+		return out, unread
 	}
 	// A checkout of the person's own holds what its copy of the hub's branch is ahead by and nothing else: a commit
 	// of the request that their rebase replaced is no longer theirs to push.
@@ -135,7 +147,7 @@ func heldCommits(h Hub) []heldCommit {
 			mine = append(mine, c)
 		}
 	}
-	return mine
+	return mine, unread
 }
 
 // waitingCommit is one commit of the pending list: why it waits and what clears it.

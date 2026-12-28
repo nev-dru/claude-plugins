@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.2
+
+`ctx hub remove` no longer deletes notes that still wait to reach their hub.
+
+- **While a note of yours waits to be pushed, `ctx hub remove <name>` refuses.** It lists each waiting commit and the command that pushes them, `ctx-promote push <name>`. Before, it deleted the hub's folder and the notes in it, and said only `removed hub <name>`.
+- The same holds for a hub you made read-only while a note waited, and when ctx cannot tell what waits, for example because the hub is set to a branch it does not have.
+- `ctx hub remove <name> --force` still removes the hub, and deletes the notes that wait there.
+- A note in a request does not hold the hub, because your branch on the host has it. A hub folder at a path of your own is never deleted, as before.
+
 ## 0.19.1
 
 `/ctx:promote` shows every note it found in one list, also a note that holds a secret.

@@ -369,11 +369,21 @@ func hubRemove(args []string) error {
 		return fmt.Errorf("no hub named %s", pos[0])
 	}
 	r := h.resolved()
-	if r.Mode == "editable" && r.Git != "" && isClone(r.Root()) && !*force {
-		if out, _ := gitCmd(r.Root(), "status", "--porcelain"); out != "" {
-			return fmt.Errorf("%s has uncommitted changes in %s; commit them or pass --force", r.Name, r.Root())
+	root := r.Root()
+	// A managed clone goes with its hub; a hub at the user's own path is never deleted.
+	deletes := root != "" && strings.HasPrefix(root, hubsDir()+string(filepath.Separator))
+	// This comes before the question about uncommitted files: that refusal offers --force too, and the person would take
+	// the offer without having read that notes wait.
+	if deletes && r.Git != "" && isClone(root) && !*force {
+		if err := refuseWhileWaiting(r); err != nil {
+			return err
 		}
-		if out, err := gitCmd(r.Root(), "log", "--oneline", "@{u}.."); err == nil && out != "" {
+	}
+	if r.Mode == "editable" && r.Git != "" && isClone(root) && !*force {
+		if out, _ := gitCmd(root, "status", "--porcelain"); out != "" {
+			return fmt.Errorf("%s has uncommitted changes in %s; commit them or pass --force", r.Name, root)
+		}
+		if out, err := gitCmd(root, "log", "--oneline", "@{u}.."); err == nil && out != "" {
 			return fmt.Errorf("%s has unpushed commits:\n%s\npush them or pass --force", r.Name, out)
 		}
 	}
@@ -386,8 +396,8 @@ func hubRemove(args []string) error {
 	if err := saveHubs(keep); err != nil {
 		return err
 	}
-	if root := r.Root(); root != "" && strings.HasPrefix(root, hubsDir()+string(filepath.Separator)) {
-		os.RemoveAll(root) // a managed clone; a hub at the user's own path is never deleted
+	if deletes {
+		os.RemoveAll(root)
 	}
 	for _, s := range []string{".notes.json", ".vex.db", ".vex.fp", ".HUB.md", ".draft.HUB.md", ".synced.HUB.md", ".fetched.HUB.md", ".fetched.block.yaml", ".query-state", ".waits.json"} {
 		os.Remove(filepath.Join(hubsDir(), h.Name+s))
@@ -397,6 +407,32 @@ func hubRemove(args []string) error {
 	}
 	fmt.Fprintf(hubOut, "removed hub %s\n", h.Name)
 	return nil
+}
+
+// refuseWhileWaiting is the error that keeps h's folder while commits wait there that the hub does not have: nothing
+// else holds their text. The hub's mode does not matter, because a person can make a hub read-only while a note waits.
+// A commit in a request does not count: the writer's branch on the host holds it.
+func refuseWhileWaiting(h Hub) error {
+	held, err := readHeld(h)
+	if err != nil {
+		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits there its branch %s lacks: %w\nif the hub has another branch: ctx hub set %s branch=<name>\nor pass --force to delete what waits unseen",
+			h.Name, h.Root(), h.Branch, err, h.Name)
+	}
+	var waiting []string
+	for _, c := range held {
+		if c.Request == "" {
+			waiting = append(waiting, "  "+c.SHA[:7]+" "+c.Subject)
+		}
+	}
+	if len(waiting) == 0 {
+		return nil
+	}
+	push := "ctx-promote push " + h.Name
+	if h.Mode != "editable" {
+		push = "ctx hub set " + h.Name + " mode=editable && " + push
+	}
+	return fmt.Errorf("removing hub %s deletes its folder, which holds %s that the hub does not have:\n%s\npush first: %s\nor pass --force to delete what waits", h.Name,
+		countOf(len(waiting), "commit", "commits"), strings.Join(waiting, "\n"), push)
 }
 
 func hubDraft(args []string) error {
