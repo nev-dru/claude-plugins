@@ -118,8 +118,9 @@ oneline() { tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; } # git pads a host's 
 GITHUB_NO='^ERROR: ((Permission to .+ denied to |The key you are authenticating with has been marked as read only|Repository not found\.|The .+ organization has enabled or enforced SAML SSO).*)'
 # ssh's own line when the host knows none of the person's keys, as after their account there was removed.
 NO_KEY='^(([^ ]+@[^ ]+: )?Permission denied \([a-z,-]+\)\.).*'
-# Words that end a connection although nobody was refused: GitLab's while a part of it is down or overloaded, git's for
-# such an answer over https, and ssh's when a ProxyCommand or a jump host, which it calls UNKNOWN, ended it.
+# Words that say the hub was not reached or serves nobody now, so they are no refusal by the hub's host: GitLab's while a
+# part of it is down or overloaded, git's for such an answer over https, and ssh's when a ProxyCommand or a jump host
+# ended the connection, whose far end it then calls UNKNOWN.
 NO_SERVICE='Internal API (unreachable|error \(5|returned redirect)|Gitaly, is not available|unable to handle this request due to load|requested too many times|returned error: (429|5[0-9][0-9])|^Connection closed by UNKNOWN port'
 said() { # said <git's output>: what the host itself said, on one line. GitLab frames an answer over ssh in rulers.
   printf '%s\n' "$1" | sed -nE "s/$GITHUB_NO/\\1/p; s/$NO_KEY/\\1/p; /^remote: *=+[[:space:]]*\$/d; s/^remote: *(ERROR: )?//p" | oneline
