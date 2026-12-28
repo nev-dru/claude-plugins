@@ -439,6 +439,8 @@ send_pending() { # send_pending <hub>: bring a managed clone's requests up to da
     if [ -n "$SAID" ]; then :
     elif [ -n "$(ctx pending request list --hub "$hub" 2> /dev/null)" ]; then
       echo "nothing to push for $hub: its commits wait in a request (ctx pending --hub $hub says where)"
+    elif ctx pending --hub "$hub" --json 2> /dev/null | grep -q '"reason": "unpublished"'; then
+      echo "nothing to push for $hub: the session that wrote its waiting commits has not published them (ctx pending --hub $hub says how)"
     else echo "nothing pending for $hub"; fi
     exit 0
   fi

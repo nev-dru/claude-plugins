@@ -7,6 +7,7 @@
 - **A session that ends between the commit of a note and its push, for example after a crash, no longer leaves the note out of sight.** Both lists name the commit and `ctx-promote publish <hub> <checkout> main`, which publishes it from any session. Before, `ctx pending` said `nothing pending`, and only `ctx hub remove` named the note.
 - A session that is still open and asks you whether to push looks the same from outside, so the line says to finish there if you can.
 - `ctx-promote drop <hub> <commit>` shows such a note's text and the two commands that take it back.
+- `ctx-promote push <hub>` points to `ctx pending` while only such a note waits. Before, it said `nothing pending for <hub>`.
 - A push that was cut off can leave a second copy of a note that waits. The lists and `ctx hub remove` name the note once.
 
 ## 0.19.3

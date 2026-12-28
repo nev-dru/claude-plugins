@@ -394,6 +394,8 @@ as dave retry ctx-promote push orbit > "$T/dave.out" 2> "$T/dave.err" || fail "D
 OPEN="the session that wrote it has not pushed it yet; if that session is still open, finish there"
 stage carol new "" note "Albums sync last" "A device uploads its albums after its single photos."
 listed carol "$(git -C "$WT" rev-parse HEAD)" "$OPEN" "ctx-promote publish orbit $WT main"
+SAID="$(as carol next ctx-promote push orbit)"
+[ "$SAID" = "nothing to push for orbit: the session that wrote its waiting commits has not published them (ctx pending --hub orbit says how)" ] || fail "a push while only a session's checkout holds the note says: $SAID"
 as carol next bash -c "$(as carol next ctx pending | sed -n 's/^    clears: //p')" > "$T/carol.out" 2>&1 || fail "the command on Carol's list failed: $(cat "$T/carol.out")"
 has "$(on_hub notes/albums-sync-last.md)" "A device uploads its albums after its single photos." || fail "Carol's note is not on the hub: $(cat "$T/carol.out")"
 nothing_pending carol
