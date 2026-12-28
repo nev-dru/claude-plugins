@@ -20,6 +20,8 @@ ctx-promote drop <hub> <commit>                      # a waiting commit's text a
 ctx-promote drop <hub> <commit> here|host            # the user's answer (see "Take back a note")
 ```
 
+`ctx pending` also lists a note that another session committed and has not pushed. That session may be open and asking the user, so run the `ctx-promote publish` command listed there only on the user's yes.
+
 ## With an argument: file one item
 `/ctx:promote <what>` — one candidate: route it (step 4), then step 5 with a one-row list (or the other destination step 4 names).
 
@@ -30,7 +32,7 @@ When the user no longer wants a note that is not on its hub yet, or its request 
 3. Ask which answer they want, `here` or `host`, or to keep the note. Offer only the answers it printed. Only the user's own words after they saw the text are an answer: never pick one for them, also when they already asked to drop the note. `host` deletes or changes a branch on the host, so it needs their yes to that.
 4. Run the answer and tell them the lines it prints. When it says that nothing was dropped, tell them why and ask again.
 
-For a hub folder the user works in, the command prints git commands in place of answers: run them only on the user's yes. A note already on the hub is not taken back here: file a `supersede` or a `dispute` row (step 8).
+For a hub folder the user works in, the command prints git commands in place of answers: run them only on the user's yes. For a note its session never pushed, it prints two commands: run them only on the user's yes and once that session is over, because they remove its checkout. A note already on the hub is not taken back here: file a `supersede` or a `dispute` row (step 8).
 
 ## Without an argument: review this session
 1. List what this session used: `ctx report --session current`. Note entries marked suspect or wrong, and the zero-result searches (missing entries).

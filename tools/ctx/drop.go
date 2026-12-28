@@ -168,6 +168,11 @@ func dropOffer(h Hub, held []heldCommit, c heldCommit) ([]string, error) {
 	if h.Path != "" {
 		return append(out, ownDrop(h, held, c)...), nil
 	}
+	if c.Checkout != "" {
+		return append(out, "Nothing is dropped yet. Save the text above first if you still want it. To take it back, once the session that wrote it is over:",
+			"  ctx-promote cleanup "+h.Name+" "+shellWord(c.Checkout),
+			"  ctx-promote drop "+h.Name+" "+c.SHA[:7]+" here"), nil
+	}
 	later, blocked, err := builtOnIt(h, held, c)
 	if err != nil {
 		return nil, err
@@ -316,12 +321,16 @@ func dropCommand(h Hub, pos []string, why, dir string) ([]string, error) {
 		return nil, fmt.Errorf("usage: ctx pending drop --hub H COMMIT [here|host]")
 	}
 	held := heldCommits(h)
-	c, err := heldByID(h, held, pos[0])
+	unpublished, _ := unpublishedCommits(h)
+	c, err := heldByID(h, slices.Concat(held, unpublished), pos[0])
 	if err != nil {
 		return nil, err
 	}
 	if len(pos) == 1 {
 		return dropOffer(h, held, c)
+	}
+	if c.Checkout != "" {
+		return nil, fmt.Errorf("only the checkout of the session that wrote %s holds it (ctx-promote drop %s %s prints what takes it back)", c.SHA[:7], h.Name, c.SHA[:7])
 	}
 	if h.Path != "" {
 		return nil, fmt.Errorf("hub %s is a folder you work in yourself, and ctx never takes a commit out of it (ctx-promote drop %s %s prints the command that does)", h.Name, h.Name, c.SHA[:7])

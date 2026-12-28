@@ -105,7 +105,7 @@ type hubStatus struct {
 	EntriesHash string          `json:"entries_hash"`
 	Description string          `json:"description,omitempty"`
 	AppliesTo   []string        `json:"applies_to,omitempty"`
-	Pending     int             `json:"pending,omitempty"`   // commits kept under refs/ctx/pending or refs/ctx/request (managed clones)
+	Pending     int             `json:"pending,omitempty"`   // managed clones: commits kept under refs/ctx/pending or refs/ctx/request, or only in a session's checkout
 	Unpushed    int             `json:"unpushed,omitempty"`  // commits ahead of upstream (the user's checkout)
 	Requested   int             `json:"requested,omitempty"` // of those, the commits that wait in a request
 	Waiting     []waitingCommit `json:"waiting,omitempty"`   // each pending or unpushed commit: why it waits, what clears it
@@ -211,7 +211,8 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 				continue
 			}
 			if h.Path == "" {
-				s.Hubs[i].Pending = pendingCount(h, h.Root())
+				unpublished, _ := unpublishedCommits(h)
+				s.Hubs[i].Pending = pendingCount(h, h.Root()) + len(unpublished)
 			} else {
 				s.Hubs[i].Unpushed = unpushedCount(h)
 			}

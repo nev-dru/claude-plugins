@@ -92,6 +92,17 @@ func TestHubRemoveRefusesWhileACheckoutHoldsAnUnpublishedNote(t *testing.T) {
 			want: func(checkout, sha string) string {
 				return " promote: Uploads resume\npush first: ctx-promote push orbit\n  " + sha + " promote: Retry budget is 7 attempts\n"
 			}},
+		// One command publishes a whole checkout, so it stands once under the commits it publishes.
+		"two commits in the checkout, and one in another": {
+			before: func(t *testing.T, clone, checkout, _ string) {
+				writeAndCommitAs(t, checkout, "Carol Reyes", "carol@example.com", "promote: Logs are gzipped", map[string]string{"notes/logs.md": "Old logs are gzipped.\n"})
+				commitNote(t, clone, filepath.Join(filepath.Dir(checkout), "orbit-20260309-111500-512"), "Uploads resume")
+			},
+			want: func(checkout, sha string) string {
+				second, _ := gitCmd(checkout, "rev-parse", "HEAD")
+				return "3 commits that the hub does not have:\n  " + sha + " promote: Retry budget is 7 attempts\n  " + second[:7] + " promote: Logs are gzipped\n" +
+					"the session that wrote this has not pushed yet: finish there, or\npublish first: ctx-promote publish orbit '" + checkout + "' main\n"
+			}},
 		"git cannot read the checkout's commit": {
 			before: func(t *testing.T, clone, _, _ string) {
 				writeFile(t, filepath.Join(clone, ".git", "worktrees", "orbit-"+id, "HEAD"), strings.Repeat("a", 40)+"\n")

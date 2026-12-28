@@ -8,7 +8,8 @@
 #   R2  a conflict in a HUB.md append file is settled by ctx: the hub's lines stay, this writer's follow them
 #   R3  a note changed on both sides stops and asks: put my edit on top, keep theirs, or add mine as a dispute;
 #       nothing is merged or dropped without that answer
-#   R4  ctx status and ctx pending say why each commit waits and what clears it
+#   R4  ctx status and ctx pending say why each commit waits and what clears it, also for a commit whose session ended
+#       before it pushed or cleaned up
 #   R13 (hub routing spec) ctx never pulls or rebases a checkout of the user's own
 #   and the scan before a push reads what a person typed into a merge commit of their own
 #   and a note lives in one hub: a row that names two is refused, and everyone who has the note's hub reads one text
@@ -121,13 +122,14 @@ nothing_pending() { # nothing_pending <person>
   [ "$(as "$1" check ctx pending)" = "nothing pending" ] || fail "$1's pending list is not empty: $(as "$1" check ctx pending)"
 }
 TAKE_BACK="  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first"
-waiting() { # waiting <person> <why> <clears>: both ctx pending and ctx status show that person's one waiting commit so
-  local ref sha subject want
-  ref="$(pending_refs "$1")"; sha="$(git -C "$(clone "$1")" rev-parse "$ref")"; subject="$(git -C "$(clone "$1")" log -1 --format=%s "$ref")"
-  want="orbit: 1 commit pending"$'\n'"  ${sha:0:7} $subject"$'\n'"    waits: $2"$'\n'"    clears: $3"$'\n'"$TAKE_BACK"
+listed() { # listed <person> <commit> <why> <clears>: both ctx pending and ctx status show that person's one waiting commit so
+  local sha subject want
+  sha="$(git -C "$(clone "$1")" rev-parse "$2")"; subject="$(git -C "$(clone "$1")" log -1 --format=%s "$2")"
+  want="orbit: 1 commit pending"$'\n'"  ${sha:0:7} $subject"$'\n'"    waits: $3"$'\n'"    clears: $4"$'\n'"$TAKE_BACK"
   [ "$(as "$1" check ctx pending)" = "$want" ] || fail "$1's pending list reads: $(as "$1" check ctx pending)"
   has "$(as "$1" check ctx status)" "$want" || fail "$1's status does not say why the commit waits: $(as "$1" check ctx status)"
 }
+waiting() { listed "$1" "$(pending_refs "$1")" "$2" "$3"; } # waiting <person> <why> <clears>: listed, for the commit a pending ref keeps
 
 # --- R1: two people file a new note at the same moment. The second push goes on top of the first.
 stage bob new "" note "Parking lasts 15 minutes" "After 3 failed sign-ins the client parks for 15 minutes."; BWT="$WT" BSES="$SES"
@@ -386,6 +388,28 @@ cp "$T/resolved" "$OWN/$NOTE"; as dave merge git -C "$OWN" commit -q -a --amend 
 as dave retry ctx-promote push orbit > "$T/dave.out" 2> "$T/dave.err" || fail "Dave's merge without the typed text failed to push: $(cat "$T/dave.err")"
 [ "$(hub rev-parse main)" = "$(git -C "$OWN" rev-parse HEAD)" ] || fail "Dave's merge is not on the hub"
 [ "$(on_hub "$NOTE")" = "$(cat "$T/resolved")" ] || fail "the note does not hold both lines: $(on_hub "$NOTE")"
+
+# --- R4: Carol's session commits a note and ends there, with no push and no cleanup, as after a crash. Her next session
+# finds the note on both lists. The command there, run as printed, puts it on the hub.
+OPEN="the session that wrote it has not pushed it yet; if that session is still open, finish there"
+stage carol new "" note "Albums sync last" "A device uploads its albums after its single photos."
+listed carol "$(git -C "$WT" rev-parse HEAD)" "$OPEN" "ctx-promote publish orbit $WT main"
+SAID="$(as carol next ctx-promote push orbit)"
+[ "$SAID" = "nothing to push for orbit: the session that wrote its waiting commits has not published them (ctx pending --hub orbit says how)" ] || fail "a push while only a session's checkout holds the note says: $SAID"
+as carol next bash -c "$(as carol next ctx pending | sed -n 's/^    clears: //p')" > "$T/carol.out" 2>&1 || fail "the command on Carol's list failed: $(cat "$T/carol.out")"
+has "$(on_hub notes/albums-sync-last.md)" "A device uploads its albums after its single photos." || fail "Carol's note is not on the hub: $(cat "$T/carol.out")"
+nothing_pending carol
+
+# R4: she no longer wants another such note. The list names ctx-promote drop, which shows the text and what takes it back
+stage carol new "" note "Videos upload at night" "A device uploads videos between 1 and 5 in the morning."
+SHA="$(git -C "$WT" rev-parse HEAD)"; BEFORE="$(hub rev-parse main)"
+as carol next ctx-promote drop orbit "${SHA:0:7}" > "$T/carol.out" 2>&1 || fail "ctx shows no text for a note on the list: $(cat "$T/carol.out")"
+has "$(cat "$T/carol.out")" "A device uploads videos between 1 and 5 in the morning." || fail "the offer lacks the note's text: $(cat "$T/carol.out")"
+listed carol "$SHA" "$OPEN" "ctx-promote publish orbit $WT main"
+[ "$(grep -c '^  ctx-promote ' "$T/carol.out")" = 2 ] || fail "the offer does not name the two commands: $(cat "$T/carol.out")"
+as carol next bash -ec "$(grep '^  ctx-promote ' "$T/carol.out")" > "$T/carol.err" 2>&1 || fail "the commands that take the note back failed: $(cat "$T/carol.err")"
+nothing_pending carol
+[ "$(hub rev-parse main)" = "$BEFORE" ] || fail "the note Carol took back is on the hub"
 
 # --- Carol removes the hub in one session while another has committed her note and still asks whether to push it. No ref
 # holds the note yet, so the removal stops and names the command that publishes it. She runs that as it was printed.
