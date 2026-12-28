@@ -14,6 +14,8 @@
 #   Q5  the refusal is read from git's report and the host's message, never from the hub's address
 #   Q6  ctx status lists a note that waits in a request until the hub's branch holds it, then clears it; a request
 #       that no longer merges is refreshed by rebasing ctx's own branch
+#   Q7  a person takes back a note that waits, pending or in a request, after ctx showed its text: ctx status stops
+#       listing it and no push sends it; without that answer nothing is dropped, and nothing on the host changes
 # No case reaches a real host: the addresses the stand-ins print end in .invalid, and gh is a stand-in first on
 # the PATH. tools/ctx/request_test.go owns the case with no gh at all. ctx is built from tools/ctx, which needs
 # Go, or is the built binary CTX_BIN names.
@@ -204,10 +206,11 @@ requested() { # requested <person> <slug of the title> <why the commit did not g
 }
 clone() { echo "$T/$1/.config/ctx/hubs/orbit"; }
 refs() { git -C "$(clone "$1")" for-each-ref --format='%(refname)' "refs/ctx/$2/"; }
+TAKE_BACK="  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first"
 listed() { # listed <person> <repository> <commit> <why> <clears>: ctx pending and ctx status both list that one commit so
   local subject want
   subject="$(git -C "$2" log -1 --format=%s "$3")"
-  want="orbit: 1 commit in a request"$'\n'"  ${3:0:7} $subject"$'\n'"    waits: $4"$'\n'"    clears: $5"
+  want="orbit: 1 commit in a request"$'\n'"  ${3:0:7} $subject"$'\n'"    waits: $4"$'\n'"    clears: $5"$'\n'"$TAKE_BACK"
   [ "$(as "$1" check ctx pending)" = "$want" ] || fail "$1's pending list reads: $(as "$1" check ctx pending)"$'\n'"want: $want"
   has "$(as "$1" check ctx status)" "$want" || fail "$1's status does not list the request: $(as "$1" check ctx status)"
 }
@@ -681,7 +684,7 @@ share dave note "Wake retries are spaced" "Retries after a wake are spaced 30 se
 requested dave promote-wake-retries-are-spaced "main is protected on this hub's host"
 host_merges "$BRANCH" --squash
 as dave sync ctx sync --hub orbit --no-views > /dev/null 2>&1 || true
-WANT="orbit: 1 commit not pushed"$'\n'"  ${SHA:0:7} promote: Wake retries are spaced"$'\n'"    waits: main holds it since its request merged, and your checkout still holds its own copy"$'\n'"    clears: git pull --rebase in $OWN"
+WANT="orbit: 1 commit not pushed"$'\n'"  ${SHA:0:7} promote: Wake retries are spaced"$'\n'"    waits: main holds it since its request merged, and your checkout still holds its own copy"$'\n'"    clears: git pull --rebase in $OWN"$'\n'"$TAKE_BACK"
 [ "$(as dave check ctx pending)" = "$WANT" ] || fail "Dave's pending list reads: $(as dave check ctx pending)"
 [ "$(git -C "$OWN" rev-parse HEAD)" = "$SHA" ] || fail "ctx rebased Dave's own checkout"
 as dave pull git -C "$OWN" pull -q --rebase origin main 2> /dev/null
@@ -700,5 +703,207 @@ RC=0; as dave retry ctx-promote push orbit > "$T/dave.out" 2> "$T/dave.err" || R
 has "$(cat "$T/dave.err")" "main holds these commits since their request merged: run git pull --rebase in $OWN first" || fail "Dave is not told his request merged: $(cat "$T/dave.err")"
 as dave pull git -C "$OWN" pull -q --rebase origin main 2> /dev/null
 nothing_waits dave
+
+# --- Q7: Carol takes back a note that waits. Every drop shows its text first and changes nothing
+hub_says "notes are pushed again"
+host gitlab gitlab
+state() { # state <person>: everything a drop could change: the hub's branches, the person's refs, the pending list
+  hub for-each-ref; git -C "$(clone "$1")" for-each-ref refs/ctx/; as "$1" check ctx pending --json
+}
+drop() { # drop <person> <commit> [<answer>]: RC is the status; it printed to $T/<person>.out and $T/<person>.err
+  RC=0; as "$1" drop ctx-promote drop orbit "${@:2}" > "$T/$1.out" 2> "$T/$1.err" || RC=$?
+}
+shown() { # shown <person> <commit> <text>…: the drop without an answer shows each text, says that nothing was dropped, and
+  # changes nothing
+  local p="$1" c="$2" was text; shift 2
+  was="$(state "$p")"; drop "$p" "$c"
+  [ "$RC" -eq 0 ] || fail "$p's drop does not show the note (status $RC): $(cat "$T/$p.err")"
+  for text in "Nothing is dropped" "$@"; do has "$(cat "$T/$p.out")" "$text" || fail "$p's drop does not show '$text': $(cat "$T/$p.out")"; done
+  [ "$(state "$p")" = "$was" ] || fail "showing the note changed something: $was"$'\n'"now: $(state "$p")"
+}
+refused() { # refused <person> <commit> <answer> <why>: the drop fails for that reason, and nothing is dropped
+  local was; was="$(state "$1")"; drop "$1" "$2" "$3"
+  [ "$RC" -eq 2 ] || fail "$1's drop must fail with status 2, got $RC: $(cat "$T/$1.out" "$T/$1.err")"
+  has "$(cat "$T/$1.err")" "$4" || fail "$1 is not told '$4': $(cat "$T/$1.err")"
+  [ "$(state "$1")" = "$was" ] || fail "a drop that failed changed something: $was"$'\n'"now: $(state "$1")"
+}
+dropped() { # dropped <person> <commit> <answer>: the drop succeeds and says so
+  drop "$@"
+  [ "$RC" -eq 0 ] || fail "$1's drop failed: $(cat "$T/$1.err")"
+  has "$(sed -n 1p "$T/$1.out")" "dropped ${2:0:7} (" || fail "$1 is not told the note was dropped: $(cat "$T/$1.out")"
+}
+
+# A reviewer closed the request without merging: git shows nothing of that, so the note stays listed until Carol drops it.
+# "here" leaves the branch and its request on the host; a push afterwards sends nothing
+share carol note "Uploads pause at night" "The client uploads nothing between 1 and 5."
+requested carol promote-uploads-pause-at-night "main is protected on this hub's host"
+MR="$(sed -n 's/^opened merge request //p' "$T/carol.out")"
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+listed carol "$(clone carol)" "$SHA" "in merge request $MR until main holds it" "the merge request merging on the host"
+shown carol "${SHA:0:7}" "The client uploads nothing between 1 and 5." "waits: in merge request $MR until main holds it" \
+  "ctx-promote drop orbit ${SHA:0:7} here" "leaves merge request $MR as it is on the host" \
+  "ctx-promote drop orbit ${SHA:0:7} host" "also deletes branch $BRANCH on the host, which closes merge request $MR if it is still open"
+refused carol "${SHA:0:7}" yes "the answer is here or host, got: yes"
+dropped carol "${SHA:0:7}" here
+has "$(cat "$T/carol.out")" "this leaves merge request $MR as it is on the host" || fail "Carol is not told the request stays: $(cat "$T/carol.out")"
+[ "$(hub rev-parse "refs/heads/$BRANCH")" = "$SHA" ] || fail "the answer here changed Carol's branch on the host"
+nothing_waits carol
+: > "$T/pushes"; as carol retry ctx-promote push orbit > /dev/null 2>&1 || fail "a push after the drop failed"
+[ ! -s "$T/pushes" ] || fail "a push sent something after the only waiting note was dropped: $(cat "$T/pushes")"
+hub update-ref -d "refs/heads/$BRANCH"
+
+# "host" also deletes her branch there, and no other
+share bob note "Bob keeps his" "This one stays shared."
+requested bob promote-bob-keeps-his "main is protected on this hub's host"; BOBS="$BRANCH"
+share carol note "Uploads pause at noon" "The client uploads nothing between 12 and 13."
+requested carol promote-uploads-pause-at-noon "main is protected on this hub's host"
+MAIN="$(hub rev-parse main)"
+# but not while the hub is out of reach, or while the host refuses to change her branch
+mv "$REMOTE" "$REMOTE.away"; drop carol "${SHA:0:7}" host; mv "$REMOTE.away" "$REMOTE"
+[ "$RC" -eq 2 ] && [[ "$(cat "$T/carol.err")" == "ctx-promote: could not reach the hub ("*"); nothing was dropped"* ]] || fail "a drop that could not reach the hub ends with status $RC: $(cat "$T/carol.err")"
+[ -n "$(refs carol request)" ] || fail "a drop that could not reach the hub let go of the note"
+# or while the host no longer lets her in, which it says in its own words
+git -C "$(clone carol)" config remote.origin.url git@github.invalid:sync/orbit.git
+export SSH_SAYS="ERROR: Repository not found." GIT_SSH_COMMAND="$T/ssh-says"
+refused carol "${SHA:0:7}" host "ctx-promote: the host refused (Repository not found.); nothing was dropped (ctx-promote drop orbit ${SHA:0:7} here takes it off your list alone)"
+unset SSH_SAYS GIT_SSH_COMMAND
+git -C "$(clone carol)" config remote.origin.url "$URL"
+: > "$T/branches-closed"
+refused carol "${SHA:0:7}" host "the host refused the change to branch $BRANCH (GitLab: You are not allowed to push code to this project.); nothing was dropped"
+rm "$T/branches-closed"
+dropped carol "${SHA:0:7}" host
+has "$(cat "$T/carol.out")" "deleted branch $BRANCH on the host, which closes merge request " || fail "Carol is not told her branch was deleted: $(cat "$T/carol.out")"
+if hub rev-parse -q --verify "refs/heads/$BRANCH" > /dev/null; then fail "Carol's branch is still on the host"; fi
+hub rev-parse -q --verify "refs/heads/$BOBS" > /dev/null || fail "Carol's drop deleted Bob's branch"
+[ "$(hub rev-parse main)" = "$MAIN" ] || fail "Carol's drop changed main"
+nothing_waits carol
+drop bob "$(git -C "$(clone bob)" rev-parse "$(refs bob request | tail -n 1)")" host; [ "$RC" -eq 0 ] || fail "Bob could not drop his note: $(cat "$T/bob.err")"
+
+# A branch that holds a reviewer's commit is never deleted, also when an older git noticed nothing at the last sync
+PATH="$T/old-git:$PATH"
+share carol note "Uploads pause at dusk" "The client uploads nothing after sunset."
+requested carol promote-uploads-pause-at-dusk "main is protected on this hub's host"
+reviewer_edits "$BRANCH" notes/uploads-pause-at-dusk.md "Which time zone?"
+refused carol "${SHA:0:7}" host "branch $BRANCH is not as ctx left it on the host, so ctx did not touch it; nothing was dropped"
+PATH="$NEWER"
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+shown carol "${SHA:0:7}" "Branch $BRANCH holds a commit somebody else added, so ctx does not delete it: close the merge request on the host"
+if has "$(cat "$T/carol.out")" " host"$'\n'; then fail "Carol is offered to delete a branch that holds a reviewer's commit: $(cat "$T/carol.out")"; fi
+dropped carol "${SHA:0:7}" here
+nothing_waits carol
+MAINTAINER=1 maintainer push -q origin ":refs/heads/$BRANCH" 2> /dev/null
+
+# The request merged since Carol's last sync: main holds the note, so there is nothing to take back, and ctx says so
+share carol note "Uploads pause at dawn" "The client uploads nothing before sunrise."
+requested carol promote-uploads-pause-at-dawn "main is protected on this hub's host"
+host_merges "$BRANCH" --squash
+drop carol "${SHA:0:7}" host
+[ "$RC" -eq 2 ] && has "$(cat "$T/carol.out")" "main already holds its changes" && has "$(cat "$T/carol.err")" "nothing was dropped" ||
+  fail "a drop of a merged note ends with status $RC: $(cat "$T/carol.out" "$T/carol.err")"
+nothing_waits carol
+
+# Two decisions wait in one request, and each adds a line to timeline.md. Carol takes back the first: her branch keeps
+# the second alone, and merging it brings nothing of the first to main
+two_decisions() { # two_decisions <title> <slug> <title> <slug>: the host takes no branch at first, so one push sends both
+  : > "$T/branches-closed"; share carol decision "$1" "$1."; share carol decision "$3" "$3."; rm "$T/branches-closed"
+  RC=0; as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
+  requested carol "promote-$(printf '%s' "$2-and-1-more" | cut -c1-32)" "main is protected on this hub's host"
+  FIRST="$(hub rev-parse "$BRANCH~1")" MR="$(sed -n 's/^opened merge request //p' "$T/carol.out")"
+  [ "$(as carol check ctx pending | sed -n 1p)" = "orbit: 2 commits in a request" ] || fail "the fixture does not hold two notes in one request: $(as carol check ctx pending)"
+}
+two_decisions "Zones are fixed" zones-are-fixed "Zones are named" zones-are-named
+shown carol "${FIRST:0:7}" "Zones are fixed." "also takes it out of branch $BRANCH on the host, which keeps 1 other commit"
+dropped carol "${FIRST:0:7}" host
+SHA="$(hub rev-parse -q --verify "$BRANCH")" || fail "ctx deleted a branch that holds another note of Carol's"
+has "$(cat "$T/carol.out")" "took it out of branch $BRANCH on the host, which now ends in ${SHA:0:7} and keeps 1 other commit" || fail "Carol is not told what became of her branch: $(cat "$T/carol.out")"
+[ "$(hub log --format=%s "main..$BRANCH")" = "promote: Zones are named" ] || fail "Carol's branch does not hold the second decision alone: $(hub log --format=%s "main..$BRANCH")"
+listed carol "$(clone carol)" "$SHA" "in merge request $MR until main holds it" "the merge request merging on the host"
+host_merges "$BRANCH"
+if on_hub timeline.md | grep -q "Zones are fixed"; then fail "a line of the note Carol took back reached main: $(on_hub timeline.md)"; fi
+on_hub timeline.md | grep -q "Zones are named" || fail "the note Carol kept did not reach main: $(on_hub timeline.md)"
+nothing_waits carol
+# and with "here", the branch keeps both until ctx next replaces it, which leaves the first out
+two_decisions "Gaps are logged" gaps-are-logged "Gaps are counted" gaps-are-counted
+dropped carol "${FIRST:0:7}" here
+[ "$(hub rev-parse "$BRANCH")" = "$SHA" ] || fail "the answer here changed a branch that holds another note"
+[ "$(as carol check ctx pending | sed -n 1,2p)" = "orbit: 1 commit in a request"$'\n'"  ${SHA:0:7} promote: Gaps are counted" ] || fail "Carol's list does not hold the second note alone: $(as carol check ctx pending)"
+hub_gets_decision "Peers are ranked" peers-are-ranked
+as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
+as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || fail "Carol's push did not refresh her request: $(cat "$T/carol.err")"
+[ "$(hub log --format=%s "main..$BRANCH")" = "promote: Gaps are counted" ] || fail "the refreshed branch holds: $(hub log --format=%s "main..$BRANCH")"
+host_merges "$BRANCH"
+nothing_waits carol
+
+# Notes kept pending. One session committed two, which one ref keeps: the push sends the one Carol did not take back
+host gitlab
+stage carol note "Peers gossip" "Peers tell each other what they hold."; ONE="$(git -C "$WT" rev-parse HEAD)"
+sed 's/Peers gossip/Peers sleep/; s/Peers tell each other what they hold/A peer with no work sleeps/' "$(as carol "$SES" ctx place session)/plan.json" > "$T/plan.json"
+cp "$T/plan.json" "$(as carol "$SES" ctx place session)/plan.json"
+as carol "$SES" ctx place apply --dir "orbit=$WT" > /dev/null; as carol "$SES" ctx-promote commit orbit "$WT" "promote: Peers sleep" > /dev/null
+as carol "$SES" ctx-promote cleanup orbit "$WT" > /dev/null 2>&1
+[ "$(refs carol pending | wc -l | tr -d ' ')" = 1 ] || fail "the fixture does not keep both notes in one ref: $(refs carol pending)"
+shown carol "${ONE:0:7}" "Peers tell each other what they hold." "takes it off this list, and no push sends it"
+if has "$(cat "$T/carol.out")" "${ONE:0:7} host"; then fail "Carol is offered the host for a note that never reached it: $(cat "$T/carol.out")"; fi
+refused carol "${ONE:0:7}" host "waits in no request"
+dropped carol "${ONE:0:7}" here
+[ "$(as carol check ctx pending | sed -n '1p; s/^  [0-9a-f]\{7\} //p')" = "orbit: 1 commit pending"$'\n'"promote: Peers sleep" ] || fail "Carol's list does not hold the second note alone: $(as carol check ctx pending)"
+as carol retry ctx-promote push orbit > /dev/null 2> "$T/carol.err" || fail "Carol's push failed: $(cat "$T/carol.err")"
+has "$(on_hub notes/peers-sleep.md)" "A peer with no work sleeps." || fail "the note Carol kept did not reach main"
+if hub cat-file -e main:notes/peers-gossip.md 2> /dev/null; then fail "the note Carol took back reached main"; fi
+nothing_waits carol
+
+# A commit that a later one builds on cannot go first: the later one would be left without the note it edits
+stage carol note "Peers vote" "Peers vote on a leader."; ONE="$(git -C "$WT" rev-parse HEAD)"
+echo "A vote needs three peers." >> "$WT/notes/peers-vote.md"
+as carol "$SES" git -C "$WT" commit -q -am "promote: Votes need three peers"; TWO="$(git -C "$WT" rev-parse HEAD)"
+as carol "$SES" ctx-promote cleanup orbit "$WT" > /dev/null 2>&1
+shown carol "${ONE:0:7}" "Peers vote on a leader." "${TWO:0:7} promote: Votes need three peers builds on it and waits too: take that one back first"
+refused carol "${ONE:0:7}" here "${TWO:0:7} promote: Votes need three peers builds on it and waits too"
+shown carol "${TWO:0:7}" "notes/peers-vote.md, changed lines:" "+A vote needs three peers."
+dropped carol "${TWO:0:7}" here
+dropped carol "${ONE:0:7}" here
+nothing_waits carol
+
+# Carol kept her own text of a note while its request's branch went away: no push can update that branch, so the note
+# would wait for good. Her drop ends it
+host gitlab gitlab
+share carol note "Uploads use 4 MB chunks" "Uploads are split into 2 MB chunks." "$(on_hub "$CHUNKS" | sed -n 's/^id: //p')"
+requested carol promote-uploads-use-4-mb-chunks "main is protected on this hub's host"
+maintainer fetch -q --prune origin; maintainer reset -q --hard origin/main
+settles "Uploads are split into 16 MB chunks."; maintainer commit -q -am "promote: Uploads use 4 MB chunks"
+MAINTAINER=1 maintainer push -q origin HEAD:main ":refs/heads/$BRANCH" 2> /dev/null
+as carol retry ctx-promote push orbit > /dev/null 2>&1 || true
+QID="$(as carol check ctx pending | sed -n 's/^    clears: ctx-promote resolve orbit \([^ ]*\) .*/\1/p')"
+as carol retry ctx-promote resolve orbit "$QID" top > /dev/null 2>&1 || true
+[ "$(refs carol request | wc -l | tr -d ' ')" = 1 ] || fail "the fixture's note no longer waits: $(as carol check ctx pending)"
+shown carol "${SHA:0:7}" "$CHUNKS, changed lines:" "+Uploads are split into 2 MB chunks."
+dropped carol "${SHA:0:7}" host
+has "$(cat "$T/carol.out")" "branch $BRANCH was already gone from the host" || fail "Carol is not told her branch was gone: $(cat "$T/carol.out")"
+nothing_waits carol
+
+# Dave's checkout is his own, and ctx takes nothing out of it. It shows the text and the commands, and they do it
+as dave pull git -C "$OWN" pull -q --rebase origin main 2> /dev/null
+share dave note "Wakes are logged" "Each wake is one line in the log."
+requested dave promote-wakes-are-logged "main is protected on this hub's host"
+drop dave "${SHA:0:7}" here
+[ "$RC" -eq 2 ] && [ "$(git -C "$OWN" rev-parse HEAD)" = "$SHA" ] || fail "ctx took a commit out of Dave's own checkout (status $RC)"
+drop dave "${SHA:0:7}"
+has "$(cat "$T/dave.out")" "Each wake is one line in the log." || fail "Dave's drop does not show his note: $(cat "$T/dave.out")"
+COMMANDS="$(sed -n 's/^  \(git -C .*\)/\1/p' "$T/dave.out")"
+[ "$(wc -l <<< "$COMMANDS" | tr -d ' ')" = 2 ] || fail "Dave is not told the two commands: $(cat "$T/dave.out")"
+as dave own bash -ec "$COMMANDS" > /dev/null 2>&1 || fail "the commands Dave is told do not run: $COMMANDS"
+if hub rev-parse -q --verify "refs/heads/$BRANCH" > /dev/null; then fail "Dave's branch is still on the host"; fi
+nothing_waits dave
+# With another note of his in the request, the commands take this one out of the branch and leave the other there
+share dave note "Naps are logged" "Each nap is one line in the log."; ONE="$(git -C "$OWN" rev-parse HEAD)"
+MR="$(sed -n 's/^opened merge request //p' "$T/dave.out")"
+share dave note "Dreams are logged" "Each dream is one line in the log."
+drop dave "${ONE:0:7}"
+COMMANDS="$(sed -n 's/^  \(git -C .*\)/\1/p; s/^  \(ctx-promote push .*\)/\1/p' "$T/dave.out")"
+[ "$(wc -l <<< "$COMMANDS" | tr -d ' ')" = 2 ] || fail "Dave is not told the two commands for a request with two notes: $(cat "$T/dave.out")"
+as dave own bash -ec "$COMMANDS" > /dev/null 2> "$T/dave.err" || fail "the commands Dave is told do not run: $COMMANDS: $(cat "$T/dave.err")"
+BRANCH="$(hub for-each-ref --format='%(refname:short)' refs/heads/ctx/dave/)"
+[ "$(hub log --format=%s "main..$BRANCH")" = "promote: Dreams are logged" ] || fail "Dave's branch does not hold the other note alone: $(hub log --format=%s "main..$BRANCH")"
+listed dave "$OWN" "$(hub rev-parse "$BRANCH")" "in merge request $MR until main holds it" "the merge request merging on the host"
 
 echo "OK review path"

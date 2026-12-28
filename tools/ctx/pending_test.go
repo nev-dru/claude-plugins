@@ -183,7 +183,7 @@ func TestWaitingCommitsSayWhyTheyWaitAndWhatClearsIt(t *testing.T) {
 	}
 }
 
-// Requirement: ctx status says why each commit waits and what clears it, under the hub's count.
+// Requirement: ctx status says why each commit waits and what clears it, under the hub's count, and how to take one back.
 func TestStatusTextListsEachWaitingCommitUnderItsHub(t *testing.T) {
 	lines := waitingLines(statusData{Hubs: []hubStatus{{Name: "orbit", Pending: 1, Waiting: []waitingCommit{{
 		Commit: "7e3e9a6", Subject: "promote: Retry budget is 7 attempts", Reason: "refused",
@@ -191,7 +191,8 @@ func TestStatusTextListsEachWaitingCommitUnderItsHub(t *testing.T) {
 		Clears: "ctx-promote push orbit, once the host allows the push"}}}}})
 	want := "orbit: 1 commit pending\n  7e3e9a6 promote: Retry budget is 7 attempts\n" +
 		"    waits: the host refused the push: GitLab: You are not allowed to push code to protected branches on this project.\n" +
-		"    clears: ctx-promote push orbit, once the host allows the push"
+		"    clears: ctx-promote push orbit, once the host allows the push\n" +
+		"  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first"
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Fatalf("status reads:\n%s\nwant:\n%s", got, want)
 	}

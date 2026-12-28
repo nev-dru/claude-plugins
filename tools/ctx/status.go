@@ -284,6 +284,9 @@ func waitingLines(s statusData) []string {
 			out = append(out, h.Name+": "+countOf(h.Unpushed, "commit not pushed", "commits not pushed")+hint)
 		}
 		out = append(out, waitingText(h.Waiting)...)
+		if len(h.Waiting) > 0 {
+			out = append(out, takeBackLine(h.Name))
+		}
 	}
 	return out
 }
