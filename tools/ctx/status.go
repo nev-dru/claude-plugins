@@ -106,7 +106,7 @@ type hubStatus struct {
 	Description string          `json:"description,omitempty"`
 	AppliesTo   []string        `json:"applies_to,omitempty"`
 	Pending     int             `json:"pending,omitempty"`   // managed clones: commits kept under refs/ctx/pending or refs/ctx/request, or only in a session's checkout
-	Unpushed    int             `json:"unpushed,omitempty"`  // commits ahead of upstream (the user's checkout)
+	Unpushed    int             `json:"unpushed,omitempty"`  // commits ahead of upstream (the user's checkout); in a read-only one, those ctx tried to push
 	Requested   int             `json:"requested,omitempty"` // of those, the commits that wait in a request
 	Waiting     []waitingCommit `json:"waiting,omitempty"`   // each pending or unpushed commit: why it waits, what clears it
 }
@@ -207,14 +207,16 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 	s.DefaultHub, _ = defaultHub(hubsList, loadRegistryExtras().DefaultHub)
 	for i := range s.Hubs {
 		for _, h := range hubsList {
-			if h.Name != s.Hubs[i].Name || h.Mode != "editable" || h.Git == "" || !isClone(h.Root()) {
+			if h.Name != s.Hubs[i].Name || !mayHoldWaiting(h) {
 				continue
 			}
 			if h.Path == "" {
 				unpublished, _ := unpublishedCommits(h)
 				s.Hubs[i].Pending = pendingCount(h, h.Root()) + len(unpublished)
-			} else {
+			} else if h.Mode == "editable" {
 				s.Hubs[i].Unpushed = unpushedCount(h)
+			} else {
+				s.Hubs[i].Unpushed = len(keptWaits(h))
 			}
 			if s.Hubs[i].Pending+s.Hubs[i].Unpushed == 0 {
 				continue
@@ -275,7 +277,7 @@ func unpushedCount(h Hub) int {
 func waitingLines(s statusData) []string {
 	var out []string
 	for _, h := range s.Hubs {
-		hint := " (ctx-promote push " + h.Name + ")"
+		hint := " (" + editableFirst(h.Name, h.Mode) + "ctx-promote push " + h.Name + ")"
 		switch {
 		case len(h.Waiting) > 0:
 			out = append(out, waitingHead(h.Name, h.Unpushed > 0, h.Waiting))
@@ -286,7 +288,7 @@ func waitingLines(s statusData) []string {
 		}
 		out = append(out, waitingText(h.Waiting)...)
 		if len(h.Waiting) > 0 {
-			out = append(out, takeBackLine(h.Name))
+			out = append(out, takeBackLine(h.Name, h.Mode))
 		}
 	}
 	return out

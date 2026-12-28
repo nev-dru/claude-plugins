@@ -650,8 +650,7 @@ func dropRequest(h Hub, w waits, id string) {
 
 // requestWait is why a commit in a request waits and what clears it.
 func requestWait(h Hub, rec requestRecord) (reason, why, clears string) {
-	kind, where := requestKind(rec.Host), rec.named()
-	push := "ctx-promote push " + h.Name
+	kind, where, push := requestKind(rec.Host), rec.named(), pushCommand(h)
 	switch {
 	case rec.Merged:
 		return "request-merged", rec.Target + " holds it since its request merged, and your checkout still holds its own copy",

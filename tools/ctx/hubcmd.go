@@ -424,10 +424,6 @@ func refuseWhileWaiting(h Hub) error {
 		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits wait in its checkouts under %s: %w\nor pass --force to delete what waits unseen",
 			h.Name, h.Root(), filepath.Join(localCtxDir(), "promote"), err)
 	}
-	editable := ""
-	if h.Mode != "editable" {
-		editable = "ctx hub set " + h.Name + " mode=editable && "
-	}
 	n := 0
 	var lines []string
 	name := func(c heldCommit) {
@@ -440,7 +436,7 @@ func refuseWhileWaiting(h Hub) error {
 		}
 	}
 	if n > 0 {
-		lines = append(lines, "push first: "+editable+"ctx-promote push "+h.Name)
+		lines = append(lines, "push first: "+pushCommand(h))
 	}
 	for i, c := range unpublished {
 		name(c)
@@ -448,7 +444,7 @@ func refuseWhileWaiting(h Hub) error {
 			continue // one command publishes the whole checkout
 		}
 		lines = append(lines, "the session that wrote this has not pushed yet: finish there, or",
-			"publish first: "+editable+c.publish(h.Name))
+			"publish first: "+editableFirst(h.Name, h.Mode)+c.publish(h.Name))
 	}
 	if n == 0 {
 		return nil
