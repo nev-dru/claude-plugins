@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,19 +64,117 @@ func TestHubRemoveRefusesWhenItCannotTellWhatWaits(t *testing.T) {
 	}
 }
 
-// hubWithAKeptNote adds the editable hub orbit and keeps one commit in its clone under ref, as bin/ctx-promote does when
-// the host refuses a push.
+// Requirement: ctx hub remove also refuses between ctx-promote commit and ctx-promote publish, when no ref holds the
+// note yet and only the session's checkout under ~/.config/ctx/promote has it. It names the commit and the command that
+// publishes it. A checkout with nothing left to publish does not hold the hub. The plugin's tests/test_two_writers.sh
+// runs the command.
+func TestHubRemoveRefusesWhileACheckoutHoldsAnUnpublishedNote(t *testing.T) {
+	const id = "20260309-101500-411"
+	for name, c := range map[string]struct {
+		before func(t *testing.T, clone, checkout, sha string)
+		flags  []string
+		want   func(checkout, sha string) string // what the refusal says; nil when the hub goes
+	}{
+		"not published yet": {want: func(checkout, sha string) string {
+			return "1 commit that the hub does not have:\n  " + sha + " promote: Retry budget is 7 attempts\n" +
+				"the session that wrote this has not pushed yet: finish there, or\npublish first: ctx-promote publish orbit '" + checkout + "' main\nor pass --force"
+		}},
+		"the hub was made read-only meanwhile": {
+			before: func(t *testing.T, _, _, _ string) { hubDo(t, "set", "orbit", "mode=read-only") },
+			want: func(checkout, _ string) string {
+				return "\npublish first: ctx hub set orbit mode=editable && ctx-promote publish orbit '" + checkout + "' main\n"
+			}},
+		// Both refusals offer --force, so the person has to read about both notes before they take the offer.
+		"another note is kept as pending": {
+			before: func(t *testing.T, clone, _, _ string) {
+				keepNote(t, clone, "refs/ctx/pending/orbit/20260309-091200-288", "Uploads resume")
+			},
+			want: func(checkout, sha string) string {
+				return " promote: Uploads resume\npush first: ctx-promote push orbit\n  " + sha + " promote: Retry budget is 7 attempts\n"
+			}},
+		"git cannot read the checkout's commit": {
+			before: func(t *testing.T, clone, _, _ string) {
+				writeFile(t, filepath.Join(clone, ".git", "worktrees", "orbit-"+id, "HEAD"), strings.Repeat("a", 40)+"\n")
+			},
+			want: func(_, _ string) string {
+				return "cannot tell which commits wait in its checkouts under " + filepath.Join(localCtxDir(), "promote") + ": git says fatal: "
+			}},
+		"--force":   {flags: []string{"--force"}},
+		"published": {before: func(t *testing.T, _, checkout, _ string) { gitIn(t, checkout, "push", "-q", "origin", "HEAD:main") }},
+		"in a request": {before: func(t *testing.T, clone, _, sha string) {
+			gitIn(t, clone, "update-ref", "refs/ctx/request/orbit/"+id, sha)
+		}},
+		"nothing committed": {before: func(t *testing.T, _, checkout, _ string) {
+			gitIn(t, checkout, "checkout", "-q", "--detach", "origin/main")
+		}},
+		"the checkout's folder is gone": {before: func(t *testing.T, _, checkout, _ string) {
+			if err := os.RemoveAll(checkout); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clone := orbitClone(t)
+			checkout := filepath.Join(localCtxDir(), "promote", "orbit-"+id)
+			sha := commitNote(t, clone, checkout, "Retry budget is 7 attempts")[:7]
+			// git names the checkout by its real path, and a scratch folder on macOS is behind a symbolic link.
+			checkout, err := filepath.EvalSymlinks(checkout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.before != nil {
+				c.before(t, clone, checkout, sha)
+			}
+			err = hubCommand(append([]string{"remove", "orbit"}, c.flags...))
+			hs, _ := loadHubs()
+			if c.want == nil {
+				if err != nil || dirExists(clone) || findHub(hs, "orbit") != nil {
+					t.Fatalf("the hub is still here: %v", err)
+				}
+				return
+			}
+			if want := c.want(checkout, sha); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("the refusal reads\n%v\nand not\n%s", err, want)
+			}
+			if at, _ := gitCmd(clone, "cat-file", "-t", sha); at != "commit" || findHub(hs, "orbit") == nil {
+				t.Fatalf("the refusal changed the hub: commit %s reads %q", sha, at)
+			}
+		})
+	}
+}
+
+// hubWithAKeptNote adds the editable hub orbit and keeps one commit in its clone under ref.
 func hubWithAKeptNote(t *testing.T, ref string) (clone, sha string) {
 	t.Helper()
+	clone = orbitClone(t)
+	return clone, keepNote(t, clone, ref, "Retry budget is 7 attempts")
+}
+
+// orbitClone adds the editable hub orbit for a person whose home folder has a space in its name, and returns its clone.
+func orbitClone(t *testing.T) string {
+	t.Helper()
 	url, _ := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
-	syncHome(t)
+	t.Setenv("HOME", filepath.Join(t.TempDir(), "carol reyes"))
 	hubDo(t, "add", url, "--name", "orbit", "--editable")
-	clone, work := filepath.Join(hubsDir(), "orbit"), filepath.Join(t.TempDir(), "orbit-20260309-101500-411")
-	gitIn(t, clone, "worktree", "add", "-q", "--detach", work, "origin/main")
-	writeAndCommitAs(t, work, "Carol Reyes", "carol@example.com", "promote: Retry budget is 7 attempts", map[string]string{
-		"decisions/2026-03-09-retry-budget-is-7-attempts.md": retryNote("Retry budget is 7 attempts", "active", "Orbit sync retries a failed upload 7 times, then parks the device.\n")})
-	sha, _ = gitCmd(work, "rev-parse", "HEAD")
+	return filepath.Join(hubsDir(), "orbit")
+}
+
+// commitNote commits a note in a new checkout of the clone, as bin/ctx-promote start and commit do.
+func commitNote(t *testing.T, clone, checkout, title string) (sha string) {
+	t.Helper()
+	gitIn(t, clone, "worktree", "add", "-q", "--detach", checkout, "origin/main")
+	writeAndCommitAs(t, checkout, "Carol Reyes", "carol@example.com", "promote: "+title, map[string]string{
+		"decisions/2026-03-09-" + strings.ReplaceAll(strings.ToLower(title), " ", "-") + ".md": retryNote(title, "active", title+", then the device parks.\n")})
+	sha, _ = gitCmd(checkout, "rev-parse", "HEAD")
+	return sha
+}
+
+// keepNote commits a note and keeps it under ref alone, as bin/ctx-promote does when the host refuses a push.
+func keepNote(t *testing.T, clone, ref, title string) (sha string) {
+	t.Helper()
+	checkout := filepath.Join(t.TempDir(), "orbit-20260309-101500-411")
+	sha = commitNote(t, clone, checkout, title)
 	gitIn(t, clone, "update-ref", ref, sha)
-	gitIn(t, clone, "worktree", "remove", "--force", work)
-	return clone, sha
+	gitIn(t, clone, "worktree", "remove", "--force", checkout)
+	return sha
 }

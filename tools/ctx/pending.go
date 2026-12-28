@@ -14,8 +14,9 @@ import (
 
 // A commit ctx made for a hub waits while the hub's branch does not hold it: under refs/ctx/pending/<hub>/ in a
 // clone ctx manages, under refs/ctx/request/<hub>/ there once it is in a request, or ahead of its upstream in the
-// user's own checkout. This file keeps why each one waits and prints the pending list; settle.go settles the
-// conflicts bin/ctx-promote meets when it replays one, and request.go keeps the requests.
+// user's own checkout. Until its session publishes it or cleans up, only the session's checkout under
+// ~/.config/ctx/promote holds it. This file keeps why each one waits and prints the pending list; settle.go settles
+// the conflicts bin/ctx-promote meets when it replays one, and request.go keeps the requests.
 
 // pendingOut is where ctx pending prints; tests capture it.
 var pendingOut io.Writer = os.Stdout
@@ -96,7 +97,7 @@ func readHeld(h Hub) ([]heldCommit, error) {
 	if h.Path == "" {
 		refs, err := gitCmd(root, "for-each-ref", "--sort=refname", "--format=%(refname)", requestRefs(h.Name), "refs/ctx/pending/"+h.Name+"/")
 		if err != nil {
-			return nil, fmt.Errorf("git says %s", refs)
+			return nil, gitSaid(refs)
 		}
 		if refs == "" {
 			return nil, nil
@@ -120,19 +121,18 @@ func readHeld(h Hub) ([]heldCommit, error) {
 	var out []heldCommit
 	var unread error
 	for _, sp := range spans {
-		log, err := gitCmd(root, "log", "--reverse", "--format=%H%x09%s", sp.commits)
+		commits, err := commitsIn(root, sp.commits)
 		if err != nil {
-			said, _, _ := strings.Cut(log, "\n")
-			unread = fmt.Errorf("git says %s", said)
+			unread = err
 			continue
 		}
-		for _, l := range strings.Split(log, "\n") {
-			sha, subject, ok := strings.Cut(l, "\t")
-			if !ok || seen[sha] || slices.Contains(record.Dropped, sha) {
+		for _, c := range commits {
+			if seen[c.SHA] || slices.Contains(record.Dropped, c.SHA) {
 				continue
 			}
-			seen[sha] = true
-			out = append(out, heldCommit{sha, subject, sp.request})
+			seen[c.SHA] = true
+			c.Request = sp.request
+			out = append(out, c)
 		}
 	}
 	if h.Path == "" {
@@ -148,6 +148,77 @@ func readHeld(h Hub) ([]heldCommit, error) {
 		}
 	}
 	return mine, unread
+}
+
+// commitsIn lists the commits git log reads for revs, oldest first.
+func commitsIn(root string, revs ...string) ([]heldCommit, error) {
+	log, err := gitCmd(root, append([]string{"log", "--reverse", "--format=%H%x09%s"}, revs...)...)
+	if err != nil {
+		return nil, gitSaid(log)
+	}
+	var out []heldCommit
+	for _, l := range strings.Split(log, "\n") {
+		if sha, subject, ok := strings.Cut(l, "\t"); ok {
+			out = append(out, heldCommit{SHA: sha, Subject: subject})
+		}
+	}
+	return out, nil
+}
+
+// gitSaid is the error for a git command that failed, in the line that says why. Warnings can come before it, as when a
+// partial clone first asks the host for what it lacks.
+func gitSaid(out string) error {
+	lines := strings.Split(out, "\n")
+	for _, l := range lines {
+		if strings.HasPrefix(l, "fatal: ") || strings.HasPrefix(l, "error: ") {
+			return fmt.Errorf("git says %s", l)
+		}
+	}
+	return fmt.Errorf("git says %s", lines[0])
+}
+
+// openCheckout is a checkout under ~/.config/ctx/promote with the commits that no ref holds yet, oldest first.
+type openCheckout struct {
+	Dir     string
+	Commits []heldCommit
+}
+
+// openCheckouts lists the checkouts of h's clone in which a session committed a note and has not published it.
+// bin/ctx-promote gives a commit a ref at publish or cleanup, so before that no pending list names it. A commit on any
+// branch of the host does not count, as in bin/ctx-promote's keep_pending.
+func openCheckouts(h Hub) ([]openCheckout, error) {
+	// git prints a worktree's real path, and the person's ~/.config can be a symbolic link.
+	promote, err := filepath.EvalSymlinks(filepath.Join(localCtxDir(), "promote"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	list, err := gitCmd(h.Root(), "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, gitSaid(list)
+	}
+	var out []openCheckout
+	dir := ""
+	for _, l := range strings.Split(list, "\n") {
+		if path, ok := strings.CutPrefix(l, "worktree "); ok {
+			dir = path
+			continue
+		}
+		head, ok := strings.CutPrefix(l, "HEAD ")
+		// git lists a worktree whose folder somebody deleted until the next prune.
+		if !ok || filepath.Dir(dir) != promote || !dirExists(dir) {
+			continue
+		}
+		commits, err := commitsIn(h.Root(), head, "--not", "--remotes", "--glob=refs/ctx/*")
+		if err != nil {
+			return nil, err
+		}
+		if len(commits) > 0 {
+			out = append(out, openCheckout{dir, commits})
+		}
+	}
+	return out, nil
 }
 
 // waitingCommit is one commit of the pending list: why it waits and what clears it.

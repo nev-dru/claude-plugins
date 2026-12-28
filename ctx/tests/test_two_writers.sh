@@ -12,6 +12,7 @@
 #   R13 (hub routing spec) ctx never pulls or rebases a checkout of the user's own
 #   and the scan before a push reads what a person typed into a merge commit of their own
 #   and a note lives in one hub: a row that names two is refused, and everyone who has the note's hub reads one text
+#   and ctx hub remove deletes no note that a session has committed and not pushed: it names the command that pushes it
 # ctx is built from tools/ctx, which needs Go, or is the built binary CTX_BIN names.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -385,5 +386,16 @@ cp "$T/resolved" "$OWN/$NOTE"; as dave merge git -C "$OWN" commit -q -a --amend 
 as dave retry ctx-promote push orbit > "$T/dave.out" 2> "$T/dave.err" || fail "Dave's merge without the typed text failed to push: $(cat "$T/dave.err")"
 [ "$(hub rev-parse main)" = "$(git -C "$OWN" rev-parse HEAD)" ] || fail "Dave's merge is not on the hub"
 [ "$(on_hub "$NOTE")" = "$(cat "$T/resolved")" ] || fail "the note does not hold both lines: $(on_hub "$NOTE")"
+
+# --- Carol removes the hub in one session while another has committed her note and still asks whether to push it. No ref
+# holds the note yet, so the removal stops and names the command that publishes it. She runs that as it was printed.
+stage carol new "" note "Thumbnails wait for wifi" "A device sends thumbnails once it is on wifi."
+RC=0; as carol other ctx hub remove orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
+[ "$RC" -ne 0 ] || fail "the hub went while Carol's note was not pushed: $(cat "$T/carol.out")"
+has "$(cat "$T/carol.err")" "  $(git -C "$WT" rev-parse HEAD | cut -c1-7) promote: Thumbnails wait for wifi" || fail "the refusal does not name Carol's commit: $(cat "$T/carol.err")"
+as carol other bash -c "$(sed -n 's/^publish first: //p' "$T/carol.err")" > "$T/carol.out" 2>&1 || fail "the command the refusal named failed: $(cat "$T/carol.out")"
+has "$(on_hub notes/thumbnails-wait-for-wifi.md)" "A device sends thumbnails once it is on wifi." || fail "Carol's note is not on the hub: $(cat "$T/carol.out")"
+as carol other ctx hub remove orbit > "$T/carol.out" 2>&1 || fail "the hub stays although Carol's note is on it: $(cat "$T/carol.out")"
+[ ! -e "$(clone carol)" ] || fail "the removed hub's folder is still there"
 
 echo "OK two writers"

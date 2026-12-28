@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.3
+
+`ctx hub remove` no longer deletes a note that a session has committed and not pushed yet.
+
+- **Between the commit of a note and its push, `ctx hub remove <name>` refuses.** That is the time in which `/ctx:promote` asks you whether to push, and it lasts when a session ends before its cleanup. The command names the commit and `ctx-promote publish <name> <checkout> main`, which publishes it from any session. Before, it deleted the commit and said only `removed hub <name>`, and `ctx pending` did not list the note.
+- When other notes of the hub wait to be pushed too, one refusal names them all, each with its command.
+- `ctx hub remove <name> --force` still removes the hub, and deletes these commits. The note's file stays in the session's checkout under `~/.config/ctx/promote`.
+
 ## 0.19.2
 
 `ctx hub remove` no longer deletes notes that still wait to reach their hub.

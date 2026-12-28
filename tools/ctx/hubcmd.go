@@ -410,29 +410,50 @@ func hubRemove(args []string) error {
 }
 
 // refuseWhileWaiting is the error that keeps h's folder while commits wait there that the hub does not have: nothing
-// else holds their text. The hub's mode does not matter, because a person can make a hub read-only while a note waits.
-// A commit in a request does not count: the writer's branch on the host holds it.
+// else holds them. The hub's mode does not matter, because a person can make a hub read-only while a note waits.
+// A commit in a request does not count: the writer's branch on the host holds it. The kept commits and the ones a
+// session has not published stand in one refusal, because it offers --force, which deletes both.
 func refuseWhileWaiting(h Hub) error {
 	held, err := readHeld(h)
 	if err != nil {
 		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits there its branch %s lacks: %w\nif the hub has another branch: ctx hub set %s branch=<name>\nor pass --force to delete what waits unseen",
 			h.Name, h.Root(), h.Branch, err, h.Name)
 	}
-	var waiting []string
+	open, err := openCheckouts(h)
+	if err != nil {
+		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits wait in its checkouts under %s: %w\nor pass --force to delete what waits unseen",
+			h.Name, h.Root(), filepath.Join(localCtxDir(), "promote"), err)
+	}
+	editable := ""
+	if h.Mode != "editable" {
+		editable = "ctx hub set " + h.Name + " mode=editable && "
+	}
+	n := 0
+	var lines []string
+	name := func(c heldCommit) {
+		n++
+		lines = append(lines, "  "+c.SHA[:7]+" "+c.Subject)
+	}
 	for _, c := range held {
 		if c.Request == "" {
-			waiting = append(waiting, "  "+c.SHA[:7]+" "+c.Subject)
+			name(c)
 		}
 	}
-	if len(waiting) == 0 {
+	if n > 0 {
+		lines = append(lines, "push first: "+editable+"ctx-promote push "+h.Name)
+	}
+	for _, o := range open {
+		for _, c := range o.Commits {
+			name(c)
+		}
+		lines = append(lines, "the session that wrote this has not pushed yet: finish there, or",
+			"publish first: "+editable+"ctx-promote publish "+h.Name+" "+shellWord(o.Dir)+" main")
+	}
+	if n == 0 {
 		return nil
 	}
-	push := "ctx-promote push " + h.Name
-	if h.Mode != "editable" {
-		push = "ctx hub set " + h.Name + " mode=editable && " + push
-	}
-	return fmt.Errorf("removing hub %s deletes its folder, which holds %s that the hub does not have:\n%s\npush first: %s\nor pass --force to delete what waits", h.Name,
-		countOf(len(waiting), "commit", "commits"), strings.Join(waiting, "\n"), push)
+	return fmt.Errorf("removing hub %s deletes its folder, which holds %s that the hub does not have:\n%s\nor pass --force to delete what waits", h.Name,
+		countOf(n, "commit", "commits"), strings.Join(lines, "\n"))
 }
 
 func hubDraft(args []string) error {
