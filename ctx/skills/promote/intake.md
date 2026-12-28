@@ -4,11 +4,13 @@ Read this before routing any lesson, note, decision or fact. Every piece of cont
 
 ## Decide in this order (first yes wins)
 
+A secret does not decide the home. An item that holds a token, a password or a private key goes through this table by the rest of its words, also when the value is all it holds. Its hub row then shows ⛔, and the user has the value taken out, drops the row or says it is no secret (SKILL.md, step 5).
+
 | # | Ask | If yes → | Where it is written |
 |---|---|---|---|
 | 1 | Is it about the task in progress — a plan, a TODO, what was tried, what is left? | **L7 working state** | Plan file, TODO list, MR/PR description, the ticket. Nothing in ctx. |
 | 2 | Must it *always* or *never* happen, and can a tool enforce it? ("never push to main", "never read .env") | **Enforcement** | Permission deny rule or hook in `.claude/settings.json`; L1 gets at most a one-line pointer to it. |
-| 3 | Is it a secret, a credential, customer data, or restricted information? | **Reject** | Nowhere. Say so. |
+| 3 | Is it customer data or restricted information? | **Reject** | Nowhere. Say so. |
 | 4 | Is it about **one person** (the user), not the team? Then pick the personal home: | | |
 | 4a | …an instruction every session should follow, in every project ("answer concisely", "never use emoji")? | **Global CLAUDE.md** | `~/.claude/CLAUDE.md`. Propose the exact line; the user confirms. Keep it short: it loads in every session. |
 | 4b | …an instruction for this repo only, personal (not for teammates)? | **CLAUDE.local.md** | The repo's `CLAUDE.local.md` (git-ignored). Propose the exact line; the user confirms. |
@@ -74,7 +76,7 @@ Prefer a second occurrence before promoting anything out of L6 or L7: one-off le
 ### Personal layer (`ctx new --local`)
 - **Belongs:** anything about the user that should follow them across projects but is only needed sometimes: preferences, schedule, hobbies, people they work with and how, tools they like, where their projects are (generated), pointers to each project's Claude memory (generated).
 - **Signals:** "remember that I …", "for future reference", "I usually …", "my manager …".
-- **Not here:** team knowledge (→ hub), secrets (→ nowhere), instructions every session must follow (→ global CLAUDE.md).
+- **Not here:** team knowledge (→ hub), a secret's value (→ nowhere; its row shows ⛔), instructions every session must follow (→ global CLAUDE.md).
 - **Example:** `preference` — "Weekends are for trail running; never schedule anything on Saturday mornings."
 
 ### L6 — Claude project memory
