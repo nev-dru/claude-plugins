@@ -1,6 +1,6 @@
 {
   "name": "ctx",
-  "version": "0.18.1",
+  "version": "0.18.2",
   "description": "Team context: search reviewed knowledge entries, promote lessons, and see which team context a session used.",
   "author": { "name": "nev-dru" },
   "license": "MIT",
