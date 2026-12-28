@@ -28,6 +28,7 @@ case "$1 $2" in
   "place session") mkdir -p "$S/sess"; echo "$S/sess" ;;
   "place cleanup") rm -rf "$S/sess" ;;
   "sync --hub") ;;
+  "pending dropped") ;; # no commit was taken back
   *) if [ "$1" = scan ]; then echo "$*" >> "$S/scan.log"; if [ -e "$S/scan-fail" ]; then echo '{"hits":[{"check":"secret"}]}'; exit 1; fi; echo '{"hits":[]}'; else exit 3; fi ;;
 esac
 EOF

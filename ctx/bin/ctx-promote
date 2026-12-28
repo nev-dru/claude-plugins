@@ -21,6 +21,10 @@
 # holds it. `push` rebases a request that no longer merges, on ctx's own branch only and never over a commit
 # someone else added to it.
 #
+# A person can take back a commit that waits: `drop` prints its text and the answers, and drops nothing without one.
+# Only the answer `host` changes the host. It deletes ctx's own branch, which closes the request, or takes the commit
+# out of a branch that holds others, and like `push` it never touches a commit someone else added.
+#
 #   ctx-promote start <hub>                                  → prints the checkout to write into
 #   ctx-promote commit <hub> <checkout> <message>            → scan, validate, stage the manifest's files, commit
 #   ctx-promote publish <hub> <checkout> main                → push to the hub's branch, or open a request for it
@@ -29,6 +33,9 @@
 #   ctx-promote resolve <hub> <id> top|theirs|dispute        → answer a note that changed on both sides, then push:
 #                                                              my edit on top of theirs, keep theirs and drop mine,
 #                                                              or keep theirs and add mine to it as a dispute
+#   ctx-promote drop <hub> <commit>                          → print a waiting commit's text and the answers it takes
+#   ctx-promote drop <hub> <commit> here|host                → take it back: off this computer's list alone, or off
+#                                                              ctx's own branch on the host as well
 #   ctx-promote cleanup <hub> <checkout>                     → keep unpushed work as a pending ref, remove the worktree,
 #                                                              clear the session folder
 set -euo pipefail
@@ -159,22 +166,23 @@ push_once() { # push_once <checkout> <branch>: one push, never forced. PUSHED is
   esac
 }
 
-branch_push() { # branch_push <checkout> <branch> <target> <title> [<held>]: push HEAD to a branch of the writer's own.
+branch_push() { # branch_push <checkout> <branch> <target> <title> [<held> [<from>]]: push HEAD, or <from>, to a branch
+  # of the writer's own; an empty <from> deletes the branch.
   # A title asks GitLab, through git push options, to open the merge request with the push; a host that takes no
   # push options ends the push before it reports on the branch, and gets the same push without them. <held> is
   # the commit the branch holds on the host as ctx left it: the push then replaces that commit and no other
   # (--force-with-lease), so a commit someone else put on the branch is never overwritten. BPUSH is ok, changed
   # (the branch is not as ctx left it), refused or unreachable. WHY holds the words, ANSWER all the host printed.
-  local co="$1" b="$2" target="$3" title="$4" held="${5:-}" line rc=0
+  local co="$1" b="$2" target="$3" title="$4" held="${5:-}" from="${6-HEAD}" line rc=0
   local opts=() lease=()
   BPUSH=ok WHY="" ANSWER=""
   [ -z "$held" ] || lease=("--force-with-lease=refs/heads/$b:$held")
   if [ -n "$title" ] && [ "$HOST" != github ]; then
     opts=(-o merge_request.create -o "merge_request.target=$target" -o "merge_request.title=$title" -o merge_request.remove_source_branch)
   fi
-  ANSWER="$(git -C "$co" push --porcelain ${lease[@]+"${lease[@]}"} ${opts[@]+"${opts[@]}"} origin "HEAD:refs/heads/$b" 2>&1)" || rc=$?
+  ANSWER="$(git -C "$co" push --porcelain ${lease[@]+"${lease[@]}"} ${opts[@]+"${opts[@]}"} origin "$from:refs/heads/$b" 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ] && [ -n "$title" ] && [ "$HOST" != github ] && ! printf '%s\n' "$ANSWER" | grep -q $'^!\t'; then
-    rc=0; ANSWER="$(git -C "$co" push --porcelain ${lease[@]+"${lease[@]}"} origin "HEAD:refs/heads/$b" 2>&1)" || rc=$?
+    rc=0; ANSWER="$(git -C "$co" push --porcelain ${lease[@]+"${lease[@]}"} origin "$from:refs/heads/$b" 2>&1)" || rc=$?
   fi
   [ "$rc" -ne 0 ] || return 0
   line="$(printf '%s\n' "$ANSWER" | grep -m1 $'^!\t' || true)"
@@ -188,10 +196,22 @@ branch_push() { # branch_push <checkout> <branch> <target> <title> [<held>]: pus
   esac
 }
 
+gone() { # gone <repository> <branch>: the host answers, and it has no such branch
+  local rc=0
+  git -C "$1" ls-remote --exit-code origin "refs/heads/$2" > /dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 2 ]
+}
+
+taken_back() { # taken_back <hub>: TAKEN is the commits the user took back that share a ref with others, for replay to
+  # leave out. Status 1 when ctx cannot say which they are: nothing may be replayed then.
+  TAKEN=" $(ctx pending dropped --hub "$1" | tr '\n' ' ')" || { WHY="could not read which commits were taken back"; return 1; }
+}
+
 replay() { # replay <hub> <worktree> <tip>…: the worktree sits on the hub's branch; cherry-pick each tip's commits onto
-  # it, oldest first. A conflict goes to ctx pending settle, which merges an append file itself and applies the
-  # answers the user gave. A tip with a question still open is taken out again whole: STOPPED names it, ASK holds
-  # the question, and the tips after it are not tried, because they may build on it. DONE lists the tips replayed.
+  # it, oldest first and without the ones in TAKEN. A conflict goes to ctx pending settle, which merges an append
+  # file itself and applies the answers the user gave. A tip with a question still open is taken out again whole:
+  # STOPPED names it, ASK holds the question, and the tips after it are not tried, because they may build on it.
+  # DONE lists the tips replayed.
   # SETTLED is set when a conflict was settled, so the replayed commits differ from the tips by more than their
   # base.
   local hub="$1" wt="$2" br tip c before rc seen=" "; shift 2; br="$(field "$hub" branch)"
@@ -199,7 +219,7 @@ replay() { # replay <hub> <worktree> <tip>…: the worktree sits on the hub's br
   for tip in "$@"; do
     before="$(git -C "$wt" rev-parse HEAD)"
     for c in $(git -C "$wt" rev-list --reverse "origin/$br..$tip"); do
-      case "$seen" in *" $c "*) continue ;; esac # two pending refs can share commits
+      case "$seen$TAKEN" in *" $c "*) continue ;; esac # two pending refs can share commits
       seen="$seen$c "
       git -C "$wt" cherry-pick "$c" > /dev/null 2>&1 && continue
       if [ -n "$(git -C "$wt" ls-files -u)" ]; then
@@ -229,10 +249,11 @@ land() { # land <hub> <worktree> <tip>…: put the tips' commits on the hub's br
   # worktree holding the commits for a branch of the writer's own.
   local hub="$1" wt="$2" br base out n=0; shift 2; br="$(field "$hub" branch)"
   DONE=" " STOPPED="" ASK="" WHY="" LANDED=error
+  taken_back "$hub" || return 1
   while :; do
     out="$(git -C "$wt" fetch -q origin "$br" 2>&1)" || { ended "$out"; LANDED="$ENDED"; return 1; }
     base="$(git -C "$wt" rev-parse "origin/$br")"
-    if [ $# -eq 1 ] && git -C "$wt" merge-base --is-ancestor "$base" "$1"; then # already on top of the branch
+    if [ $# -eq 1 ] && [ "$TAKEN" = " " ] && git -C "$wt" merge-base --is-ancestor "$base" "$1"; then # already on top of the branch
       git -C "$wt" checkout -q --detach "$1" || { WHY="could not check out $1"; LANDED=error; return 1; }
       DONE=" $1 " STOPPED="" ASK=""
     else
@@ -297,7 +318,7 @@ held() { # held <hub>: say why a managed clone's commits were not pushed, record
 own_request() { # own_request <hub> <checkout> <why>: the hub takes no direct push. Push the checkout's unpushed
   # commits to the one branch of the writer's own that this checkout has, which every later push updates, open a
   # request for it and say what happened.
-  local hub="$1" co="$2" reason="$3" br name branch title held rc=0; br="$(field "$hub" branch)"
+  local hub="$1" co="$2" reason="$3" br name branch title held; br="$(field "$hub" branch)"
   # The host may have merged the request since the last sync: without a look its commits would open a second one.
   # Only the copy of the host's branch moves, never the checkout.
   git -C "$co" fetch -q origin "$br" 2> /dev/null && ctx pending request sweep --hub "$hub" || true
@@ -305,8 +326,7 @@ own_request() { # own_request <hub> <checkout> <why>: the hub takes no direct pu
   IFS=$'\t' read -r branch title held <<< "$name"
   branch_push "$co" "$branch" "$br" "$title" "$held"
   if [ "$BPUSH" = changed ] && [ -n "$held" ]; then
-    git -C "$co" ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 || rc=$?
-    if [ "$rc" -eq 2 ]; then # the branch is gone from the host, as after its request was merged or closed: start anew
+    if gone "$co" "$branch"; then # as after its request was merged or closed: start anew
       ctx pending request forget --hub "$hub" --id own
       name="$(ctx pending request name --hub "$hub" --dir "$co" --id own)" || die "nothing was pushed for $hub"
       IFS=$'\t' read -r branch title held <<< "$name"
@@ -373,6 +393,7 @@ refresh_requests() { # refresh_requests <hub>: bring this writer's requests in a
   out="$(ctx pending request sweep --hub "$hub")" || UNDONE=1
   if [ -n "$out" ]; then printf '%s\n' "$out"; SAID=1; fi
   list="$(ctx pending request list --hub "$hub")"
+  taken_back "$hub" || { echo "ctx-promote: $WHY; the requests of $hub stay as they are" >&2; SAID=1 UNDONE=1; return 0; }
   mkdir -p "$PROMOTE"
   while IFS=$'\t' read -r id b tip state <&3; do
     [ -n "$id" ] || continue
@@ -443,6 +464,46 @@ send_pending() { # send_pending <hub>: bring a managed clone's requests up to da
   [ -z "$REQ_ASK" ] || { ASK="$REQ_ASK"; asks "$hub"; }
   [ "$LANDED" = pushed ] || [ "$REQUESTED" = yes ] || echo "nothing to push for $hub: $br already holds every pending change"
   [ -z "$UNDONE" ] || exit 2
+}
+
+drop_on_host() { # drop_on_host <hub> <commit>: take a commit that waits in a request off ctx's own branch on the host,
+  # then off the list. Alone there, the branch is deleted. Beside others, the branch is replaced by one without it, on
+  # the base it had, so that only this commit changes. Either happens only while the branch is as ctx left it, and
+  # nothing is dropped when it could not be done.
+  local hub="$1" r br out full b tip others wt="" how=deleted why=""; r="$(field "$hub" root)"; br="$(field "$hub" branch)"
+  local here="nothing was dropped (ctx-promote drop $hub $2 here takes it off your list alone)"
+  # The host may have merged the request since the last sync, and there is nothing left to take back then.
+  if ! out="$(git -C "$r" fetch -q origin "$br" 2>&1)"; then
+    ended "$out"
+    if [ "$ENDED" = refused ]; then die "the host refused ($WHY); $here"; fi
+    die "could not reach the hub ($WHY); $here"
+  fi
+  ctx pending request sweep --hub "$hub" || die "nothing was dropped"
+  out="$(ctx pending drop --hub "$hub" "$2" branch)" || die "nothing was dropped"
+  IFS=$'\t' read -r full b tip others <<< "$out"
+  if [ "$others" = 0 ]; then
+    branch_push "$r" "$b" "$br" "" "$tip" ""
+  else
+    how=replaced BPUSH=stopped
+    taken_back "$hub" || die "$WHY; nothing was dropped"
+    TAKEN="$TAKEN$full "
+    mkdir -p "$PROMOTE"; wt="$PROMOTE/$hub-drop-$(date +%Y%m%d-%H%M%S)-$$"
+    git -C "$r" worktree add -q --detach "$wt" "$(git -C "$r" merge-base "origin/$br" "$tip")"
+    if ! replay "$hub" "$wt" "$tip" || [ -n "$STOPPED" ]; then why="could not put the other commits of branch $b together without it"
+    elif ! scan "$hub" "$wt" --range "$wt"; then why="the scan found problems (above) in the other commits of branch $b"
+    else branch_push "$wt" "$b" "$br" "" "$tip"; fi
+  fi
+  if [ "$BPUSH" = changed ] && gone "$r" "$b"; then BPUSH=ok how=gone; fi
+  case "$BPUSH" in
+    ok) ctx pending drop --hub "$hub" "$full" host --why "$how" --dir "$wt" || BPUSH=unrecorded ;;
+    stopped) ;;
+    changed) why="branch $b is not as ctx left it on the host, so ctx did not touch it" ;;
+    refused) why="the host refused the change to branch $b ($WHY)" ;;
+    *) why="could not reach the hub ($WHY)" ;;
+  esac
+  if [ -n "$wt" ]; then git -C "$r" worktree remove --force "$wt"; git -C "$r" worktree prune; fi
+  [ "$BPUSH" != unrecorded ] || die "it is off branch $b on the host, but ctx still lists it: run ctx-promote drop $hub $2 here"
+  [ -z "$why" ] || die "$why; $here"
 }
 
 cmd="${1:-}"; shift || true
@@ -522,6 +583,17 @@ case "$cmd" in
     lock "$HUB"
     ctx pending answer --hub "$HUB" "$2" "$3" || die "no answer recorded for $HUB (ctx pending --hub $HUB lists the open questions)"
     send_pending "$HUB" ;;
+  drop)
+    [ $# -eq 2 ] || [ $# -eq 3 ] || die "usage: ctx-promote drop <hub> <commit> [here|host]"
+    HUB="$(hubname "$1")"
+    [[ "$2" =~ ^[0-9a-f]{7,40}$ ]] || die "bad commit: $2 (ctx pending --hub $HUB lists them)"
+    if [ $# -eq 2 ]; then ctx pending drop --hub "$HUB" "$2" || exit 2; exit 0; fi
+    managed "$HUB" || die "hub $HUB is a folder you work in yourself, and ctx never takes a commit out of it (ctx-promote drop $HUB $2 prints the command that does)"
+    case "$3" in
+      here) lock "$HUB"; ctx pending drop --hub "$HUB" "$2" here || die "nothing was dropped" ;;
+      host) lock "$HUB"; drop_on_host "$HUB" "$2" ;;
+      *) die "the answer is here or host, got: $3" ;;
+    esac ;;
   cleanup)
     [ $# -eq 2 ] || die "usage: ctx-promote cleanup <hub> <checkout>"
     HUB="$(hubname "$1")"
@@ -534,5 +606,5 @@ case "$cmd" in
       check_co "$HUB" "$2" >/dev/null
     fi
     ctx place cleanup ;;
-  *) die "usage: ctx-promote start | commit | publish | push | resolve | cleanup (see the header of this script)" ;;
+  *) die "usage: ctx-promote start | commit | publish | push | resolve | drop | cleanup (see the header of this script)" ;;
 esac

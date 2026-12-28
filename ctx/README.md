@@ -198,7 +198,25 @@ When the hub changed so that your request no longer merges, `ctx pending` says s
 
 Noticing a squash merge or a request that no longer merges without a push needs git 2.38 or later. With an older git, `ctx-promote push <hub>` finds both.
 
-A request that is closed without merging stays listed: ctx cannot tell that from one still waiting.
+A request that is closed without merging stays listed: ctx cannot tell that from one still waiting. Take the note back when you see that its request was closed.
+
+## Taking back a note that waits
+
+Until a note is on the hub's branch, you can take it back. This is also how a note leaves the list when its request was closed, or when its branch is gone from the host.
+
+`ctx-promote drop <hub> <commit>` prints the note's text, why it waits and the answers it takes. It changes nothing. `ctx pending` shows the commit. Then give one of the answers it printed:
+
+| Answer | What ctx does |
+|---|---|
+| `ctx-promote drop <hub> <commit> here` | Takes the note off your list, and no push sends it. Nothing changes on the host: a request that is open stays open, and merging it still puts the note on the hub. When your other notes wait in the same request, the note leaves the branch the next time ctx updates that branch for them. |
+| `ctx-promote drop <hub> <commit> host` | Takes the note off your list, and off your branch on the host too. ctx deletes the branch, and GitLab and GitHub then close its request. When your other notes wait in the same request, the branch and the request stay, without this note. |
+
+- **A closed request still shows the note's text** to everyone who can read the repository. Ask the host's administrator when the text itself has to go.
+- `host` changes a branch only while it is as ctx left it. When a reviewer added a commit to it, ctx leaves the branch alone, drops nothing and says so; `here` still takes the note off your list.
+- When the host refuses the change or cannot be reached, nothing is dropped.
+- When a later note of yours that also waits edits the same file, take that one back first.
+- ctx has no undo for this. The answer prints a `git show` command that reads the text until git clears out the hub's folder; copy the text first if you may want it.
+- In a hub folder you work in yourself, ctx never removes a commit. `ctx-promote drop <hub> <commit>` prints the text and the git commands that take it out, for you to run.
 
 ## Who wrote a note, and text nobody can see
 

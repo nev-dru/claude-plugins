@@ -32,6 +32,7 @@ type waits struct {
 	Commits  map[string]waitRecord    `json:"commits"`            // full commit id → why it waits
 	Answers  map[string]string        `json:"answers,omitempty"`  // conflict id → top | theirs | dispute
 	Requests map[string]requestRecord `json:"requests,omitempty"` // request id → the writer's branch and its request
+	Dropped  []string                 `json:"dropped,omitempty"`  // full ids of commits the person took back while others share their ref
 }
 
 func waitsPath(hub string) string { return filepath.Join(hubsDir(), hub+".waits.json") }
@@ -56,7 +57,7 @@ func loadWaits(hub string) waits {
 // saveWaits writes the file with mode 0600, because a conflict holds note text, and removes it once empty.
 func saveWaits(hub string, w waits) error {
 	p := waitsPath(hub)
-	if len(w.Commits) == 0 && len(w.Answers) == 0 && len(w.Requests) == 0 {
+	if len(w.Commits) == 0 && len(w.Answers) == 0 && len(w.Requests) == 0 && len(w.Dropped) == 0 {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -79,10 +80,11 @@ func saveWaits(hub string, w waits) error {
 // heldCommit is one commit the hub's branch does not hold yet. Request names the request it waits in, if any.
 type heldCommit struct{ SHA, Subject, Request string }
 
-// heldCommits lists the commits made for h that its branch does not hold yet: the ones in a request first, then
-// the pending ones, each group oldest first.
+// heldCommits lists the commits made for h that its branch does not hold yet, less the ones the person took back: the
+// ones in a request first, then the pending ones, each group oldest first.
 func heldCommits(h Hub) []heldCommit {
 	root := h.Root()
+	record := loadWaits(h.Name)
 	type span struct{ commits, request string }
 	var spans []span
 	if h.Path == "" {
@@ -100,7 +102,7 @@ func heldCommits(h Hub) []heldCommit {
 		}
 		spans = append(spans, pending...)
 	} else {
-		if rec, ok := loadWaits(h.Name).Requests[ownRequest]; ok {
+		if rec, ok := record.Requests[ownRequest]; ok {
 			spans = append(spans, span{"origin/" + h.Branch + ".." + rec.Tip, ownRequest})
 		}
 		spans = append(spans, span{ownAhead(h), ""})
@@ -114,7 +116,7 @@ func heldCommits(h Hub) []heldCommit {
 		}
 		for _, l := range strings.Split(log, "\n") {
 			sha, subject, ok := strings.Cut(l, "\t")
-			if !ok || seen[sha] {
+			if !ok || seen[sha] || slices.Contains(record.Dropped, sha) {
 				continue
 			}
 			seen[sha] = true
@@ -223,6 +225,12 @@ func waitingHead(hub string, own bool, ws []waitingCommit) string {
 	return hub + ": " + countOf(len(ws), "commit pending", "commits pending")
 }
 
+// takeBackLine ends a hub's part of the pending list. A request closed without merging looks to git like one that still
+// waits, so only the person can say that a note there is over.
+func takeBackLine(hub string) string {
+	return "  no longer wanted, or its request was closed: ctx-promote drop " + hub + " <commit>, which shows its text first"
+}
+
 // waitingText is the pending list as ctx status and ctx pending print it under a hub's line.
 func waitingText(ws []waitingCommit) []string {
 	var out []string
@@ -255,6 +263,7 @@ func noteWait(h Hub, reason, detail string) error {
 		}
 	}
 	w.Commits = keep
+	forgetDropped(h, &w)
 	if len(held) == 0 {
 		w.Answers = map[string]string{}
 	}
@@ -284,8 +293,9 @@ const pendingUsage = "usage: ctx pending [--hub H] [--json]"
 // pendingCommand is `ctx pending [--hub H] [--json]`, the pending list, and the steps bin/ctx-promote runs:
 // refusal --words W (exit 0 and gitlab, github or other when a host's words say the branch is protected), and,
 // while it holds the hub's lock, settle --hub H --dir WORKTREE (exit 3 when a conflict needs the person's
-// answer, printed as JSON), note --hub H [--reason R --detail D], answer --hub H ID top|theirs|dispute and
-// request <step> --hub H (requestCommand).
+// answer, printed as JSON), note --hub H [--reason R --detail D], answer --hub H ID top|theirs|dispute,
+// request <step> --hub H (requestCommand), drop --hub H COMMIT (dropCommand) and dropped --hub H, the commits no replay
+// may send because the person took them back.
 func pendingCommand(args []string) (int, error) {
 	sub := "list"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -344,6 +354,7 @@ func pendingCommand(args []string) (int, error) {
 				continue
 			}
 			text = append(append(text, waitingHead(h.Name, h.Path != "", ws)), waitingText(ws)...)
+			text = append(text, takeBackLine(h.Name))
 			for _, w := range ws {
 				w.Hub = h.Name
 				all = append(all, w)
@@ -398,6 +409,18 @@ func pendingCommand(args []string) (int, error) {
 			a.Answer = string(answer)
 		}
 		return requestCommand(hubs[0], pos[0], a, time.Now())
+	case "drop":
+		lines, err := dropCommand(hubs[0], pos, *why, *dir)
+		if err != nil {
+			return 1, err
+		}
+		fmt.Fprintln(pendingOut, strings.Join(lines, "\n"))
+		return 0, nil
+	case "dropped":
+		for _, sha := range loadWaits(hubs[0].Name).Dropped {
+			fmt.Fprintln(pendingOut, sha)
+		}
+		return 0, nil
 	case "answer":
 		if len(pos) != 2 {
 			return 2, fmt.Errorf("usage: ctx pending answer --hub H ID top|theirs|dispute")

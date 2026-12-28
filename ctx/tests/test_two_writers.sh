@@ -119,10 +119,11 @@ nothing_pending() { # nothing_pending <person>
   [ -z "$(pending_refs "$1")" ] || fail "$1 still holds a pending commit: $(pending_refs "$1")"
   [ "$(as "$1" check ctx pending)" = "nothing pending" ] || fail "$1's pending list is not empty: $(as "$1" check ctx pending)"
 }
+TAKE_BACK="  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first"
 waiting() { # waiting <person> <why> <clears>: both ctx pending and ctx status show that person's one waiting commit so
   local ref sha subject want
   ref="$(pending_refs "$1")"; sha="$(git -C "$(clone "$1")" rev-parse "$ref")"; subject="$(git -C "$(clone "$1")" log -1 --format=%s "$ref")"
-  want="orbit: 1 commit pending"$'\n'"  ${sha:0:7} $subject"$'\n'"    waits: $2"$'\n'"    clears: $3"
+  want="orbit: 1 commit pending"$'\n'"  ${sha:0:7} $subject"$'\n'"    waits: $2"$'\n'"    clears: $3"$'\n'"$TAKE_BACK"
   [ "$(as "$1" check ctx pending)" = "$want" ] || fail "$1's pending list reads: $(as "$1" check ctx pending)"
   has "$(as "$1" check ctx status)" "$want" || fail "$1's status does not say why the commit waits: $(as "$1" check ctx status)"
 }
@@ -348,7 +349,7 @@ publish dave "$DSES" "$DWT"
 [ "$RC" -eq 2 ] || fail "Dave's push onto a moved branch must fail with status 2, got $RC: $(cat "$T/dave.err")"
 has "$(cat "$T/dave.err")" "pull there yourself" || fail "Dave is not told to pull: $(cat "$T/dave.err")"
 [ "$(git -C "$T/dave/work/orbit" rev-parse HEAD)" = "$DAVE" ] || fail "ctx moved the commit in Dave's own checkout"
-WANT="orbit: 1 commit not pushed"$'\n'"  ${DAVE:0:7} promote: Uploads resume after sleep"$'\n'"    waits: the hub's branch moved, and ctx never pulls a checkout of your own"$'\n'"    clears: git pull in $T/dave/work/orbit, then ctx-promote push orbit"
+WANT="orbit: 1 commit not pushed"$'\n'"  ${DAVE:0:7} promote: Uploads resume after sleep"$'\n'"    waits: the hub's branch moved, and ctx never pulls a checkout of your own"$'\n'"    clears: git pull in $T/dave/work/orbit, then ctx-promote push orbit"$'\n'"$TAKE_BACK"
 [ "$(as dave check ctx pending)" = "$WANT" ] || fail "Dave's pending list reads: $(as dave check ctx pending)"
 has "$(as dave check ctx status)" "$WANT" || fail "Dave's status does not say why the commit waits: $(as dave check ctx status)"
 as dave pull git -C "$T/dave/work/orbit" pull -q --rebase origin main

@@ -1,6 +1,6 @@
 ---
 name: promote
-description: Review this session for durable lessons and corrections (no argument), or file one piece of context (with an argument). Routes each one to the right place — a hub (the team hub, a project hub, a topic hub or the personal hub), repo docs, or the CLAUDE.md files — and publishes confirmed hub notes. Use when the user says "add this to my project context", "save this to <hub>", "remember this for the team", or asks to promote, file or record something.
+description: Review this session for durable lessons and corrections (no argument), or file one piece of context (with an argument). Routes each one to the right place — a hub (the team hub, a project hub, a topic hub or the personal hub), repo docs, or the CLAUDE.md files — and publishes confirmed hub notes. Also takes back a note that still waits to reach its hub. Use when the user says "add this to my project context", "save this to <hub>", "remember this for the team", "take that note back", or asks to promote, file, record or withdraw something.
 allowed-tools: Bash(ctx *) Bash(ctx-promote *) Bash(date *) Read Edit(~/.config/ctx/**) Write(~/.config/ctx/**) Edit(./docs/**) Write(./docs/**) Edit(./AGENTS.md)
 ---
 The user is here: they pick the rows and confirm what is shared.
@@ -16,10 +16,21 @@ ctx-promote publish <hub> <checkout> main            # push; when a teammate pus
 ctx-promote resolve <hub> <id> top|theirs|dispute    # the user's answer when publish or push stops with status 3 (step 7)
 ctx-promote cleanup <hub> <checkout>                 # always, per hub started, also when you stop early
 ctx pending [--hub <hub>] [--json]                   # every commit not on its hub yet: why it waits, what clears it
+ctx-promote drop <hub> <commit>                      # a waiting commit's text and the answers that take it back; changes nothing
+ctx-promote drop <hub> <commit> here|host            # the user's answer (see "Take back a note")
 ```
 
 ## With an argument: file one item
 `/ctx:promote <what>` — one candidate: route it (step 4), then step 5 with a one-row list (or the other destination step 4 names).
+
+## Take back a note that waits
+When the user no longer wants a note that is not on its hub yet, or its request was closed without merging:
+1. `ctx pending` shows the commit. When more than one could be meant, ask which.
+2. `ctx-promote drop <hub> <commit>` changes nothing. Show the user its output as printed: the whole text, why it waits, and each answer with what it does.
+3. Ask which answer they want, `here` or `host`, or to keep the note. Offer only the answers it printed. Only the user's own words after they saw the text are an answer: never pick one for them, also when they already asked to drop the note. `host` deletes or changes a branch on the host, so it needs their yes to that.
+4. Run the answer and tell them the lines it prints. When it says that nothing was dropped, tell them why and ask again.
+
+For a hub folder the user works in, the command prints git commands in place of answers: run them only on the user's yes. A note already on the hub is not taken back here: file a `supersede` or a `dispute` row (step 8).
 
 ## Without an argument: review this session
 1. List what this session used: `ctx report --session current`. Note entries marked suspect or wrong, and the zero-result searches (missing entries).

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.19.0
+
+You can take back a note that waits to reach its hub, also one whose request was closed without merging.
+
+- **`ctx-promote drop <hub> <commit>` prints the note's text, why it waits and the answers it takes, and changes nothing.** Before, a note you no longer wanted stayed on the lists of `ctx pending` and `ctx status`, and the next push could send it.
+- `ctx-promote drop <hub> <commit> here` takes it off your list and leaves the host as it is. A request that is still open stays open, and merging it still puts the note on the hub.
+- `ctx-promote drop <hub> <commit> host` also takes it off your branch on the host. ctx deletes the branch, which closes the request. When other notes of yours wait in the same request, only this one leaves it.
+- ctx leaves a branch alone when a reviewer added a commit to it. When the host refuses or cannot be reached, nothing is dropped.
+- A closed request still shows the text to everyone who can read the repository.
+- In a hub folder you work in yourself, ctx prints the git commands that take the commit out, and does not run them.
+- `ctx pending` and `ctx status` name the command under each hub with waiting notes, and `/ctx:promote` takes a note back when you ask for it.
+
 ## 0.18.2
 
 A key or token in a note is caught also when a comma, a full stop or a closing bracket follows it.
