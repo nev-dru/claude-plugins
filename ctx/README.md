@@ -233,6 +233,9 @@ Some characters draw nothing on a screen and can still carry text to a model: ze
 - `/ctx:search` — the search loop (`ctx search` → `ctx get` → section), with the rule to flag false entries with evidence.
 - `/ctx:promote <lesson>` — route one lesson; a hub entry is committed and pushed straight to main (undo with `git revert`), or put in a request where the hub takes no direct push.
 - `/ctx:promote` (no argument) — review this session: lists what was used, proposes every durable lesson (no count limit; duplicates become updates), grouped by destination for you to pick, turns suspect/wrong flags into `disputed` corrections; after you confirm, commits and pushes to main, or opens a request where the hub takes no direct push. Empty is a valid result.
+  - A note that holds a token or a key stays in the list, marked ⛔, and nothing of it is filed until you answer: `redact N` files the note without the secret, `drop N` leaves the note out, and `allow N <reason>` files it as it is when the scan took something for a secret by mistake. The reason goes into the commit.
+  - `(no match, default)` marks a personal note that goes to your default hub because no other hub fits it. `N → hub` moves it.
+  - After each reply, a line that starts with `Skipped:` names the rows the reply left out and what takes each one.
 
 ## CLI (on the Bash PATH inside Claude Code)
 

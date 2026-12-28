@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.1
+
+`/ctx:promote` shows every note it found in one list, also a note that holds a secret.
+
+- **A note that holds a token or a key stays in the list, marked ⛔, and you decide.** `redact N` files it without the secret, `drop N` leaves it out, and `allow N <reason>` files it as it is when the scan was wrong. Before, the session left such a note out of the list or took the secret out by itself, so those replies had no row to answer.
+- A password in plain words, which no scan rule knows, is taken out before the note is filed. Its row says `⚠ secret taken out`.
+- A personal note that goes to your default hub because no other hub fits now says `(no match, default)`.
+- The rows a reply leaves out come back on one line that starts with `Skipped:`, each with the replies that take it.
+- When you drop every row, the session folder is cleared too. It holds the text of each note, and a secret in it could stay on your disk for a week.
+
 ## 0.19.0
 
 You can take back a note that waits to reach its hub, also one whose request was closed without merging.
