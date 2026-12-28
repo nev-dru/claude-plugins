@@ -287,7 +287,7 @@ func TestApplyAnswersForEveryRow(t *testing.T) {
 	}
 }
 
-// A row can write several files: here the replacement, its timeline line and the note it replaces, in another hub.
+// A row can write several files: here the replacement, and the note it replaces in another hub.
 func TestApplyIsAllOrNothingPerRow(t *testing.T) {
 	fx := newApplyFx(t)
 	fx.apply(t, PlanRow{Key: "1", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Retry budget", "Seven.")}})
