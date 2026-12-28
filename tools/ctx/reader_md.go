@@ -199,7 +199,7 @@ func readMarkdownHub(h Hub, spec *HubSpec) readResult {
 			}
 			rel, _ := filepath.Rel(base, p)
 			n := Note{Hub: h.Name, ID: filepath.ToSlash(rel), Adopted: true, Path: p, Body: body, Scope: h.Name}
-			if id := str(fm["id"]); id != "" { // a frontmatter id is the key in every format (linked copies share it)
+			if id := str(fm["id"]); id != "" { // a frontmatter id is the key in every format
 				n.ID, n.Adopted = id, false
 			}
 			n.Kind = str(fm["kind"])
@@ -219,7 +219,6 @@ func readMarkdownHub(h Hub, spec *HubSpec) readResult {
 			}
 			n.AppliesTo, n.Labels, n.Sources = stringList(fm["applies_to"]), labelsOf(fm["labels"]), stringList(fm["sources"])
 			n.ContentHash, n.StaleDays = hashBody(body), spec.staleDays(n.Kind)
-			n.Copy = str(fm["copy"])
 			if seen[n.Key()] {
 				res.Skipped = append(res.Skipped, p+" (duplicate id "+n.ID+")")
 				continue

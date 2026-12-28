@@ -11,6 +11,7 @@
 #   R4  ctx status and ctx pending say why each commit waits and what clears it
 #   R13 (hub routing spec) ctx never pulls or rebases a checkout of the user's own
 #   and the scan before a push reads what a person typed into a merge commit of their own
+#   and a note lives in one hub: a row that names two is refused, and everyone who has the note's hub reads one text
 # ctx is built from tools/ctx, which needs Go, or is the built binary CTX_BIN names.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -312,6 +313,27 @@ has "$(on_hub decisions/2026-03-09-token-lifetime-is-24-hours-2.md)" "Refresh to
 on_hub timeline.md | grep -qxF -- "- 2026-03-09 [[2026-03-09-token-lifetime-is-24-hours]] Token lifetime is 24 hours" || fail "timeline.md lost Alice's line"
 on_hub timeline.md | grep -qxF -- "- 2026-03-09 [[2026-03-09-token-lifetime-is-24-hours-2]] Token lifetime is 24 hours" || fail "Bob's timeline line does not point at his file: $(on_hub timeline.md)"
 nothing_pending bob
+
+# --- a note lives in one hub, because the second of two goes stale. A row for two hubs is refused and leaves nothing
+# behind. In one hub, Bob finds Alice's note, and she reads what he makes of it.
+two="$(as alice two ctx place session)"; WT="$(as alice two ctx-promote start orbit)"
+TITLE="Retry budget is seven attempts" SEVEN="Sync clients stop after seven attempts and report the failure to the caller."
+printf '[{"key":"3","op":"new","origin":"conversation","copies":[{"hub":"orbit","kind":"note","title":"%s","body":"%s"},{"hub":"personal","kind":"note","title":"%s","body":"%s","fields":{"summary":"The retry budget."}}],"picked":true}]\n' \
+  "$TITLE" "$SEVEN" "$TITLE" "$SEVEN" > "$two/plan.json"
+RC=0; as alice two ctx place apply --dir "orbit=$WT" > "$T/alice.out" 2> "$T/alice.err" || RC=$?
+[ "$RC" -ne 0 ] || fail "a row for two hubs is not refused: $(cat "$T/alice.out")"
+has "$(cat "$T/alice.out")" "row 3 has 2 copies (orbit, personal), and a note lives in one hub: pick one hub" || fail "the refusal does not name the row and say to pick one hub: $(cat "$T/alice.out")"
+[ -z "$(git -C "$WT" status --porcelain)" ] && [ ! -e "$two/orbit.manifest" ] || fail "a refused row left something to commit"
+[ -z "$(ls "$T/alice/.config/ctx/local/entries" 2> /dev/null)" ] || fail "a refused row wrote a personal note"
+as alice two ctx-promote cleanup orbit "$WT" > /dev/null 2>&1
+file alice new "" note "$TITLE" "$SEVEN"
+KEY="orbit/$(on_hub notes/retry-budget-is-seven-attempts.md | sed -n 's/^id: //p')"
+as bob check ctx sync --hub orbit --no-views > /dev/null 2>&1
+has "$(as bob check ctx search "retry budget attempts")" "[$KEY] $TITLE" || fail "Bob does not find Alice's note: $(as bob check ctx search "retry budget attempts")"
+file bob update "$KEY" note "$TITLE" "Sync clients stop after nine attempts and report the failure to the caller."
+as alice check ctx sync --hub orbit --no-views > /dev/null 2>&1
+has "$(as alice check ctx get "$KEY")" "stop after nine attempts" || fail "Bob's update does not reach Alice: $(as alice check ctx get "$KEY")"
+[ "$(as alice check ctx search "retry budget attempts" | grep -c "$TITLE")" = 1 ] || fail "Alice finds more than one note: $(as alice check ctx search "retry budget attempts")"
 
 # --- R13, R4: Dave registered a checkout of his own. ctx leaves it as it is and says what he has to do
 mkdir -p "$T/dave/.config/ctx" "$T/dave/work"

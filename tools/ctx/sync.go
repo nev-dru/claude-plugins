@@ -272,7 +272,7 @@ func fingerprint(h Hub, roots []string) string {
 
 // notesCache is one hub's parsed notes under the fingerprint they were read at.
 // readerVersion changes when readers produce different notes from the same files; a cache from another
-// version is re-read. 2: frontmatter ids in every format, copy stamps (hub routing). 3: author names.
+// version is re-read. 2: frontmatter ids in every format. 3: author names.
 const readerVersion = 3
 
 type notesCache struct {

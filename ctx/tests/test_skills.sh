@@ -6,7 +6,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; S="$HERE/../skills"
 fail() { echo "FAIL: $1"; exit 1; }
 for s in 'ctx place signals' 'ctx place apply' 'ctx-promote start <hub>' 'ctx-promote commit <hub>' '`go`' '`yes N`' \
-  'Never skip a row silently' '`push <hub> (<n> notes)?`' '`allow N <reason>`' '`redact N`' '`show N`' '`N → hub + hub`'; do
+  'Never skip a row silently' '`push <hub> (<n> notes)?`' '`allow N <reason>`' '`redact N`' '`show N`' '`N → hub`'; do
   grep -qF -- "$s" "$S/promote/SKILL.md" || fail "promote skill lacks: $s"
 done
 if grep -q 'disable-model-invocation' "$S/promote/SKILL.md"; then fail "the model must be able to open the promote skill"; fi

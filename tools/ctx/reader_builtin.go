@@ -141,7 +141,7 @@ func readAgentHub(h Hub) readResult {
 		n := Note{Hub: h.Name, ID: id, Path: p, Body: body, Kind: str(fm["kind"]), Title: str(fm["title"]),
 			Summary: str(fm["summary"]), Status: statusOf(fm), Scope: agentScope(fm), Date: dateOf(fm["date"]),
 			Updated: d.updated, AppliesTo: stringList(fm["applies_to"]), Labels: labelsOf(fm["labels"]),
-			Sources: stringList(fm["sources"]), ContentHash: hashBody(body), Copy: str(fm["copy"]), StaleDays: 365,
+			Sources: stringList(fm["sources"]), ContentHash: hashBody(body), StaleDays: 365,
 			Author: d.first, EditedBy: d.last}
 		if n.Date == "" {
 			n.Date = d.updated // the card falls back to the last git update
@@ -217,7 +217,7 @@ func readPersonalHub(h Hub) readResult {
 			seen[str(fm["id"])] = true
 			n := Note{Hub: h.Name, ID: str(fm["id"]), Path: p, Body: body, Kind: str(fm["kind"]), Title: titleOf(fm, body, p),
 				Summary: summaryOf(fm, body), Status: "active", Scope: "personal", Date: dateOf(fm["date"]),
-				Updated: mtimeDate(p), ContentHash: hashBody(body), Copy: str(fm["copy"]), StaleDays: 365}
+				Updated: mtimeDate(p), ContentHash: hashBody(body), StaleDays: 365}
 			if n.Kind == "" {
 				n.Kind = "note"
 			}

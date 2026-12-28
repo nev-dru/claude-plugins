@@ -125,10 +125,6 @@ func (fx orbitFx) note(part string) (file, key string) {
 	return found[0], "orbit/" + str(fm["id"])
 }
 
-func bothCopies(title, body, privateBody string) []PlanCopy {
-	return []PlanCopy{orbitCopy(title, body), {Hub: "personal", Kind: "note", Title: title, Body: privateBody, Fields: map[string]any{"summary": "as filed"}}}
-}
-
 func addToFile(t *testing.T, path, text string) {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -136,39 +132,6 @@ func addToFile(t *testing.T, path, text string) {
 		t.Fatal(err)
 	}
 	writeFile(t, path, string(b)+text)
-}
-
-// The personal copy of a row filed to two hubs is in the index before the commit, and the row's title stands in the
-// timeline and the message as well as in the note.
-func TestARowFiledToAPersonalAndATeamHubCanBeCommittedAndPushed(t *testing.T) {
-	const (
-		title  = "Release builds must run the integration suite twice before anyone tags them or moves the stable branch"
-		body   = "The second run catches order bugs."
-		secret = "Dana keeps the tagging password in the blue folder behind the second monitor."
-	)
-	fx := newOrbitFx(t)
-	fx.write(PlanRow{Key: "7", Op: "new", Copies: bothCopies(title, body, body+" "+secret)})
-	for name, msg := range map[string]string{
-		"a line only the personal copy has": "promote: 1 notes — " + title + ". Dana keeps the tagging password in the blue folder",
-		"another private title":             "promote: 2 notes — " + title + "; " + keptTitle,
-	} {
-		if exit, out := fx.scanCommit(msg); exit != 1 || !strings.Contains(out, "text orbit.message") {
-			t.Errorf("%s in the message stops the commit: %d %s", name, exit, out)
-		}
-	}
-	fx.lands("promote: 1 notes — " + title)
-
-	// Still unpushed when both copies change: the personal hub then holds the newer generation only.
-	_, key := fx.note("release-builds")
-	fx.write(PlanRow{Key: "8", Op: "update", Target: key, WidenOK: true, Copies: bothCopies(title, body+" It takes nine minutes.", body+" It takes nine minutes.")})
-	fx.lands("promote: 1 notes — " + title)
-	fx.pushed()
-
-	// Other words in both hubs need no yes, and the commit adds lines that carry no id.
-	const newTitle = "Tagging waits for the nightly soak test"
-	const newBody = "The soak test replaced the double run in May, because it finds the same order bugs and also the slow leaks that two short runs never showed."
-	fx.write(PlanRow{Key: "9", Op: "update", Target: key, Copies: bothCopies(newTitle, newBody, newBody)})
-	fx.lands("promote: 1 notes — " + newTitle)
 }
 
 // An edit of a note is judged by what it adds, not by private text the user let in earlier.

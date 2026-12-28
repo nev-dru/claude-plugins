@@ -108,7 +108,6 @@ type hubStatus struct {
 	Pending     int             `json:"pending,omitempty"`   // commits kept under refs/ctx/pending or refs/ctx/request (managed clones)
 	Unpushed    int             `json:"unpushed,omitempty"`  // commits ahead of upstream (the user's checkout)
 	Requested   int             `json:"requested,omitempty"` // of those, the commits that wait in a request
-	Drifted     int             `json:"drifted,omitempty"`   // linked copies out of step
 	Waiting     []waitingCommit `json:"waiting,omitempty"`   // each pending or unpushed commit: why it waits, what clears it
 }
 
@@ -206,9 +205,7 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 	hubsList := registeredHubs()
 	s.MainHub = mainTeamHub(hubsList)
 	s.DefaultHub, _ = defaultHub(hubsList, loadRegistryExtras().DefaultHub)
-	drift := driftCounts(db)
 	for i := range s.Hubs {
-		s.Hubs[i].Drifted = drift[s.Hubs[i].Name]
 		for _, h := range hubsList {
 			if h.Name != s.Hubs[i].Name || h.Mode != "editable" || h.Git == "" || !isClone(h.Root()) {
 				continue
@@ -272,35 +269,8 @@ func unpushedCount(h Hub) int {
 	return n
 }
 
-// driftCounts counts, per hub, linked copies that are out of step.
-func driftCounts(db *sql.DB) map[string]int {
-	out := map[string]int{}
-	rows, err := db.Query(`SELECT DISTINCT id FROM entries WHERE COALESCE(copy,'') <> ''`)
-	if err != nil {
-		return out
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
-	for _, id := range ids {
-		cr := copyRows(db, id)
-		for _, r := range cr {
-			if copyDrift(cr, r.Key) != "" {
-				out[r.Hub]++
-			}
-		}
-	}
-	return out
-}
-
-// waitingLines are the text-status lines for hubs with commits waiting to push or linked copies out of step.
-// Under a hub's count comes each commit with why it waits and what clears it; a count with no such list names
-// the command that pushes.
+// waitingLines are the text-status lines for hubs with commits waiting to push. Under a hub's count comes each
+// commit with why it waits and what clears it; a count with no such list names the command that pushes.
 func waitingLines(s statusData) []string {
 	var out []string
 	for _, h := range s.Hubs {
@@ -314,9 +284,6 @@ func waitingLines(s statusData) []string {
 			out = append(out, h.Name+": "+countOf(h.Unpushed, "commit not pushed", "commits not pushed")+hint)
 		}
 		out = append(out, waitingText(h.Waiting)...)
-		if h.Drifted > 0 {
-			out = append(out, h.Name+": "+countOf(h.Drifted, "linked copy out of step", "linked copies out of step"))
-		}
 	}
 	return out
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -26,34 +25,13 @@ func TestShortPrivateNoteIsCaughtThroughFrontmatter(t *testing.T) {
 		t.Fatalf("a short private note bound for team needs a yes: %+v", res)
 	}
 	wt, _ := loadWriteTarget(fx.hubs[0], fx.teamDir)
-	n, err := wt.render(teamCopy("Where the key is", shortPrivate), testID, "", map[string]bool{}, fx.env.Now)
+	n, err := wt.render(teamCopy("Where the key is", shortPrivate), testID, map[string]bool{}, fx.env.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	hits, err := runScan(newScanTarget(fx.hubs[0], fx.hubs, nil), fx.db, []scanInput{{Where: n.Rel, Text: n.Content}})
 	if err != nil || len(hits) != 1 || hits[0].Check != "origin" {
 		t.Fatalf("ctx scan must catch it in the rendered file too: %+v %v", hits, err)
-	}
-}
-
-func TestLinkedPersonalCopyDoesNotFlagItsTeamSibling(t *testing.T) {
-	fx := newApplyFx(t)
-	body := "Run the integration suite with make itest before tagging a release, and keep the fixtures under testdata only."
-	res := fx.apply(t, PlanRow{Key: "1", Op: "new", Copies: []PlanCopy{
-		{Hub: "personal", Kind: "fact", Title: "Release habit", Body: body, Fields: map[string]any{"summary": "itest first"}},
-		teamCopy("Release habit", body)}})
-	if len(res.Refused) != 0 {
-		t.Fatalf("%+v", res)
-	}
-	fx.reindex(t) // the personal copy is now in the index, as afterApply's sync would put it
-	b, _ := os.ReadFile(filepath.Join(fx.teamDir, res.Written["team"][0]))
-	hits, err := runScan(newScanTarget(fx.hubs[0], fx.hubs, nil), fx.db, []scanInput{{Where: res.Written["team"][0], Text: string(b)}})
-	if err != nil || len(hits) != 0 {
-		t.Fatalf("a linked copy's own private sibling is not a private origin: %+v %v", hits, err)
-	}
-	other := regexp.MustCompile(`(?m)^copy: .*$`).ReplaceAllString(string(b), "copy: 01M4C2ABCDEFGHJKMNPQRSTVZZ:00000000") // another generation: not a sibling
-	if hits, _ := runScan(newScanTarget(fx.hubs[0], fx.hubs, nil), fx.db, []scanInput{{Where: "x.md", Text: other}}); len(hits) != 1 {
-		t.Fatalf("only the same generation is excluded: %+v", hits)
 	}
 }
 
@@ -74,7 +52,7 @@ func TestDisputeTextIsOriginChecked(t *testing.T) {
 
 func TestWritesStayInsideTheCheckout(t *testing.T) {
 	ot := orbitTarget(t)
-	if _, err := ot.render(PlanCopy{Kind: "decision", Title: "Escape", Fields: map[string]any{"status": "active", "date": "../../escaped"}}, testID, "", map[string]bool{}, writeNow); err == nil {
+	if _, err := ot.render(PlanCopy{Kind: "decision", Title: "Escape", Fields: map[string]any{"status": "active", "date": "../../escaped"}}, testID, map[string]bool{}, writeNow); err == nil {
 		t.Fatal("a date that is not YYYY-MM-DD is refused")
 	}
 	dir := t.TempDir()
@@ -83,7 +61,7 @@ func TestWritesStayInsideTheCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := wt.render(PlanCopy{Kind: "decision", Title: "X"}, testID, "", map[string]bool{}, writeNow); err == nil || !strings.Contains(err.Error(), "outside") {
+	if _, err := wt.render(PlanCopy{Kind: "decision", Title: "X"}, testID, map[string]bool{}, writeNow); err == nil || !strings.Contains(err.Error(), "outside") {
 		t.Fatalf("an append file outside the hub is refused: %v", err)
 	}
 }
@@ -124,9 +102,9 @@ func TestBeforeSharingTakesUnconfirmedRows(t *testing.T) {
 }
 
 func TestStatusTextShowsWaitingCommits(t *testing.T) {
-	lines := waitingLines(statusData{Hubs: []hubStatus{{Name: "orbit", Unpushed: 1}, {Name: "team", Pending: 2}, {Name: "kb"}, {Name: "x", Drifted: 1}}})
+	lines := waitingLines(statusData{Hubs: []hubStatus{{Name: "orbit", Unpushed: 1}, {Name: "team", Pending: 2}, {Name: "kb"}}})
 	got := strings.Join(lines, "\n")
-	for _, want := range []string{"orbit: 1 commit not pushed (ctx-promote push orbit)", "team: 2 commits pending (ctx-promote push team)", "x: 1 linked copy out of step"} {
+	for _, want := range []string{"orbit: 1 commit not pushed (ctx-promote push orbit)", "team: 2 commits pending (ctx-promote push team)"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}

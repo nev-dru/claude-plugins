@@ -26,21 +26,18 @@ type Card struct {
 	StaleDays                                                                 int    `json:",omitempty"`
 	Path                                                                      string `json:",omitempty"`
 	Score                                                                     float64
-	Author                                                                    string   `json:",omitempty"` // who first wrote it, by the hub's git history
-	EditedBy                                                                  string   `json:",omitempty"` // who last changed it
-	Hidden                                                                    string   `json:",omitempty"` // hidden characters ctx took out of it
-	Copy                                                                      string   `json:"-"`          // linked-copy stamp
-	Also                                                                      []string `json:",omitempty"` // other hubs holding a linked copy
-	Drift                                                                     string   `json:",omitempty"` // linked copy out of step
+	Author                                                                    string `json:",omitempty"` // who first wrote it, by the hub's git history
+	EditedBy                                                                  string `json:",omitempty"` // who last changed it
+	Hidden                                                                    string `json:",omitempty"` // hidden characters ctx took out of it
 }
 
 const cardCols = `e.key, e.hub, e.id, e.kind, e.title, e.summary, e.scope, COALESCE(e.display,''), COALESCE(e.date,''),
-	COALESCE(e.updated,''), e.status, COALESCE(e.superseded_by,''), COALESCE(e.stale_days,0), COALESCE(e.path,''), COALESCE(e.copy,''),
+	COALESCE(e.updated,''), e.status, COALESCE(e.superseded_by,''), COALESCE(e.stale_days,0), COALESCE(e.path,''),
 	e.author, e.edited_by, e.hidden`
 
 func (c *Card) fields() []any {
 	return []any{&c.Key, &c.Hub, &c.ID, &c.Kind, &c.Title, &c.Summary, &c.Scope, &c.Display, &c.Date, &c.Updated,
-		&c.Status, &c.SupersededBy, &c.StaleDays, &c.Path, &c.Copy,
+		&c.Status, &c.SupersededBy, &c.StaleDays, &c.Path,
 		&c.Author, &c.EditedBy, &c.Hidden}
 }
 
@@ -158,16 +155,9 @@ func renderCard(c Card) string {
 	if by := byline(c.Author, c.EditedBy); by != "" {
 		meta = append(meta, by)
 	}
-	also := ""
-	if len(c.Also) > 0 {
-		also = " · also in " + strings.Join(c.Also, ", ")
-	}
-	s := fmt.Sprintf("[%s] %s  (%s)%s\n%s", c.Key, c.Title, strings.Join(meta, " · "), also, c.Summary)
+	s := fmt.Sprintf("[%s] %s  (%s)\n%s", c.Key, c.Title, strings.Join(meta, " · "), c.Summary)
 	if c.Hidden != "" {
 		s += "\n⚠ hidden characters: " + c.Hidden + ". ctx left them out; ask the author before you rely on this note"
-	}
-	if c.Drift != "" {
-		s += "\n⚠ " + c.Drift
 	}
 	if c.Status != "" && c.Status != "active" {
 		s += "\n⚠ " + c.Status

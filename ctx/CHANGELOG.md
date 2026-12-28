@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0
+
+Each note lives in one hub. ctx no longer files one note into several hubs as linked copies, because the copy nobody edits goes out of date.
+
+- **`ctx place apply` refuses a row for more than one hub.** It names the row, says to pick one hub, and writes nothing for it. An update or a dispute has to name the hub that holds the note.
+- `/ctx:promote` no longer takes `N → hub + hub`. When you name two hubs for a note, it asks which one is the note's home. Everyone who has that hub finds the note with `ctx search`, and someone who lacks it adds it with `ctx hub add <address>`.
+- Gone with linked copies: the `also in <hub>` part of a search card, the warnings that a copy is or may be out of date, the `linked copies out of step` line in `ctx status`, and the choice `ctx get <id>` made between two copies. `ctx search --json` loses `Also` and `Drift`, and `ctx status --json` loses `drifted`.
+- **Two notes that an earlier version linked are now two ordinary notes.** Search shows both, and `ctx get <id>` names both keys, such as `orbit/<id>` and `guild/<id>`, for you to pick one. Keep the note in its home hub and delete the other file. `grep -rl '^copy: ' <hub folder>` finds these notes. An update takes the `copy:` line out of a note.
+- The check for private text no longer passes over a note's own copy in your personal hub. An update of the team's note then asks for `yes N`. When such a pair still waits for its first push, `ctx-promote push` refuses it as text copied from a private hub: delete the note in your personal hub, run `ctx sync`, and push again.
+
 ## 0.17.5
 
 When you may only read a hub on GitHub, ctx says that GitHub refused your note, not that the hub could not be reached.

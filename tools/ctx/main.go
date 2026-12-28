@@ -224,12 +224,9 @@ func main() {
 			break
 		}
 		defer h.Close()
-		hubsList := resolvedHubs()
-		cwd, _ := os.Getwd()
-		pref := copyPreference(preferHubs(h.DB, hubsList, cwd, repoName()), mainTeamHub(hubsList))
-		s, e := getCopy(h.DB, ref, *section, *full, *maxTok, pref)
+		s, e := get(h.DB, ref, *section, *full, *maxTok)
 		if e != nil {
-			qs, qe := getFromQueryHub(hubsList, ref)
+			qs, qe := getFromQueryHub(resolvedHubs(), ref)
 			if qe != nil {
 				err = e
 				break

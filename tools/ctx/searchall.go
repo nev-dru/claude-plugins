@@ -146,11 +146,10 @@ func searchAll(db *sql.DB, hubs []Hub, o searchOpts) ([]Card, []string, error) {
 		lists = append(lists, byHub[n])
 	}
 	sort.Strings(notes)
-	merged := mergeCopies(rrf(lists, o.Prefer))
+	merged := rrf(lists, o.Prefer)
 	if len(merged) > limit {
 		merged = merged[:limit]
 	}
-	annotateDrift(db, merged)
 	return merged, notes, nil
 }
 
