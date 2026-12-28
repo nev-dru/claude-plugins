@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	leakrules "github.com/betterleaks/betterleaks/config"
 	"github.com/betterleaks/betterleaks/detect"
 	"gopkg.in/yaml.v3"
 )
@@ -57,18 +58,40 @@ type secretScanner interface {
 	Find(text string) ([]secretFinding, error)
 }
 
-// newSecretScanner builds Betterleaks' detector with its default rules. With no validation pool it makes no
-// provider requests; IgnoreGitleaksAllow makes an allow marker inside the text unable to hide a secret.
+// proseEnds lets a key end where a sentence or Markdown goes on right after it. Most Betterleaks rules end a key at
+// white space, a quote or a semicolon only, as code does, and miss the one in "use <key>, never the old one". A full
+// stop ends a key unless a name goes on after it, as in a host name or logo-<checksum>.png.
+//
+// Each pair is an ending of Betterleaks' rules and the same ending with the marks added. An ending that a new version
+// spells another way is left as it is, and TestKeyBeforePunctuation then fails.
+var proseEnds = strings.NewReplacer(
+	`)(?:\\?['"\x60]|[\s;]|\\[nr]|$)`, `)(?:\\?['"\x60]|[\s;]|\\[nr]|$|`+proseMark+`)`, // the one most rules share
+	`(?:\s|\z)'''`, `(?:\s|\z|`+proseMark+`)'''`, // curl -u; the quotes close the rule in Betterleaks' TOML
+	`(?:$|[\\'"\x60\s<),])`, `(?:$|[\\'"\x60\s<),]|`+proseMark+`)`, // an Azure client secret
+)
+
+const proseMark = `[,:!?)\]}>*|…—”’]|\.(?:[^\w-]|$)`
+
+// newSecretScanner builds Betterleaks' detector with its default rules, and one with proseEnds. With no validation pool
+// it makes no provider requests; IgnoreGitleaksAllow makes an allow marker inside the text unable to hide a secret.
 var newSecretScanner = func() (secretScanner, error) {
-	d, err := detect.NewDetectorDefaultConfig()
-	if err != nil {
-		return nil, err
+	var s betterleaksScanner
+	for _, rules := range []string{leakrules.DefaultConfig, proseEnds.Replace(leakrules.DefaultConfig)} {
+		cfg, err := leakrules.ParseTOMLString(rules, "")
+		if err != nil {
+			return nil, err
+		}
+		d := detect.NewDetector(cfg)
+		d.IgnoreGitleaksAllow = true
+		s = append(s, d)
 	}
-	d.IgnoreGitleaksAllow = true
-	return betterleaksScanner{d}, nil
+	return s, nil
 }
 
-type betterleaksScanner struct{ d *detect.Detector }
+// betterleaksScanner is the detectors that read each text. The default rules read it on their own first, because a
+// rule with more endings can also lose a key: in setenv(api_token, client_secret, "<key>") it takes client_secret for
+// the value of api_token, drops that as no key, and reads on behind it.
+type betterleaksScanner []*detect.Detector
 
 func (b betterleaksScanner) Find(text string) (out []secretFinding, err error) {
 	defer func() {
@@ -76,12 +99,17 @@ func (b betterleaksScanner) Find(text string) (out []secretFinding, err error) {
 			err = fmt.Errorf("secret scanner: %v", r)
 		}
 	}()
-	for _, f := range b.d.DetectString(text) {
-		m := f.Secret
-		if m == "" {
-			m = f.Match
+	for _, d := range b {
+		before := out
+		for _, f := range d.DetectString(text) {
+			m := f.Secret
+			if m == "" {
+				m = f.Match
+			}
+			if !slices.ContainsFunc(before, func(s secretFinding) bool { return s.Match == m }) {
+				out = append(out, secretFinding{Rule: f.RuleID, Match: m})
+			}
 		}
-		out = append(out, secretFinding{Rule: f.RuleID, Match: m})
 	}
 	return out, nil
 }
