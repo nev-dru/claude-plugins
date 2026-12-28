@@ -160,7 +160,7 @@ A hub is a git repository, so two people can push to it at the same moment, or c
 - **You both filed a new note that got the same file name.** Theirs keeps the name and yours is filed under the next free one (`-2`).
 - **You both changed the same note.** Your commit is kept, and nothing is pushed, merged or dropped until you answer: put your edit on top of theirs, keep theirs and drop yours, or keep theirs and add yours to the note as a dispute. `/ctx:promote` asks you. Later, `ctx pending` shows the question and `ctx-promote resolve <hub> <id> top|theirs|dispute` takes the answer.
 - **The host refuses the push because the branch is protected.** ctx opens a request instead: see the next section.
-- **The host refuses the push for another reason**, for example because your role on the project may not push at all. The push is not tried again and the commit is kept, with the host's words.
+- **The host refuses the push for another reason**, for example because your role on the project may not push at all, or because you no longer have access to the repository. The push is not tried again and the commit is kept, with the host's words.
 
 `ctx pending` lists every commit that is not on its hub yet, with why it waits and what clears it; `ctx status` shows the same lines under each hub. ctx never pulls or rebases a hub folder you work in yourself: when its branch moved, pull there, then run `ctx-promote push <hub>`.
 

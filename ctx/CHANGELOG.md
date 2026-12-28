@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.1
+
+When a hub's host no longer lets you in, ctx says so in the host's words, not that the hub could not be reached.
+
+- Someone who was removed from a private hub is told, for example, `Repository not found.` by GitHub, or `The project you were looking for could not be found or you don't have permission to view it.` by GitLab. `ctx-promote`, `ctx pending` and `ctx status` now show those words. Before, they told you to push again once the hub is reachable, and every try failed the same way. Your note is kept, as before: ask for access to the repository, then run `ctx-promote push <hub>`.
+- The same holds when the host no longer knows your SSH key (`Permission denied (publickey).`), and when a GitHub organization asks for single sign-on.
+- A hub that is really out of reach still reads so. That includes a jump host or a proxy that ends the connection. When GitLab answers that a part of it is down, ctx shows GitLab's words and still tells you to push again later.
+
 ## 0.18.0
 
 Each note lives in one hub. ctx no longer files one note into several hubs as linked copies, because the copy nobody edits goes out of date.
