@@ -22,6 +22,8 @@ ctx-promote drop <hub> <commit> here|host            # the user's answer (see "T
 
 `ctx pending` also lists a note that another session committed and has not pushed. That session may be open and asking the user, so run the `ctx-promote publish` command listed there only on the user's yes.
 
+It lists notes that wait in a read-only hub too. The commands it prints for them, to push and to take back, first make the hub editable and leave it so. The user made it read-only, so run them only on the user's yes.
+
 ## With an argument: file one item
 `/ctx:promote <what>` — one candidate: route it (step 4), then step 5 with a one-row list (or the other destination step 4 names).
 

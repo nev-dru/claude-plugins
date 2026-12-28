@@ -9,7 +9,7 @@
 #   R3  a note changed on both sides stops and asks: put my edit on top, keep theirs, or add mine as a dispute;
 #       nothing is merged or dropped without that answer
 #   R4  ctx status and ctx pending say why each commit waits and what clears it, also for a commit whose session ended
-#       before it pushed or cleaned up
+#       before it pushed or cleaned up, and for one that waits in a hub made read-only since
 #   R13 (hub routing spec) ctx never pulls or rebases a checkout of the user's own
 #   and the scan before a push reads what a person typed into a merge commit of their own
 #   and a note lives in one hub: a row that names two is refused, and everyone who has the note's hub reads one text
@@ -121,11 +121,13 @@ nothing_pending() { # nothing_pending <person>
   [ -z "$(pending_refs "$1")" ] || fail "$1 still holds a pending commit: $(pending_refs "$1")"
   [ "$(as "$1" check ctx pending)" = "nothing pending" ] || fail "$1's pending list is not empty: $(as "$1" check ctx pending)"
 }
-TAKE_BACK="  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first"
+EDITABLE="ctx hub set orbit mode=editable && " # before every command the lists name for a read-only hub
+take_back() { echo "  no longer wanted, or its request was closed: ${1:-}ctx-promote drop orbit <commit>, which shows its text first"; }
 listed() { # listed <person> <commit> <why> <clears>: both ctx pending and ctx status show that person's one waiting commit so
-  local sha subject want
+  local sha subject want first=""
+  [ "$(as "$1" check ctx hub show orbit --field mode)" = editable ] || first="$EDITABLE"
   sha="$(git -C "$(clone "$1")" rev-parse "$2")"; subject="$(git -C "$(clone "$1")" log -1 --format=%s "$2")"
-  want="orbit: 1 commit pending"$'\n'"  ${sha:0:7} $subject"$'\n'"    waits: $3"$'\n'"    clears: $4"$'\n'"$TAKE_BACK"
+  want="orbit: 1 commit pending"$'\n'"  ${sha:0:7} $subject"$'\n'"    waits: $3"$'\n'"    clears: $4"$'\n'"$(take_back "$first")"
   [ "$(as "$1" check ctx pending)" = "$want" ] || fail "$1's pending list reads: $(as "$1" check ctx pending)"
   has "$(as "$1" check ctx status)" "$want" || fail "$1's status does not say why the commit waits: $(as "$1" check ctx status)"
 }
@@ -352,7 +354,7 @@ publish dave "$DSES" "$DWT"
 [ "$RC" -eq 2 ] || fail "Dave's push onto a moved branch must fail with status 2, got $RC: $(cat "$T/dave.err")"
 has "$(cat "$T/dave.err")" "pull there yourself" || fail "Dave is not told to pull: $(cat "$T/dave.err")"
 [ "$(git -C "$T/dave/work/orbit" rev-parse HEAD)" = "$DAVE" ] || fail "ctx moved the commit in Dave's own checkout"
-WANT="orbit: 1 commit not pushed"$'\n'"  ${DAVE:0:7} promote: Uploads resume after sleep"$'\n'"    waits: the hub's branch moved, and ctx never pulls a checkout of your own"$'\n'"    clears: git pull in $T/dave/work/orbit, then ctx-promote push orbit"$'\n'"$TAKE_BACK"
+WANT="orbit: 1 commit not pushed"$'\n'"  ${DAVE:0:7} promote: Uploads resume after sleep"$'\n'"    waits: the hub's branch moved, and ctx never pulls a checkout of your own"$'\n'"    clears: git pull in $T/dave/work/orbit, then ctx-promote push orbit"$'\n'"$(take_back)"
 [ "$(as dave check ctx pending)" = "$WANT" ] || fail "Dave's pending list reads: $(as dave check ctx pending)"
 has "$(as dave check ctx status)" "$WANT" || fail "Dave's status does not say why the commit waits: $(as dave check ctx status)"
 as dave pull git -C "$T/dave/work/orbit" pull -q --rebase origin main
@@ -410,6 +412,17 @@ listed carol "$SHA" "$OPEN" "ctx-promote publish orbit $WT main"
 as carol next bash -ec "$(grep '^  ctx-promote ' "$T/carol.out")" > "$T/carol.err" 2>&1 || fail "the commands that take the note back failed: $(cat "$T/carol.err")"
 nothing_pending carol
 [ "$(hub rev-parse main)" = "$BEFORE" ] || fail "the note Carol took back is on the hub"
+
+# --- R4: a note of Carol's is kept as pending, and she makes the hub read-only. The note stays on both lists, which say
+# that the hub must be made editable first. The command there, run as printed, puts it on the hub.
+stage carol new "" note "Faces are grouped at night" "A device groups faces between 1 and 5 in the morning."
+as carol "$SES" ctx-promote cleanup orbit "$WT" 2> /dev/null
+as carol next ctx hub set orbit mode=read-only > /dev/null 2>&1
+READ_ONLY=" (the hub is read-only: it must be made editable before this can be pushed)"
+waiting carol "not pushed yet$READ_ONLY" "${EDITABLE}ctx-promote push orbit"
+as carol next bash -c "$(as carol next ctx pending | sed -n 's/^    clears: //p')" > "$T/carol.out" 2>&1 || fail "the command on the list of a read-only hub failed: $(cat "$T/carol.out")"
+has "$(on_hub notes/faces-are-grouped-at-night.md)" "A device groups faces between 1 and 5 in the morning." || fail "Carol's note is not on the hub: $(cat "$T/carol.out")"
+nothing_pending carol
 
 # --- Carol removes the hub in one session while another has committed her note and still asks whether to push it. No ref
 # holds the note yet, so the removal stops and names the command that publishes it. She runs that as it was printed.

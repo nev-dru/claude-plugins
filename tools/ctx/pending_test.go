@@ -199,6 +199,19 @@ func TestStatusTextListsEachWaitingCommitUnderItsHub(t *testing.T) {
 	}
 }
 
+// Requirement: when git cannot say which commits wait, ctx status still counts them and names the command that pushes
+// them, which makes a read-only hub editable first.
+func TestStatusNamesThePushWhenItCannotListTheCommits(t *testing.T) {
+	keepNote(t, orbitClone(t), "refs/ctx/pending/orbit/20260309-101500-411", "Retry budget is 7 attempts")
+	hubDo(t, "set", "orbit", "branch=trunk") // the host has no such branch to compare with
+	for mode, push := range map[string]string{"editable": "ctx-promote push orbit", "read-only": "ctx hub set orbit mode=editable && ctx-promote push orbit"} {
+		hubDo(t, "set", "orbit", "mode="+mode)
+		if got, want := statusList(t), "orbit: 1 commit pending ("+push+")\n"; got != want {
+			t.Errorf("ctx status of a hub that is %s reads:\n%s\nwant:\n%s", mode, got, want)
+		}
+	}
+}
+
 // Requirement: ctx pending and ctx status also list a commit that only a session's checkout under ~/.config/ctx/promote
 // holds, with the command that publishes it, so the note stays in sight when its session ended before its cleanup. The
 // plugin's tests/test_two_writers.sh runs the command.
@@ -269,6 +282,155 @@ func TestBothListsNameACommitItsSessionNeverPublished(t *testing.T) {
 	}
 }
 
+// Requirement: ctx pending and ctx status also list what waits in a hub that was made read-only meanwhile. Where a commit
+// needs a push, its lines say that the hub must be made editable first, and the command does that too. A commit whose
+// request merges on the host needs neither. The plugin's tests/test_two_writers.sh runs the commands.
+func TestBothListsNameWhatWaitsInAHubMadeReadOnly(t *testing.T) {
+	const id = "20260309-101500-411"
+	const editable = "ctx hub set orbit mode=editable && "
+	const first = " (the hub is read-only: it must be made editable before this can be pushed)"
+	const takeBack = "  no longer wanted, or its request was closed: " + editable + "ctx-promote drop orbit <commit>, which shows its text first\n"
+	pending := func(t *testing.T, clone string) string {
+		return keepNote(t, clone, "refs/ctx/pending/orbit/"+id, "Retry budget is 7 attempts")
+	}
+	record := func(t *testing.T, change func(w *waits)) {
+		w := loadWaits("orbit")
+		change(&w)
+		if err := saveWaits("orbit", w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request := func(rec requestRecord) func(t *testing.T, clone string) string {
+		return func(t *testing.T, clone string) string {
+			sha := keepNote(t, clone, "refs/ctx/request/orbit/"+id, "Retry budget is 7 attempts")
+			rec.Branch, rec.Target, rec.Tip = "ctx/carol/1", "main", sha
+			rec.Host, rec.URL, rec.Open = "gitlab", "https://gitlab.example.com/sync/orbit/-/merge_requests/14", true
+			record(t, func(w *waits) { w.Requests[id] = rec })
+			return sha
+		}
+	}
+	for name, c := range map[string]struct {
+		keep                func(t *testing.T, clone string) (sha string)
+		head, waits, clears string
+	}{
+		"kept as pending": {pending, "1 commit pending", "not pushed yet" + first, editable + "ctx-promote push orbit"},
+		"its session ended before the push": {func(t *testing.T, clone string) string {
+			return commitNote(t, clone, filepath.Join(localCtxDir(), "promote", "orbit-"+id), "Retry budget is 7 attempts")
+		}, "1 commit pending", "the session that wrote it has not pushed it yet; if that session is still open, finish there" + first,
+			editable + "ctx-promote publish orbit 'CHECKOUT' main"},
+		"it asks about a note both sides changed": {func(t *testing.T, clone string) string {
+			sha := pending(t, clone)
+			record(t, func(w *waits) {
+				w.Commits[sha] = waitRecord{Reason: "asks", Conflicts: []conflict{{ID: "45bc05d758d4", Note: "notes/a.md", Answers: []string{"top", "theirs"}},
+					{ID: "5c6d7e8f9a0b", Note: "notes/b.md", Answers: []string{"top", "theirs"}}}}
+			})
+			return sha
+		}, "1 commit pending", "notes/a.md and notes/b.md changed on the hub and here" + first,
+			editable + "ctx-promote resolve orbit 45bc05d758d4 top|theirs; ctx-promote resolve orbit 5c6d7e8f9a0b top|theirs"},
+		"in a request that no longer merges": {request(requestRecord{Conflicted: true}), "1 commit in a request",
+			"merge request https://gitlab.example.com/sync/orbit/-/merge_requests/14 no longer merges into main: the hub changed" + first,
+			editable + "ctx-promote push orbit, which rebases ctx's own branch ctx/carol/1 and updates the request"},
+		"in a request": {request(requestRecord{}), "1 commit in a request",
+			"in merge request https://gitlab.example.com/sync/orbit/-/merge_requests/14 until main holds it", "the merge request merging on the host"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sha := c.keep(t, orbitClone(t))
+			hubDo(t, "set", "orbit", "mode=read-only")
+			// git names a checkout by its real path, and a scratch folder on macOS is behind a symbolic link.
+			real, err := filepath.EvalSymlinks(localCtxDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "orbit: " + c.head + "\n  " + sha[:7] + " promote: Retry budget is 7 attempts\n    waits: " + c.waits +
+				"\n    clears: " + strings.Replace(c.clears, "CHECKOUT", filepath.Join(real, "promote", "orbit-"+id), 1) + "\n" + takeBack
+			for what, got := range map[string]string{"ctx pending": pendingList(t), "ctx pending --hub orbit": pendingList(t, "--hub", "orbit"), "ctx status": statusList(t)} {
+				if got != want {
+					t.Errorf("%s reads:\n%s\nwant:\n%s", what, got, want)
+				}
+			}
+		})
+	}
+}
+
+// Requirement: a read-only hub in a folder of the person's own can be any repository they work in, so neither list names
+// the commits they make there. Only the ones ctx tried to push for them before stay in sight.
+func TestAReadOnlyFolderOfThePersonsOwnListsOnlyWhatCtxTriedToPush(t *testing.T) {
+	url, _ := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
+	t.Setenv("HOME", t.TempDir())
+	own := filepath.Join(t.TempDir(), "orbit")
+	hubDo(t, "add", url, "--name", "orbit", "--path", own, "--editable")
+	commit := func(subject, file string) string {
+		writeAndCommitAs(t, own, "Carol Reyes", "carol@example.com", subject, map[string]string{file: "Text.\n"})
+		sha, _ := gitCmd(own, "rev-parse", "HEAD")
+		return sha[:7]
+	}
+	tried := commit("promote: Uploads resume", "notes/uploads.md")
+	if err := noteWait(registeredOrbit(t), "moved", ""); err != nil {
+		t.Fatal(err)
+	}
+	hubDo(t, "set", "orbit", "mode=read-only")
+	commit("Try another layout", "draft.md")
+	want := "orbit: 1 commit not pushed\n  " + tried + " promote: Uploads resume\n" +
+		"    waits: the hub's branch moved, and ctx never pulls a checkout of your own (the hub is read-only: it must be made editable before this can be pushed)\n" +
+		"    clears: git pull in " + own + ", then ctx hub set orbit mode=editable && ctx-promote push orbit\n" +
+		"  no longer wanted, or its request was closed: ctx hub set orbit mode=editable && ctx-promote drop orbit <commit>, which shows its text first\n"
+	if got := pendingList(t); got != want {
+		t.Errorf("ctx pending reads:\n%s\nwant:\n%s", got, want)
+	}
+	if got := statusList(t); got != want {
+		t.Errorf("ctx status reads:\n%s\nwant:\n%s", got, want)
+	}
+
+	if err := os.Remove(waitsPath("orbit")); err != nil {
+		t.Fatal(err)
+	}
+	if got, status := pendingList(t), statusList(t); got != "nothing pending\n" || status != "" {
+		t.Errorf("with nothing ctx tried to push, ctx pending reads:\n%s\nand ctx status:\n%s", got, status)
+	}
+}
+
+// Requirement: a request leaves both lists once the hub's branch holds its note, also when the hub was made read-only
+// after the request opened. A squash on the host shows only when a sync compares the texts.
+func TestAMergedRequestLeavesTheListsOfAReadOnlyHub(t *testing.T) {
+	clone := orbitClone(t)
+	const ref = "refs/ctx/request/orbit/20260309-101500-411"
+	sha := keepNote(t, clone, ref, "Retry budget is 7 attempts")
+	w := loadWaits("orbit")
+	w.Requests["20260309-101500-411"] = requestRecord{Branch: "ctx/carol/1", Tip: sha, Target: "main"}
+	if err := saveWaits("orbit", w); err != nil {
+		t.Fatal(err)
+	}
+	hubDo(t, "set", "orbit", "mode=read-only")
+	if got := pendingList(t); !strings.HasPrefix(got, "orbit: 1 commit in a request\n") {
+		t.Fatalf("before the merge ctx pending reads:\n%s", got)
+	}
+	squash := filepath.Join(t.TempDir(), "squash")
+	gitIn(t, clone, "worktree", "add", "-q", "--detach", squash, "origin/main")
+	gitIn(t, squash, "merge", "-q", "--squash", sha)
+	gitIn(t, squash, "commit", "-q", "-m", "Retry budget is 7 attempts (squashed)")
+	gitIn(t, squash, "push", "-q", "origin", "HEAD:main")
+	syncOnly(t, true)
+	if got, status := pendingList(t), statusList(t); got != "nothing pending\n" || status != "" {
+		t.Errorf("after the merge ctx pending reads:\n%s\nand ctx status:\n%s", got, status)
+	}
+}
+
+// Requirement: only the lists read a read-only hub. The steps bin/ctx-promote runs, which push and drop, refuse it.
+func TestTheStepsOfAPushRefuseAReadOnlyHub(t *testing.T) {
+	clone := orbitClone(t)
+	sha := keepNote(t, clone, "refs/ctx/pending/orbit/20260309-101500-411", "Retry budget is 7 attempts")
+	hubDo(t, "set", "orbit", "mode=read-only")
+	before := pendingList(t)
+	for _, step := range [][]string{{"note", "--reason", "unreachable"}, {"drop", sha, "here"}, {"request", "sweep"}, {"settle", "--dir", clone}} {
+		if code, err := pendingCommand(append(step, "--hub", "orbit")); code != 2 || err == nil || !strings.Contains(err.Error(), "no editable git hub named orbit") {
+			t.Errorf("ctx pending %s on a read-only hub: %d %v", step[0], code, err)
+		}
+	}
+	if got := pendingList(t); got != before {
+		t.Errorf("the list changed:\n%s\nwas:\n%s", got, before)
+	}
+}
+
 // Requirement: a push that was cut off leaves a copy of a kept commit in a checkout bin/ctx-promote made for the replay.
 // Neither list names the copy beside its original: publishing it would open a second request for one note. A hub whose
 // own name ends in such a word still has its sessions' notes listed.
@@ -322,12 +484,12 @@ func TestDropShowsWhatTakesBackACommitItsSessionNeverPublished(t *testing.T) {
 }
 
 // pendingList is what ctx pending prints.
-func pendingList(t *testing.T) string {
+func pendingList(t *testing.T, flags ...string) string {
 	t.Helper()
 	var out bytes.Buffer
 	pendingOut = &out
 	defer func() { pendingOut = os.Stdout }()
-	if code, err := pendingCommand(nil); code != 0 || err != nil {
+	if code, err := pendingCommand(flags); code != 0 || err != nil {
 		t.Fatalf("ctx pending: %d %v", code, err)
 	}
 	return out.String()

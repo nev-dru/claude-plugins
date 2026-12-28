@@ -475,9 +475,10 @@ func syncHubs(o syncOpts) (*Manifest, error) {
 					if st.State == "ok" {
 						st.LastSync = now
 					}
-					// The fetch is what can show that the hub's branch holds a request's commits. Skipped while
+					// The fetch is what can show that the hub's branch holds a request's commits, also in a hub made
+					// read-only since, whose requests stay on the pending list until then. Skipped while
 					// bin/ctx-promote holds the hub: it sweeps under its own lock.
-					if h.Mode == "editable" && isClone(h.Root()) {
+					if isClone(h.Root()) {
 						var heads map[string]string
 						if hostAnswered(st.State) {
 							heads = fetchRequestHeads(h)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.5
+
+`ctx pending` and `ctx status` also list the notes that wait in a hub you made read-only.
+
+- **A note that waits when you run `ctx hub set <hub> mode=read-only` no longer goes out of sight.** Both lists name it, say that the hub must be made editable before it can be pushed, and print one command that does both: `ctx hub set <hub> mode=editable && ctx-promote push <hub>`. Before, `ctx pending` said `nothing pending`, and only `ctx hub remove` named the note.
+- The same holds for a note its session never pushed, a note that asks which text to keep, and a note in a request. A request leaves the lists once the hub's branch holds its note, as in an editable hub.
+- `ctx pending --hub <hub>` takes a read-only hub. Before, it said that there was no editable git hub of that name.
+- In a read-only hub folder you work in yourself, the lists name only the commits ctx tried to push for you. Your other commits there are not listed.
+
 ## 0.19.4
 
 `ctx pending` and `ctx status` also list a note that its session committed and never pushed.

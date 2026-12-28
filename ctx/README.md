@@ -162,7 +162,7 @@ A hub is a git repository, so two people can push to it at the same moment, or c
 - **The host refuses the push because the branch is protected.** ctx opens a request instead: see the next section.
 - **The host refuses the push for another reason**, for example because your role on the project may not push at all, or because you no longer have access to the repository. The push is not tried again and the commit is kept, with the host's words.
 
-`ctx pending` lists every commit that is not on its hub yet, with why it waits and what clears it; `ctx status` shows the same lines under each hub. A note stays on both lists also when its session ended between the commit and the push, for example after a crash. Its line then names the `ctx-promote publish` command, which works from any session. A session that is still open and asks you whether to push looks the same, so finish there if you can. ctx never pulls or rebases a hub folder you work in yourself: when its branch moved, pull there, then run `ctx-promote push <hub>`.
+`ctx pending` lists every commit that is not on its hub yet, with why it waits and what clears it; `ctx status` shows the same lines under each hub. A note stays on both lists also when its session ended between the commit and the push, for example after a crash. Its line then names the `ctx-promote publish` command, which works from any session. A session that is still open and asks you whether to push looks the same, so finish there if you can. A note also stays on both lists when you make its hub read-only while it waits. Its lines then say that the hub must be made editable before the note can be pushed, and the commands there do that first, such as `ctx hub set <hub> mode=editable && ctx-promote push <hub>`. The hub stays editable afterwards; `ctx hub set <hub> mode=read-only` turns it back. In a read-only hub folder you work in yourself, the lists name only the commits ctx tried to push for you, not your other commits. ctx never pulls or rebases a hub folder you work in yourself: when its branch moved, pull there, then run `ctx-promote push <hub>`.
 
 ## Hubs that take requests, not direct pushes
 
@@ -190,7 +190,7 @@ opened merge request https://gitlab.example.com/sync/orbit/-/merge_requests/14
 ctx status lists it until main holds it
 ```
 
-`ctx status` and `ctx pending` list a note that waits in a request, with the request's address, and stop listing it once `main` holds it. A merge commit, a squash and a rebase all count, also when a reviewer edited your note on the request's branch first.
+`ctx status` and `ctx pending` list a note that waits in a request, with the request's address, and stop listing it once `main` holds it. A merge commit, a squash and a rebase all count, also when a reviewer edited your note on the request's branch first, or when you made the hub read-only after the request opened.
 
 For an edited note, ctx reads the request's last commit from the host. GitLab keeps that commit for 14 days after the merge. When ctx looks later than that, or on a host that keeps no such commit, it can only go by what it last saw of your branch. When that does not show the merge, it lists the note as no longer merging, and `ctx-promote push <hub>` asks you which text to keep: `theirs` is the merged one.
 

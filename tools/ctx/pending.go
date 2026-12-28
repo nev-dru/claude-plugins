@@ -17,7 +17,8 @@ import (
 // clone ctx manages, under refs/ctx/request/<hub>/ there once it is in a request, or ahead of its upstream in the
 // user's own checkout. Until its session publishes it or cleans up, only the session's checkout under
 // ~/.config/ctx/promote holds it. This file keeps why each one waits and prints the pending list; settle.go settles
-// the conflicts bin/ctx-promote meets when it replays one, and request.go keeps the requests.
+// the conflicts bin/ctx-promote meets when it replays one, and request.go keeps the requests. A person can make a hub
+// read-only while a commit waits there: bin/ctx-promote then takes no command for the hub, and the list says so.
 
 // pendingOut is where ctx pending prints; tests capture it.
 var pendingOut io.Writer = os.Stdout
@@ -244,14 +245,34 @@ type waitingCommit struct {
 	Conflicts []conflict `json:"conflicts,omitempty"`
 }
 
+// mayHoldWaiting says that commits can wait for h, whatever its mode: it has a git host and a folder here.
+func mayHoldWaiting(h Hub) bool { return h.Git != "" && isClone(h.Root()) }
+
+// editableFirst goes before a bin/ctx-promote command for a hub in this mode, so that the command works as printed.
+func editableFirst(hub, mode string) string {
+	if mode != "read-only" {
+		return ""
+	}
+	return "ctx hub set " + hub + " mode=editable && "
+}
+
+func pushCommand(h Hub) string { return editableFirst(h.Name, h.Mode) + "ctx-promote push " + h.Name }
+
 // waitingCommits is h's pending list: the commits in a request, then the pending ones, then the ones whose session has
 // not published them, each group oldest first. A checkout git cannot read is left out, like any other commit.
 func waitingCommits(h Hub) []waitingCommit {
 	out := keptWaits(h)
 	unpublished, _ := unpublishedCommits(h)
+	first := editableFirst(h.Name, h.Mode)
 	for _, c := range unpublished {
 		out = append(out, waitingCommit{Commit: c.SHA[:7], Subject: c.Subject, Reason: "unpublished",
-			Why: "the session that wrote it has not pushed it yet; if that session is still open, finish there", Clears: c.publish(h.Name)})
+			Why: "the session that wrote it has not pushed it yet; if that session is still open, finish there", Clears: first + c.publish(h.Name)})
+	}
+	for i := range out {
+		// Not every commit needs a push: a request that merges on the host clears in a read-only hub too.
+		if first != "" && strings.Contains(out[i].Clears, first) {
+			out[i].Why += " (the hub is read-only: it must be made editable before this can be pushed)"
+		}
 	}
 	return out
 }
@@ -261,12 +282,24 @@ func waitingCommits(h Hub) []waitingCommit {
 // after one that asks are replayed in order, so they wait on the same answer; each request is replayed by
 // itself, so a question in one holds no other.
 func keptWaits(h Hub) []waitingCommit {
+	w := loadWaits(h.Name)
+	// A read-only folder of the person's own can be any repository they work in, and its commits are then no notes. One
+	// waits there only when ctx tried to push it for them or put it in a request.
+	recordedOnly := h.Path != "" && h.Mode == "read-only"
+	if recordedOnly && len(w.Commits) == 0 && len(w.Requests) == 0 {
+		return nil
+	}
 	held := heldCommits(h)
+	if recordedOnly {
+		held = slices.DeleteFunc(held, func(c heldCommit) bool {
+			_, tried := w.Commits[c.SHA]
+			return !tried && c.Request == ""
+		})
+	}
 	if len(held) == 0 {
 		return nil
 	}
-	w := loadWaits(h.Name)
-	push := "ctx-promote push " + h.Name
+	push := pushCommand(h)
 	if h.Path != "" && neverPushed(h) {
 		push = "the hub's first push, which is yours to make: " + firstPush(h)
 	}
@@ -289,7 +322,7 @@ func keptWaits(h Hub) []waitingCommit {
 				notes = append(notes, k.Note)
 				cmds = append(cmds, "ctx-promote resolve "+h.Name+" "+k.ID+" "+strings.Join(k.Answers, "|"))
 			}
-			wc.Reason, wc.Why, wc.Clears = "asks", strings.Join(notes, " and ")+" changed on the hub and here", strings.Join(cmds, "; ")
+			wc.Reason, wc.Why, wc.Clears = "asks", strings.Join(notes, " and ")+" changed on the hub and here", editableFirst(h.Name, h.Mode)+strings.Join(cmds, "; ")
 			wc.Conflicts = rec.Conflicts
 			asking = wc.Commit
 		case asking != "":
@@ -334,8 +367,8 @@ func waitingHead(hub string, own bool, ws []waitingCommit) string {
 
 // takeBackLine ends a hub's part of the pending list. A request closed without merging looks to git like one that still
 // waits, so only the person can say that a note there is over.
-func takeBackLine(hub string) string {
-	return "  no longer wanted, or its request was closed: ctx-promote drop " + hub + " <commit>, which shows its text first"
+func takeBackLine(hub, mode string) string {
+	return "  no longer wanted, or its request was closed: " + editableFirst(hub, mode) + "ctx-promote drop " + hub + " <commit>, which shows its text first"
 }
 
 // waitingText is the pending list as ctx status and ctx pending print it under a hub's line.
@@ -397,7 +430,8 @@ func answerConflict(h Hub, id, answer string) error {
 
 const pendingUsage = "usage: ctx pending [--hub H] [--json]"
 
-// pendingCommand is `ctx pending [--hub H] [--json]`, the pending list, and the steps bin/ctx-promote runs:
+// pendingCommand is `ctx pending [--hub H] [--json]`, the pending list, which names read-only hubs too, and the steps
+// bin/ctx-promote runs for an editable one:
 // refusal --words W (exit 0 and gitlab, github or other when a host's words say the branch is protected), and,
 // while it holds the hub's lock, settle --hub H --dir WORKTREE (exit 3 when a conflict needs the person's
 // answer, printed as JSON), note --hub H [--reason R --detail D], answer --hub H ID top|theirs|dispute,
@@ -436,14 +470,18 @@ func pendingCommand(args []string) (int, error) {
 		fmt.Fprintln(pendingOut, host)
 		return 0, nil
 	}
+	kind := "editable git hub"
+	if sub == "list" {
+		kind = "git hub"
+	}
 	var hubs []Hub
 	for _, h := range resolvedHubs() {
-		if (*hubName == "" || h.Name == *hubName) && h.Mode == "editable" && h.Git != "" && isClone(h.Root()) {
+		if (*hubName == "" || h.Name == *hubName) && mayHoldWaiting(h) && (h.Mode == "editable" || sub == "list") {
 			hubs = append(hubs, h)
 		}
 	}
 	if *hubName != "" && len(hubs) == 0 {
-		return 2, fmt.Errorf("no editable git hub named %s (ctx hub list)", *hubName)
+		return 2, fmt.Errorf("no %s named %s (ctx hub list)", kind, *hubName)
 	}
 	if sub != "list" && *hubName == "" {
 		return 2, fmt.Errorf("ctx pending %s needs --hub", sub)
@@ -461,7 +499,7 @@ func pendingCommand(args []string) (int, error) {
 				continue
 			}
 			text = append(append(text, waitingHead(h.Name, h.Path != "", ws)), waitingText(ws)...)
-			text = append(text, takeBackLine(h.Name))
+			text = append(text, takeBackLine(h.Name, h.Mode))
 			for _, w := range ws {
 				w.Hub = h.Name
 				all = append(all, w)
