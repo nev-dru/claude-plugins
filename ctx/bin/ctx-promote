@@ -112,16 +112,23 @@ why() { local hub="$1"; shift; ctx pending note --hub "$hub" "$@" > /dev/null 2>
 TRIES=5 # pushes tried while the hub's branch keeps moving under them
 
 oneline() { tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; } # git pads a host's lines to the terminal's width
-# GitHub's answer over ssh to a person, or a key, that may only read: it comes before git's own protocol starts, so it
-# has no remote: prefix. A ProxyCommand that reaches no host prints ERROR: lines too, so only GitHub's words count.
-READ_ONLY='^ERROR: ((Permission to .+ denied to |The key you are authenticating with has been marked as read only).*)'
+# GitHub's answers over ssh to a person, or a key, that may only read or may not see the hub at all: they come before
+# git's own protocol starts, so they have no remote: prefix. A ProxyCommand that reaches no host prints ERROR: lines
+# too, so only GitHub's words count.
+GITHUB_NO='^ERROR: ((Permission to .+ denied to |The key you are authenticating with has been marked as read only|Repository not found\.|The .+ organization has enabled or enforced SAML SSO).*)'
+# ssh's own line when the host knows none of the person's keys, as after their account there was removed.
+NO_KEY='^(([^ ]+@[^ ]+: )?Permission denied \([a-z,-]+\)\.).*'
+# Words that end a connection although nobody was refused: GitLab's while a part of it is down or overloaded, git's for
+# such an answer over https, and ssh's when a ProxyCommand or a jump host, which it calls UNKNOWN, ended it.
+NO_SERVICE='Internal API (unreachable|error \(5|returned redirect)|Gitaly, is not available|unable to handle this request due to load|requested too many times|returned error: (429|5[0-9][0-9])|^Connection closed by UNKNOWN port'
 said() { # said <git's output>: what the host itself said, on one line. GitLab frames an answer over ssh in rulers.
-  printf '%s\n' "$1" | sed -nE "s/$READ_ONLY/\\1/p; /^remote: *=+[[:space:]]*\$/d; s/^remote: *//p" | oneline
+  printf '%s\n' "$1" | sed -nE "s/$GITHUB_NO/\\1/p; s/$NO_KEY/\\1/p; /^remote: *=+[[:space:]]*\$/d; s/^remote: *(ERROR: )?//p" | oneline
 }
-ended() { # ended <git's output>: a push ended before git reported on the branch. ENDED is refused when the host said
-  # why, as GitLab and GitHub do to a person who may push nothing, and unreachable when it said nothing. WHY holds
-  # the host's words, or git's.
+ended() { # ended <git's output>: a fetch failed, or a push ended before git reported on the branch. ENDED is refused
+  # when the host said why, as GitLab and GitHub do to a person who may push nothing or may not see the hub, and
+  # unreachable when it said nothing or cannot serve anybody now. WHY holds the host's words, or git's.
   ENDED=refused WHY="$(said "$1")"
+  if grep -qE "$NO_SERVICE" <<< "$1"; then ENDED=unreachable; fi
   [ -z "$WHY" ] || return 0
   ENDED=unreachable WHY="$(printf '%s\n' "$1" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$1" | tail -n 1)"
 }
@@ -219,12 +226,10 @@ land() { # land <hub> <worktree> <tip>…: put the tips' commits on the hub's br
   # rule, scan or error (status 1, WHY holding the words). STOPPED, ASK and DONE are replay's, from the last try.
   # Where the hub's HUB.md says publish: request, nothing is pushed here: LANDED is ready (status 0), with the
   # worktree holding the commits for a branch of the writer's own.
-  local hub="$1" wt="$2" br base n=0; shift 2; br="$(field "$hub" branch)"
+  local hub="$1" wt="$2" br base out n=0; shift 2; br="$(field "$hub" branch)"
   DONE=" " STOPPED="" ASK="" WHY="" LANDED=error
   while :; do
-    if ! WHY="$(git -C "$wt" fetch -q origin "$br" 2>&1)"; then
-      WHY="$(printf '%s\n' "$WHY" | grep -m1 -E '^(fatal|error): ' || printf '%s\n' "$WHY" | tail -n 1)"; LANDED=unreachable; return 1
-    fi
+    out="$(git -C "$wt" fetch -q origin "$br" 2>&1)" || { ended "$out"; LANDED="$ENDED"; return 1; }
     base="$(git -C "$wt" rev-parse "origin/$br")"
     if [ $# -eq 1 ] && git -C "$wt" merge-base --is-ancestor "$base" "$1"; then # already on top of the branch
       git -C "$wt" checkout -q --detach "$1" || { WHY="could not check out $1"; LANDED=error; return 1; }
@@ -360,7 +365,8 @@ refresh_requests() { # refresh_requests <hub>: bring this writer's requests in a
   [ -n "$list" ] || return 0
   if ! out="$(git -C "$r" fetch -q origin "$br" 2>&1)"; then
     ended "$out"; SAID=1 UNDONE=1
-    echo "ctx-promote: could not reach the hub ($WHY); its requests stay as they are: run ctx-promote push $hub when it is reachable" >&2
+    if [ "$ENDED" = refused ]; then echo "ctx-promote: the host refused the push ($WHY); its requests stay as they are" >&2
+    else echo "ctx-promote: could not reach the hub ($WHY); its requests stay as they are: run ctx-promote push $hub when it is reachable" >&2; fi
     return 0
   fi
   out="$(ctx pending request sweep --hub "$hub")" || UNDONE=1

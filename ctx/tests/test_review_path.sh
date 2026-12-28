@@ -310,13 +310,26 @@ MR="$(sed -n 's/^opened merge request //p' "$T/carol.out")"
 hub_gets_decision "Uploads are chunked at 4 MB" uploads-are-chunked-at-4-mb
 as carol sync ctx sync --hub orbit --no-views > /dev/null 2>&1
 listed carol "$(clone carol)" "$SHA" "merge request $MR no longer merges into main: the hub changed" "ctx-promote push orbit, which rebases ctx's own branch $BRANCH and updates the request"
-# Q4: while the hub is out of reach, that push says so and fails
+# Q4: while the hub is out of reach, that push says so and fails, and when the host refuses her fetch it says that. The
+# stand-in for ssh prints the words in SSH_SAYS and ends the connection
+cat > "$T/ssh-says" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$SSH_SAYS" >&2
+exit 1
+EOF
+chmod +x "$T/ssh-says"
 mv "$REMOTE" "$REMOTE.away"
 RC=0; as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
 mv "$REMOTE.away" "$REMOTE"
 [ "$RC" -eq 2 ] || fail "a push that could not reach the hub to refresh a request ends with status $RC: $(cat "$T/carol.out" "$T/carol.err")"
 [[ "$(cat "$T/carol.err")" == "ctx-promote: could not reach the hub ("*"); its requests stay as they are: run ctx-promote push orbit when it is reachable" ]] || fail "Carol is not told the hub is out of reach: $(cat "$T/carol.err")"
 [ ! -s "$T/carol.out" ] || fail "a push that could not reach the hub also says: $(cat "$T/carol.out")"
+git -C "$(clone carol)" config remote.origin.url git@github.invalid:sync/orbit.git
+RC=0; SSH_SAYS="ERROR: Repository not found." GIT_SSH_COMMAND="$T/ssh-says" as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
+git -C "$(clone carol)" config remote.origin.url "$URL"
+[ "$RC" -eq 2 ] || fail "a push whose fetch the host refuses ends with status $RC while a request waits: $(cat "$T/carol.out" "$T/carol.err")"
+[ "$(cat "$T/carol.err")" = "ctx-promote: the host refused the push (Repository not found.); its requests stay as they are" ] || fail "Carol is not told the host refused her while a request waits: $(cat "$T/carol.err")"
+[ ! -s "$T/carol.out" ] || fail "a push whose fetch the host refuses also says: $(cat "$T/carol.out")"
 listed carol "$(clone carol)" "$SHA" "merge request $MR no longer merges into main: the hub changed" "ctx-promote push orbit, which rebases ctx's own branch $BRANCH and updates the request"
 : > "$T/pushes"
 as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || fail "Carol's push did not refresh her request: $(cat "$T/carol.err")"
@@ -516,12 +529,6 @@ nothing_waits carol
 # --- Q4, Q5: GitHub ends the push as early for a person who may only read, and over ssh its words have no remote:
 # prefix. They are the host's refusal, for a push to main as for one to a branch. A connection that fails after the
 # fetch still reads as a hub out of reach, also when a ProxyCommand reports that in an ERROR: line of its own
-cat > "$T/ssh-says" <<'EOF'
-#!/bin/sh
-printf '%s\n' "$SSH_SAYS" >&2
-exit 1
-EOF
-chmod +x "$T/ssh-says"
 over_ssh() { # over_ssh <words> <what Carol is told> <why ctx pending says it waits>: her push over a connection that
   # prints those words and ends. Her commit stays pending
   RC=0; SSH_SAYS="$1" GIT_SSH_COMMAND="$T/ssh-says" as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
@@ -551,6 +558,44 @@ over_ssh "ERROR: $READER" "the host refused the push ($READER); the commit stays
 hub_says "notes are pushed again"
 git -C "$(clone carol)" config --unset remote.origin.pushurl
 as carol retry ctx-promote push orbit > /dev/null 2>&1 || fail "Carol's push failed once GitHub let her push"
+nothing_waits carol
+
+# --- Q4, Q5: the host no longer lets Carol into the hub, so what it refuses is the fetch before her push. That reads as
+# its refusal too: in the words GitHub and GitLab print over ssh, or in ssh's when the host no longer knows her key.
+# GitLab answers in the same frame while a part of it is down, and a jump host refuses a key as the hub's host does:
+# through neither can she reach the hub
+framed() { # framed <words>: as gitlab-sshd prints an error (GitLab Shell's internal/sshd/session.go)
+  local ruler="========================================================================"
+  printf 'remote: \nremote: %s\nremote: \nremote: ERROR: %s\n\nremote: \nremote: %s\nremote: ' "$ruler" "$1" "$ruler"
+}
+UNSEEN="The project you were looking for could not be found or you don't have permission to view it."
+SSO="The 'sync' organization has enabled or enforced SAML SSO."
+stage carol note "Leavers keep their notes" "A note from a person who lost access stays on their computer."
+git -C "$(clone carol)" config remote.origin.url git@host.invalid:sync/orbit.git
+RC=0; SSH_SAYS="ERROR: Repository not found." GIT_SSH_COMMAND="$T/ssh-says" as carol "$SES" ctx-promote publish orbit "$WT" main > "$T/carol.out" 2> "$T/carol.err" || RC=$?
+[ "$RC" -eq 2 ] || fail "a publish whose fetch GitHub refuses must fail with status 2, got $RC: $(cat "$T/carol.out")"
+[ "$(cat "$T/carol.err")" = "ctx-promote: the host refused the push (Repository not found.); the commit stays pending" ] || fail "Carol is not told that GitHub refused the fetch: $(cat "$T/carol.err")"
+as carol "$SES" ctx-promote cleanup orbit "$WT" > /dev/null 2>&1
+refused_fetch() { # refused_fetch <what the connection prints> <the words Carol is told>
+  over_ssh "$1" "the host refused the push ($2); the commit stays pending" \
+    "the host refused the push: $2"$'\n'"    clears: ctx-promote push orbit, once the host allows the push"
+}
+lost_fetch() { # lost_fetch <what the connection prints> <the words Carol is told>
+  over_ssh "$1" "could not reach the hub ($2); the commit stays pending: run ctx-promote push orbit when it is reachable" \
+    "the hub could not be reached: $2"$'\n'"    clears: ctx-promote push orbit"
+}
+refused_fetch "ERROR: Repository not found." "Repository not found."
+refused_fetch "ERROR: $SSO"$'\n'"To access this repository, you must use the HTTPS remote with a personal access token" "$SSO"
+refused_fetch "$(framed "$UNSEEN")" "$UNSEEN"
+NO_KEY="git@host.invalid: Permission denied (publickey)."
+refused_fetch "$NO_KEY"$'\r' "$NO_KEY"
+lost_fetch "ssh: connect to host host.invalid port 22: Operation timed out" "$LOST"
+lost_fetch "ERROR: (gcloud.compute.start-iap-tunnel) Error while connecting [4003: 'failed to connect to backend']." "$LOST"
+lost_fetch "$(framed "Internal API unreachable")" "Internal API unreachable"
+NO_JUMP="carol@jump.invalid: Permission denied (publickey)."
+lost_fetch "$NO_JUMP"$'\r\n'"Connection closed by UNKNOWN port 65535"$'\r' "$NO_JUMP"
+git -C "$(clone carol)" config remote.origin.url "$URL"
+as carol retry ctx-promote push orbit > /dev/null 2>&1 || fail "Carol's push failed once the host let her in again"
 nothing_waits carol
 
 # --- Q3, Q4, Q5: GitHub refuses the push with GH006. gh opens the pull request, and GitLab's push options are not sent
