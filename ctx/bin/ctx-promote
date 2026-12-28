@@ -112,11 +112,14 @@ why() { local hub="$1"; shift; ctx pending note --hub "$hub" "$@" > /dev/null 2>
 TRIES=5 # pushes tried while the hub's branch keeps moving under them
 
 oneline() { tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; } # git pads a host's lines to the terminal's width
+# GitHub's answer over ssh to a person, or a key, that may only read: it comes before git's own protocol starts, so it
+# has no remote: prefix. A ProxyCommand that reaches no host prints ERROR: lines too, so only GitHub's words count.
+READ_ONLY='^ERROR: ((Permission to .+ denied to |The key you are authenticating with has been marked as read only).*)'
 said() { # said <git's output>: what the host itself said, on one line. GitLab frames an answer over ssh in rulers.
-  printf '%s\n' "$1" | sed -n '/^remote: *==*[[:space:]]*$/d; s/^remote: *//p' | oneline
+  printf '%s\n' "$1" | sed -nE "s/$READ_ONLY/\\1/p; /^remote: *=+[[:space:]]*\$/d; s/^remote: *//p" | oneline
 }
 ended() { # ended <git's output>: a push ended before git reported on the branch. ENDED is refused when the host said
-  # why, as GitLab does to a person whose role may push nothing, and unreachable when it said nothing. WHY holds
+  # why, as GitLab and GitHub do to a person who may push nothing, and unreachable when it said nothing. WHY holds
   # the host's words, or git's.
   ENDED=refused WHY="$(said "$1")"
   [ -z "$WHY" ] || return 0

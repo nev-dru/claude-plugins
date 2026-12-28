@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.5
+
+When you may only read a hub on GitHub, ctx says that GitHub refused your note, not that the hub could not be reached.
+
+- This concerns a hub you reach over ssh. `ctx-promote`, `ctx pending` and `ctx status` now give GitHub's own words, such as `Permission to acme/orbit.git denied to carol.` Before, they told you to push again once the hub is reachable, and every try failed the same way. Your note is kept, as before: ask for write access to the repository, then run `ctx-promote push <hub>`.
+- A deploy key that GitHub marks as read-only gets the same answer.
+- A hub that is really out of reach still reads so.
+
 ## 0.17.4
 
 When you draft a `HUB.md` again for a hub whose draft you accepted, the terms that draft blocks stay blocked.

@@ -513,6 +513,46 @@ git -C "$(clone carol)" config --unset remote.origin.pushurl
 as carol retry ctx-promote push orbit > /dev/null 2>&1 || fail "Carol's push failed once GitLab let her push"
 nothing_waits carol
 
+# --- Q4, Q5: GitHub ends the push as early for a person who may only read, and over ssh its words have no remote:
+# prefix. They are the host's refusal, for a push to main as for one to a branch. A connection that fails after the
+# fetch still reads as a hub out of reach, also when a ProxyCommand reports that in an ERROR: line of its own
+cat > "$T/ssh-says" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$SSH_SAYS" >&2
+exit 1
+EOF
+chmod +x "$T/ssh-says"
+over_ssh() { # over_ssh <words> <what Carol is told> <why ctx pending says it waits>: her push over a connection that
+  # prints those words and ends. Her commit stays pending
+  RC=0; SSH_SAYS="$1" GIT_SSH_COMMAND="$T/ssh-says" as carol retry ctx-promote push orbit > "$T/carol.out" 2> "$T/carol.err" || RC=$?
+  [ "$RC" -eq 2 ] || fail "a push that ended with '$1' must fail with status 2, got $RC: $(cat "$T/carol.out" "$T/carol.err")"
+  [ "$(cat "$T/carol.err")" = "ctx-promote: $2" ] || fail "after '$1' Carol is told: $(cat "$T/carol.err")"
+  has "$(as carol check ctx pending)" "    waits: $3" || fail "after '$1' the pending list says: $(as carol check ctx pending)"
+  [ -n "$(refs carol pending)" ] && [ -z "$(refs carol request)" ] || fail "after '$1' Carol's commit does not wait as pending: $(refs carol pending) $(refs carol request)"
+}
+READER="Permission to sync/orbit.git denied to carol."
+READ_KEY="The key you are authenticating with has been marked as read only."
+host github
+stage carol note "Readers keep their notes" "A note from a person who may only read stays on their computer."
+as carol "$SES" ctx-promote cleanup orbit "$WT" > /dev/null 2>&1
+git -C "$(clone carol)" config remote.origin.pushurl git@github.invalid:sync/orbit.git
+for WORDS in "$READER" "$READ_KEY"; do
+  over_ssh "ERROR: $WORDS" "the host refused the push ($WORDS); the commit stays pending" \
+    "the host refused the push: $WORDS"$'\n'"    clears: ctx-promote push orbit, once the host allows the push"
+done
+LOST="fatal: Could not read from remote repository."
+for WORDS in "ssh: connect to host github.invalid port 22: Operation timed out" \
+  "ERROR: (gcloud.compute.start-iap-tunnel) Error while connecting [4003: 'failed to connect to backend']."; do
+  over_ssh "$WORDS" "could not reach the hub ($LOST); the commit stays pending: run ctx-promote push orbit when it is reachable" \
+    "the hub could not be reached: $LOST"$'\n'"    clears: ctx-promote push orbit"
+done
+hub_says "notes arrive through requests" "publish: request"
+over_ssh "ERROR: $READER" "the host refused the push ($READER); the commit stays pending" "the host refused the push: $READER"
+hub_says "notes are pushed again"
+git -C "$(clone carol)" config --unset remote.origin.pushurl
+as carol retry ctx-promote push orbit > /dev/null 2>&1 || fail "Carol's push failed once GitHub let her push"
+nothing_waits carol
+
 # --- Q3, Q4, Q5: GitHub refuses the push with GH006. gh opens the pull request, and GitLab's push options are not sent
 host github github; echo opens > "$T/gh"
 share carol note "Queues drain oldest first" "A device uploads its oldest queued file first."
