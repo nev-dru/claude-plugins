@@ -2,6 +2,7 @@ package main
 
 import (
 	"math/rand"
+	"regexp"
 	"regexp/syntax"
 	"strings"
 	"testing"
@@ -68,6 +69,10 @@ func TestKeyBeforePunctuation(t *testing.T) {
 	}
 }
 
+// endOfKey is what a pattern takes after the key, such as the \n a string in code holds. Left on, it would end the key
+// before the mark under test does.
+var endOfKey = regexp.MustCompile("(?i:\\\\[nr]|[\\s;'\"`\\\\])+$")
+
 // Every rule of the installed Betterleaks, with a key made from the rule's own pattern: what is a hit at the end of the
 // text is one before a comma, a full stop and a closing bracket.
 func TestEveryRuleBeforePunctuation(t *testing.T) {
@@ -94,7 +99,7 @@ func TestEveryRuleBeforePunctuation(t *testing.T) {
 		}
 		r, key, found := rand.New(rand.NewSource(1)), "", false
 		for try := 0; try < 40 && !found; try++ { // a filter drops some, such as one that holds a word
-			key = strings.TrimRight(matching(r, re), " \n;'\"`\\")
+			key = endOfKey.ReplaceAllString(matching(r, re), "")
 			found = named(id, "use "+key)
 		}
 		if !found { // a rule that needs a second value close by, or whose pattern this simple generator cannot fill
