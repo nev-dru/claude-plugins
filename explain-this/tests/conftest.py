@@ -50,8 +50,10 @@ def lesson_dir(tmp_path: Path) -> Path:
 @pytest.fixture
 def browser(tmp_path: Path) -> Iterator["Browser"]:
     """A headless Chrome driven over the DevTools pipe (tests/cdp.py)."""
-    from tests.cdp import Browser
+    from tests.cdp import CHROME, Browser
 
+    if not CHROME.exists():
+        pytest.skip("Google Chrome not installed")
     b = Browser(tmp_path / "profile")
     yield b
     b.close()

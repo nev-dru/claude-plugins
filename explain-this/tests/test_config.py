@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from explain_this.config import Config, ConfigError, PipelineConfig, load_config
+from tests.platforms import runs_a_check
 
 
 def test_missing_file_gives_defaults(tmp_path: Path) -> None:
@@ -43,6 +44,7 @@ def test_default_path_is_under_explain_home(_explain_home: Path) -> None:
     assert load_config().pipeline == PipelineConfig(concurrency=2)
 
 
+@runs_a_check
 def test_build_uses_config_runners(tmp_path: Path, _explain_home: Path) -> None:
     import json
 

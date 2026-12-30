@@ -4,15 +4,11 @@ import threading
 import time
 from pathlib import Path
 
-import pytest
-
 from explain_this.paths import project_id
 from explain_this.server import make_server
 from explain_this.store.db import open_learner
-from tests.cdp import CHROME, Browser, answer, click
+from tests.cdp import Browser, answer, click
 from tests.sample import REPO
-
-pytestmark = pytest.mark.skipif(not CHROME.exists(), reason="Google Chrome not installed")
 
 
 def test_served_lesson_records_every_format(lesson_dir: Path, tmp_path: Path, browser: Browser) -> None:

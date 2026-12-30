@@ -21,18 +21,18 @@ from explain_this.verify import VerifyContext, verify
 from explain_this.verify.runners import run_check
 from tests.lesson_factory import make_store_and_lesson
 from tests.platforms import runs_a_check
-from tests.repo_builder import _git, build_repo  # pyright: ignore[reportPrivateUsage]
+from tests.repo_builder import build_repo, git
 
 
 def commit(repo: Path, msg: str) -> None:
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "-m", msg, date="2026-01-07T00:00:00Z")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", msg, date="2026-01-07T00:00:00Z")
 
 
 def empty_repo(tmp_path: Path, files: dict[str, str]) -> Path:
     repo = tmp_path / "r"
     repo.mkdir()
-    _git(repo, "init", "-q", "-b", "main")
+    git(repo, "init", "-q", "-b", "main")
     for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(text, encoding="utf-8")

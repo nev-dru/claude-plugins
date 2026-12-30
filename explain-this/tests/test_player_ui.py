@@ -3,12 +3,8 @@
 import re
 from pathlib import Path
 
-import pytest
-
-from tests.cdp import CHROME, Browser, answer, click
+from tests.cdp import Browser, answer, click
 from tests.sample import REPO, build_sample, sample_lesson
-
-pytestmark = pytest.mark.skipif(not CHROME.exists(), reason="Google Chrome not installed")
 
 STEP2_LAST = (
     "ExplainPlayer.go('step', 1); for (let i = 0; i < 2; i++) "

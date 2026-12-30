@@ -18,12 +18,12 @@ from explain_this.verify.code_rules import _pin  # pyright: ignore[reportPrivate
 from explain_this.verify.runners import run_check
 from tests.lesson_factory import make_store_and_lesson
 from tests.platforms import runs_a_check
-from tests.repo_builder import _git, build_repo  # pyright: ignore[reportPrivateUsage]
+from tests.repo_builder import build_repo, git
 
 
 def _commit(repo: Path, msg: str) -> None:
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "-m", msg, date="2026-01-05T00:00:00Z")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", msg, date="2026-01-05T00:00:00Z")
 
 
 # C1 -------------------------------------------------------------------------------------------

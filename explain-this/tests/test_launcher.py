@@ -29,7 +29,9 @@ echo "explain.py $1" >> "$CALLS"
 PYTHON
 chmod +x "$UV_PROJECT_ENVIRONMENT/bin/python"
 """
-TOOLS = ("sh", "dirname", "uname", "sed", "awk", "mkdir", "mktemp", "curl", "tar", "mv", "rm", "cat", "chmod")
+TOOLS = ("sh", "dirname", "uname", "sed", "awk", "mkdir", "mktemp", "curl", "mv", "rm", "cat", "chmod")
+# The tar of Linux runs gzip as a program of its own; the one of macOS does not.
+UNPACK = ("tar", "gzip")
 
 
 @dataclass
@@ -71,7 +73,7 @@ def installed(tmp_path: Path) -> Installed:
     shutil.copytree(ROOT / "bin", plugin / "bin")
     programs = tmp_path / "programs"
     programs.mkdir()
-    for tool in (*TOOLS, "sha256sum" if shutil.which("sha256sum") else "shasum"):
+    for tool in (*TOOLS, *UNPACK, "sha256sum" if shutil.which("sha256sum") else "shasum"):
         found = shutil.which(tool)
         assert found, tool
         (programs / tool).symlink_to(found)

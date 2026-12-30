@@ -2,7 +2,6 @@
 version must be drawn again before it can open lessons"."""
 
 import json
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,17 +12,13 @@ from explain_this.changemap.lessons import Shelf
 from explain_this.changemap.model import ChangeMap
 from explain_this.changemap.older import OlderMapError, with_range
 from tests.area_fakes import learn, lesson_folder, two_areas
-from tests.cdp import CHROME, Browser
+from tests.cdp import Browser
 from tests.map_fakes import page_data, page_folder
+from tests.repo_builder import git
 from tests.test_map_lesson_page import READY, SAYS, press
 from tests.test_plugin import serving
 
 DRAW_AGAIN = "Draw it again with explain"
-
-
-def git(repo: Path, *args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
-    return done.stdout.strip()
 
 
 def make_older(repo: Path) -> None:
@@ -92,7 +87,6 @@ def test_the_change_of_an_older_map_is_told_from_its_commits_whatever_has_moved_
             with_range(repo, slug, untold)
 
 
-@pytest.mark.skipif(not CHROME.exists(), reason="Google Chrome not installed")
 def test_the_served_page_of_an_older_map_offers_a_lesson_at_its_price(
     tmp_path: Path, browser: Browser
 ) -> None:

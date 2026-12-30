@@ -4,7 +4,6 @@ the button when Plannotator is missing". And "other pages in the browser
 cannot start a run"."""
 
 import json
-import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -19,8 +18,9 @@ from explain_this.desk import LessonDesk
 from explain_this.paths import project_id
 from explain_this.server import make_server
 from tests.area_fakes import CHECKOUT_FILES, PRICING_FILES, page_data, page_folder, two_areas
-from tests.cdp import CHROME, Browser
+from tests.cdp import Browser
 from tests.plannotator_fake import DISMISSED, LINK, Plannotator
+from tests.repo_builder import git
 from tests.test_desk import OTHER_PAGES, Model, Shop
 from tests.test_map_lesson_page import READY
 from tests.test_older_maps import make_older
@@ -65,10 +65,6 @@ def review(shop: Shop, state: str) -> dict[str, Any]:
         assert time.monotonic() < end, now
         time.sleep(0.05)
     return now
-
-
-def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
 
 
 def uncommitted(repo: Path) -> None:
@@ -122,7 +118,7 @@ def test_the_first_commit_of_a_repository_can_be_commented_on(
     it is of the repository's first commit, which is checked out."""
     shop = served()
     git(shop.repo, "checkout", "HEAD~1")
-    first = git(shop.repo, "rev-parse", "HEAD").strip()
+    first = git(shop.repo, "rev-parse", "HEAD")
     kept = page_folder(shop.repo) / "work" / "map.json"
     kept.write_text(json.dumps(page_data(shop.repo) | {"rev_range": f"{EMPTY_TREE}..{first}"}))
     assert shop.send("POST", COMMENT, ONE) == (200, {})
@@ -223,15 +219,11 @@ def test_another_page_cannot_open_a_review(
 
 
 # -- the button, in a browser ---------------------------------------------------------------------------
-in_a_browser = pytest.mark.skipif(not CHROME.exists(), reason="Google Chrome not installed")
-
-
 def open_map(browser: Browser, shop: Shop) -> None:
     browser.open(f"http://127.0.0.1:{shop.port}/shop/index.html", ready=READY)
     browser.wait_for("document.querySelector('#lesson button')")  # the server has answered
 
 
-@in_a_browser
 def test_the_button_opens_the_review_and_the_page_follows_it(
     served: Callable[..., Shop], plannotator: Plannotator, browser: Browser
 ) -> None:
@@ -252,7 +244,6 @@ def test_the_button_opens_the_review_and_the_page_follows_it(
     assert not [m for m in browser.console if "Content Security Policy" in m]
 
 
-@in_a_browser
 def test_a_review_turned_down_says_why_under_the_button(
     served: Callable[..., Shop], plannotator: Plannotator, browser: Browser
 ) -> None:
@@ -265,7 +256,6 @@ def test_a_review_turned_down_says_why_under_the_button(
     assert browser.js(OFFERS) == "Comment in Plannotator"
 
 
-@in_a_browser
 def test_without_plannotator_there_is_no_button(
     served: Callable[..., Shop], browser: Browser, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -276,7 +266,6 @@ def test_without_plannotator_there_is_no_button(
     assert shop.send("POST", COMMENT, ONE) == (409, {"error": "Plannotator is no longer installed."})
 
 
-@in_a_browser
 def test_a_map_opened_from_disk_has_no_button(
     tmp_path: Path, plannotator: Plannotator, browser: Browser
 ) -> None:

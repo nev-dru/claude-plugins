@@ -17,9 +17,11 @@ _ENV = {
 }
 
 
-def _git(repo: Path, *args: str, date: str = "2026-01-01T00:00:00Z") -> None:
+def git(repo: Path, *args: str, date: str = "2026-01-01T00:00:00Z") -> str:
+    """What git printed. It commits as the fixture's author, on a computer whose git knows no name too."""
     env = {**os.environ, **_ENV, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
-    subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True)
+    done = subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True, text=True)
+    return done.stdout.strip()
 
 
 def _overlay(src: Path, dest: Path) -> None:
@@ -40,11 +42,11 @@ def _overlay(src: Path, dest: Path) -> None:
 def build_repo(name: str, dest: Path, commits: int = 2) -> Path:
     repo = dest / name
     repo.mkdir(parents=True)
-    _git(repo, "init", "-q", "-b", "main")
+    git(repo, "init", "-q", "-b", "main")
     for n in range(1, commits + 1):
         _overlay(FIXTURES / name / f"c{n}", repo)
-        _git(repo, "add", "-A")
+        git(repo, "add", "-A")
         written = FIXTURES / name / f"c{n}.message"
         message = written.read_text() if written.exists() else f"commit {n}"
-        _git(repo, "commit", "-q", "-m", message, date=f"2026-01-0{n}T00:00:00Z")
+        git(repo, "commit", "-q", "-m", message, date=f"2026-01-0{n}T00:00:00Z")
     return repo

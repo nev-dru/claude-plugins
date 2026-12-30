@@ -4,9 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.cdp import CHROME, Browser
-
-pytestmark = pytest.mark.skipif(not CHROME.exists(), reason="Google Chrome not installed")
+from tests.cdp import Browser
 
 SOLVED = [
     "Parse the file with ast",

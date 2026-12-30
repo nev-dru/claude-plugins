@@ -17,10 +17,8 @@ from explain_this.desk import LessonDesk
 from explain_this.paths import project_id
 from explain_this.server import make_server
 from tests.area_fakes import learn, lesson_folder, page_folder, two_areas
-from tests.cdp import CHROME, Browser, click
+from tests.cdp import Browser, click
 from tests.test_desk import Model
-
-pytestmark = pytest.mark.skipif(not CHROME.exists(), reason="Google Chrome not installed")
 
 READY = "!!document.querySelector('#main h2')"
 LESSON = "document.getElementById('lesson')"
