@@ -1,0 +1,43 @@
+# The sandbox that a lesson's checks run in is macOS's own, and the tests of the pages drive the Chrome of
+# this runner image; ci.yml skips both on Linux. GitHub can be short of Macs and then cancels the jobs that
+# wait for one, so this asks for a single Mac, and only when the plugin changes.
+name: explain-this on macOS
+
+on:
+  pull_request:
+    paths:
+      - explain-this/**
+      - .github/workflows/explain-this-macos.yml
+  push:
+    branches: [main]
+    paths:
+      - explain-this/**
+      - .github/workflows/explain-this-macos.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: explain-this-macos-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: explain-this plugin on macOS
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: explain-this
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # This image has no Go, and nowhere else can a lesson's check in Go be run.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/ctx/go.mod
+          cache: false
+      - name: First run, without uv
+        run: |
+          env PATH=/usr/bin:/bin bin/explain-this --version
+          echo "$HOME/.local/share/explain-this/uv/$(head -n 1 bin/uv.pin)" >> "$GITHUB_PATH"
+      - run: uv run --locked pytest --durations=5

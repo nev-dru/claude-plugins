@@ -118,39 +118,6 @@ jobs:
       - run: make player-test
       - run: make test
 
-  # The sandbox that a lesson's checks run in is macOS's own, and the tests of the pages drive the Chrome of
-  # this runner image.
-  explain-this-macos:
-    name: explain-this plugin on macOS (${{ matrix.part }} of 3)
-    runs-on: macos-15
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    defaults:
-      run:
-        working-directory: explain-this
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # This image has no Go, and nowhere else can a lesson's check in Go be run.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: tools/ctx/go.mod
-          cache: false
-      - name: First run, without uv
-        run: |
-          env PATH=/usr/bin:/bin bin/explain-this --version
-          echo "$HOME/.local/share/explain-this/uv/$(head -n 1 bin/uv.pin)" >> "$GITHUB_PATH"
-      - name: Every third test file
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          files=(tests/test_*.py)
-          part=()
-          for ((n = PART - 1; n < ${#files[@]}; n += 3)); do part+=("${files[n]}"); done
-          uv run --locked pytest --durations=5 "${part[@]}"
-
   release:
     name: ctx release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
