@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -199,16 +201,200 @@ func TestStatusTextListsEachWaitingCommitUnderItsHub(t *testing.T) {
 	}
 }
 
-// Requirement: when git cannot say which commits wait, ctx status still counts them and names the command that pushes
-// them, which makes a read-only hub editable first.
-func TestStatusNamesThePushWhenItCannotListTheCommits(t *testing.T) {
+// Requirement: when git cannot compare what waits with the hub's branch, ctx pending and ctx status say that commits wait
+// and why ctx cannot list them. They name what else waits as before, and offer to take a note back only where they name
+// one. Set to a branch the host does not have, a hub gives git nothing to compare with.
+func TestBothListsSayWhyTheyCannotListWhatWaits(t *testing.T) {
+	const kept, other = "refs/ctx/pending/orbit/20260309-101500-411", "refs/ctx/pending/orbit/20260309-111500-512"
+	const takeBack = "  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first\n"
+	const anyWords = "(its own words)" // git's differ with its version and with what is wrong
+	unlisted := func(commits, branch, git string) string {
+		return "  ctx cannot list " + commits + "\n    waits: git cannot compare what waits here with the hub's branch " + branch + " (git says fatal: " + git +
+			")\n    clears: ctx sync --hub orbit, which fetches that branch; if the hub has another one, set it first: ctx hub set orbit branch=<name>\n"
+	}
+	missing := func(refs string) string {
+		return "ambiguous argument '" + refs + "': unknown revision or path not in the working tree."
+	}
+	keep := func(t *testing.T, clone, ref string) string {
+		return keepNote(t, clone, ref, "Retry budget is 7 attempts")[:7]
+	}
+	trunk := func(t *testing.T) { hubDo(t, "set", "orbit", "branch=trunk") }
+	for name, c := range map[string]func(t *testing.T, clone string) (want string){
+		"kept as pending": func(t *testing.T, clone string) string {
+			keep(t, clone, kept)
+			trunk(t)
+			return "orbit: 1 commit pending\n" + unlisted("1 commit", "trunk", missing("origin/trunk.."+kept))
+		},
+		"the hub is read-only too": func(t *testing.T, clone string) string {
+			keep(t, clone, kept)
+			trunk(t)
+			hubDo(t, "set", "orbit", "mode=read-only")
+			return "orbit: 1 commit pending\n" + unlisted("1 commit", "trunk", missing("origin/trunk.."+kept))
+		},
+		"one is in a request": func(t *testing.T, clone string) string {
+			keep(t, clone, kept)
+			keep(t, clone, "refs/ctx/request/orbit/20260309-111500-512")
+			trunk(t)
+			return "orbit: 2 commits pending\n" + unlisted("2 commits", "trunk", missing("origin/trunk.."+kept))
+		},
+		"a session has not published another": func(t *testing.T, clone string) string {
+			keep(t, clone, kept)
+			checkout := filepath.Join(localCtxDir(), "promote", "orbit-20260309-111500-512")
+			sha := commitNote(t, clone, checkout, "Uploads resume")[:7]
+			trunk(t)
+			// git names the checkout by its real path, and a scratch folder on macOS is behind a symbolic link.
+			real, err := filepath.EvalSymlinks(checkout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return "orbit: 2 commits pending\n" + unlisted("1 commit", "trunk", missing("origin/trunk.."+kept)) + "  " + sha + " promote: Uploads resume\n" +
+				"    waits: the session that wrote it has not pushed it yet; if that session is still open, finish there\n    clears: ctx-promote publish orbit '" + real + "' main\n" + takeBack
+		},
+		"git cannot read one of two": func(t *testing.T, clone string) string {
+			sha := keep(t, clone, kept)
+			writeFile(t, filepath.Join(clone, ".git", filepath.FromSlash(other)), strings.Repeat("a", 40)+"\n")
+			return "orbit: 2 commits pending\n" + unlisted("1 commit", "main", anyWords) +
+				"  " + sha + " promote: Retry budget is 7 attempts\n    waits: not pushed yet\n    clears: ctx-promote push orbit\n" + takeBack
+		},
+		"git cannot read the clone": func(t *testing.T, clone string) string {
+			keep(t, clone, kept)
+			writeFile(t, filepath.Join(clone, ".git", "HEAD"), "no branch\n")
+			return "orbit: some commits may wait to be pushed\n" + unlisted("the commits", "main", anyWords)
+		},
+		"the host renamed its branch, and a sync fetched it": func(t *testing.T, clone string) string {
+			sha := keep(t, clone, kept)
+			origin, _ := gitCmd(clone, "remote", "get-url", "origin")
+			gitIn(t, strings.TrimPrefix(origin, "file://"), "branch", "-m", "main", "trunk")
+			trunk(t)
+			if got := pendingList(t); !strings.Contains(got, "\n  ctx cannot list 1 commit\n") || !strings.Contains(got, "\n    clears: ctx sync --hub orbit, ") {
+				t.Errorf("before the sync ctx pending reads:\n%s", got)
+			}
+			syncOnly(t, true)
+			return "orbit: 1 commit pending\n  " + sha + " promote: Retry budget is 7 attempts\n    waits: not pushed yet\n    clears: ctx-promote push orbit\n" + takeBack
+		},
+		"the branch is put right": func(t *testing.T, clone string) string {
+			sha := keep(t, clone, kept)
+			trunk(t)
+			hubDo(t, "set", "orbit", "branch=main")
+			return "orbit: 1 commit pending\n  " + sha + " promote: Retry budget is 7 attempts\n    waits: not pushed yet\n    clears: ctx-promote push orbit\n" + takeBack
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := c(t, orbitClone(t))
+			for what, got := range map[string]string{"ctx pending": pendingList(t), "ctx status": statusList(t)} {
+				if strings.Contains(want, anyWords) {
+					got = regexp.MustCompile(`\(git says fatal: .+\)\n`).ReplaceAllString(got, "(git says fatal: "+anyWords+")\n")
+				}
+				if got != want {
+					t.Errorf("%s reads:\n%s\nwant:\n%s", what, got, want)
+				}
+			}
+		})
+	}
+}
+
+// Requirement: a push that fails while git cannot compare what waits with the hub's branch forgets neither why the other
+// commits wait nor an answer the person gave, so the lists are right again once the branch is.
+func TestAPushKeepsTheReasonsOfCommitsItCannotRead(t *testing.T) {
 	keepNote(t, orbitClone(t), "refs/ctx/pending/orbit/20260309-101500-411", "Retry budget is 7 attempts")
-	hubDo(t, "set", "orbit", "branch=trunk") // the host has no such branch to compare with
-	for mode, push := range map[string]string{"editable": "ctx-promote push orbit", "read-only": "ctx hub set orbit mode=editable && ctx-promote push orbit"} {
-		hubDo(t, "set", "orbit", "mode="+mode)
-		if got, want := statusList(t), "orbit: 1 commit pending ("+push+")\n"; got != want {
-			t.Errorf("ctx status of a hub that is %s reads:\n%s\nwant:\n%s", mode, got, want)
+	note := func(reason, detail string) {
+		if err := noteWait(registeredOrbit(t), reason, detail); err != nil {
+			t.Fatal(err)
 		}
+	}
+	note("refused", "Every commit must name its ticket")
+	w := loadWaits("orbit")
+	w.Answers["45bc05d758d4"] = "top"
+	if err := saveWaits("orbit", w); err != nil {
+		t.Fatal(err)
+	}
+	before := pendingList(t)
+	hubDo(t, "set", "orbit", "branch=trunk")
+	note("unreachable", "fatal: couldn't find remote ref trunk")
+	hubDo(t, "set", "orbit", "branch=main")
+	if got := pendingList(t); got != before || !strings.Contains(before, "the host refused the push: Every commit must name its ticket") {
+		t.Errorf("ctx pending reads:\n%s\nwas:\n%s", got, before)
+	}
+	if got := loadWaits("orbit").Answers["45bc05d758d4"]; got != "top" {
+		t.Errorf("the answer reads %q", got)
+	}
+}
+
+// Requirement: the JSON of both lists gives such commits one row, with how many wait and no commit id, so that a session
+// that reads it does not take the hub for one where nothing waits.
+func TestTheJSONOfBothListsCountsWhatTheyCannotList(t *testing.T) {
+	clone := orbitClone(t)
+	keepNote(t, clone, "refs/ctx/pending/orbit/20260309-101500-411", "Retry budget is 7 attempts")
+	keepNote(t, clone, "refs/ctx/pending/orbit/20260309-111500-512", "Uploads resume")
+	hubDo(t, "set", "orbit", "branch=trunk")
+	var rows []waitingCommit
+	if err := json.Unmarshal([]byte(pendingList(t, "--json")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Hub != "orbit" || rows[0].Reason != "unlisted" || rows[0].Count != 2 || rows[0].Commit != "" || !strings.Contains(rows[0].Why, "origin/trunk") {
+		t.Fatalf("ctx pending --json reads %+v", rows)
+	}
+	db, m, err := openFromFlag("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, h := range status(db.DB, m, time.Now(), t.TempDir()).Hubs {
+		if h.Name == "orbit" && (h.Pending != 2 || len(h.Waiting) != 1 || h.Waiting[0].Count != 2) {
+			t.Errorf("ctx status --json counts %d commits pending: %+v", h.Pending, h.Waiting)
+		}
+	}
+}
+
+// Requirement: in a folder the person works in themselves, no ref says how many commits wait. When git cannot compare the
+// folder with the hub's branch, both lists say that some may wait. They stay silent about a folder without that branch
+// when the host has it, because ctx commits on no other, and about a commit the person's own rebase replaced.
+func TestBothListsSayWhenTheyCannotReadAFolderOfThePersonsOwn(t *testing.T) {
+	for name, c := range map[string]struct {
+		before func(t *testing.T, own string)
+		want   func(own, sha string) string
+	}{
+		"the host has no such branch": {
+			before: func(t *testing.T, _ string) { hubDo(t, "set", "orbit", "branch=trunk") },
+			want: func(_, _ string) string {
+				return "orbit: some commits may wait to be pushed\n  ctx cannot list the commits\n" +
+					"    waits: git cannot compare what waits here with the hub's branch trunk (git says fatal: ambiguous argument 'origin/trunk..refs/heads/trunk': unknown revision or path not in the working tree.)\n" +
+					"    clears: ctx sync --hub orbit, which fetches that branch; if the hub has another one, set it first: ctx hub set orbit branch=<name>\n"
+			}},
+		"only the host has the branch": {before: func(t *testing.T, own string) { gitIn(t, own, "branch", "-m", "main", "draft") }},
+		"git deleted the commit a rebase replaced": {
+			before: func(t *testing.T, _ string) {
+				w := loadWaits("orbit")
+				w.Requests[ownRequest] = requestRecord{Branch: "ctx/carol/1", Tip: strings.Repeat("a", 40), Target: "main"}
+				if err := saveWaits("orbit", w); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: func(_, sha string) string {
+				return "orbit: 1 commit not pushed\n  " + sha + " promote: Uploads resume\n    waits: not pushed yet\n    clears: ctx-promote push orbit\n" +
+					"  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first\n"
+			}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			url, _ := gitOrigin(t, map[string]string{"HUB.md": orbitHubMD, "timeline.md": "# Timeline\n"})
+			t.Setenv("HOME", t.TempDir())
+			own := filepath.Join(t.TempDir(), "orbit")
+			hubDo(t, "add", url, "--name", "orbit", "--path", own, "--editable")
+			writeAndCommitAs(t, own, "Carol Reyes", "carol@example.com", "promote: Uploads resume", map[string]string{"notes/uploads.md": "An upload resumes.\n"})
+			sha, _ := gitCmd(own, "rev-parse", "HEAD")
+			c.before(t, own)
+			pending, status := "nothing pending\n", ""
+			if c.want != nil {
+				status = c.want(own, sha[:7])
+				pending = status
+			}
+			if got := pendingList(t); got != pending {
+				t.Errorf("ctx pending reads:\n%s\nwant:\n%s", got, pending)
+			}
+			if got := statusList(t); got != status {
+				t.Errorf("ctx status reads:\n%s\nwant:\n%s", got, status)
+			}
+		})
 	}
 }
 

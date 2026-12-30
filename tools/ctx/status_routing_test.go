@@ -37,12 +37,12 @@ func TestStatusCountsPendingAndUnpushed(t *testing.T) {
 	writeFile(t, filepath.Join(work, "b.md"), "b\n")
 	gitIn(t, work, "add", ".")
 	gitIn(t, work, "commit", "-q", "-m", "b")
-	if n := unpushedCount(Hub{Name: "vault", Git: url, Path: work, Mode: "editable"}.resolved()); n != 1 {
-		t.Fatalf("unpushed %d", n)
+	if n, err := unpushedCount(Hub{Name: "vault", Git: url, Path: work, Mode: "editable"}.resolved()); n != 1 || err != nil {
+		t.Fatalf("unpushed %d %v", n, err)
 	}
 	gitIn(t, work, "update-ref", "refs/ctx/pending/kb/20261020-1", "HEAD")
-	if n := pendingCount(Hub{Name: "kb", Git: url, Mode: "editable"}, work); n != 1 {
-		t.Fatalf("pending %d", n)
+	if n, err := pendingCount(Hub{Name: "kb", Git: url, Mode: "editable"}, work); n != 1 || err != nil {
+		t.Fatalf("pending %d %v", n, err)
 	}
 }
 

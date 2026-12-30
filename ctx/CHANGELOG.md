@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.6
+
+`ctx pending` and `ctx status` say so when notes wait in a hub and ctx cannot list them.
+
+- **A hub set to a branch its host does not have no longer hides the notes that wait there.** git then has nothing to compare them with. Both lists say how many commits wait, why ctx cannot list them, and what to do: `ctx sync --hub <hub>` fetches the branch, or `ctx hub set <hub> branch=<name>` sets the right one. After that the lists name the notes again. Before, `ctx pending` said `nothing pending`, and `ctx status` named a push that could not work.
+- When another session's note waited there too, both lists named only that one and counted one commit too few. They now show both.
+- In a hub folder you work in yourself, ctx cannot count such commits, so the lists say that some may wait. Before, both said nothing.
+- A push that fails while the hub's branch is wrong no longer makes ctx forget why the other notes wait, or an answer you gave about one.
+- `ctx pending --json` and `ctx status --json` give these commits one row with the reason `unlisted`, no commit id, and `count`, how many wait. `count` is left out when ctx cannot tell.
+
 ## 0.19.5
 
 `ctx pending` and `ctx status` also list the notes that wait in a hub you made read-only.

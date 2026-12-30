@@ -24,6 +24,8 @@ ctx-promote drop <hub> <commit> here|host            # the user's answer (see "T
 
 It lists notes that wait in a read-only hub too. The commands it prints for them, to push and to take back, first make the hub editable and leave it so. The user made it read-only, so run them only on the user's yes.
 
+When it says that ctx cannot list some commits, notes wait there although it names none: git has no copy of the hub's branch to compare them with. Run the `ctx sync` command it prints and list again. If the line is still there, tell the user why and ask which branch the hub has on its host, then `ctx hub set <hub> branch=<name>`.
+
 ## With an argument: file one item
 `/ctx:promote <what>` — one candidate: route it (step 4), then step 5 with a one-row list (or the other destination step 4 names).
 
