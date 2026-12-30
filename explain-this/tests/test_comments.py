@@ -245,7 +245,7 @@ def test_the_button_opens_the_review_and_the_page_follows_it(
     browser.wait_for("document.querySelector('#main h2').textContent === 'Discounts at checkout'")
     assert browser.js(OFFERS) == "Go to Plannotator"
     plannotator.send(FEEDBACK)
-    browser.wait_for(f"{SAYS}.includes('explain.py comments')")
+    browser.wait_for(f"{SAYS}.includes('explain-this comments')")
     assert browser.js(OFFERS) == "Comment in Plannotator"
     Inbox(shop.repo).take()
     browser.wait_for(f"{SAYS} === 'Your comments were delivered.'")
@@ -284,5 +284,5 @@ def test_a_map_opened_from_disk_has_no_button(
     del plannotator
     repo, _ = two_areas(tmp_path)
     browser.open((page_folder(repo) / "index.html").as_uri(), ready=READY)
-    browser.wait_for("document.getElementById('lesson').textContent.includes('explain.py run')")
+    browser.wait_for("document.getElementById('lesson').textContent.includes('explain-this run')")
     assert browser.js(OFFERS) == ""

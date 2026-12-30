@@ -1,6 +1,6 @@
 """One command at a time in a repository. Intent: "While a lesson or map is being made for a
-repository, another explain.py command in that repository waits or says it is busy, so the first one finishes
-with the code it started on." The other command is a real process in each test about waiting."""
+repository, another explain-this command in that repository waits or says it is busy, so the first
+one finishes with the code it started on." The other command is a real process in each test about waiting."""
 
 import io
 import os
@@ -31,7 +31,7 @@ WAITING = "Waiting for another command in this repository to finish: "
 
 
 def start(repo: Path, *args: str) -> subprocess.Popen[str]:
-    """An explain.py command in a process of its own, as typed in another terminal."""
+    """An explain-this command in a process of its own, as typed in another terminal."""
     command = [sys.executable, str(ROOT / "explain.py"), *args]
     pipe = subprocess.PIPE
     return subprocess.Popen(command, cwd=repo, stdin=subprocess.DEVNULL, stdout=pipe, stderr=pipe, text=True)
@@ -71,7 +71,7 @@ def commit(repo: Path, rev: str) -> str:
 
 
 def run_beside(repo: Path, conn: sqlite3.Connection, stage: str) -> tuple[int, str, subprocess.Popen[str]]:
-    """`explain.py run` on the last commit. When it asks the model for `stage`, `adapt` starts on another
+    """`explain-this run` on the last commit. When it asks the model for `stage`, `adapt` starts on another
     change, and the model answers once that command has said something. Returns the run's exit code, what
     `adapt` said and its process."""
     answer = py_shop_route(conn)
@@ -92,7 +92,7 @@ def run_beside(repo: Path, conn: sqlite3.Connection, stage: str) -> tuple[int, s
 
 @contextmanager
 def at_its_question(repo: Path, minutes: float) -> Generator[tuple[subprocess.Popen[str], int]]:
-    """`explain.py map` on a terminal of its own, asking whether to go on, and where to type the answer. It
+    """`explain-this map` on a terminal of its own, asking whether to go on, and where to type the answer. It
     gives its user `minutes`."""
     code = (
         "import sys; from explain_this import cli, turn; "
@@ -148,7 +148,7 @@ def test_a_lesson_finishes_on_the_code_it_started_on_and_the_other_command_goes_
 ) -> None:
     repo, _, conn = py_shop(tmp_path)
     code, said, other = run_beside(repo, conn, stage)
-    assert said.startswith(f"{WAITING}explain.py run (process ")
+    assert said.startswith(f"{WAITING}explain-this run (process ")
     assert code == 0 and (project_dir(repo) / "lessons" / "lesson" / "index.html").is_file()
     out, _ = other.communicate(timeout=30)
     assert other.returncode == 0 and commit(repo, "HEAD~1") in out
@@ -171,9 +171,9 @@ def test_every_command_that_uses_the_index_waits_for_it_and_ctrl_c_stops_the_wai
     tmp_path: Path, args: list[str]
 ) -> None:
     repo, _, _ = py_shop(tmp_path)
-    with used_by(repo, "explain.py map"):
+    with used_by(repo, "explain-this map"):
         waiting = start(repo, *args)
-        assert first_words(waiting).startswith(f"{WAITING}explain.py map (process ")
+        assert first_words(waiting).startswith(f"{WAITING}explain-this map (process ")
         waiting.send_signal(signal.SIGINT)
         out, err = waiting.communicate(timeout=30)
     assert (waiting.returncode, out, err) == (130, "", "stopped waiting. Nothing was made.\n")
@@ -182,7 +182,7 @@ def test_every_command_that_uses_the_index_waits_for_it_and_ctrl_c_stops_the_wai
 
 def test_a_command_that_was_killed_does_not_leave_the_repository_locked(tmp_path: Path) -> None:
     repo, _, _ = py_shop(tmp_path)
-    with used_by(repo, "explain.py run") as killed:
+    with used_by(repo, "explain-this run") as killed:
         waiting = start(repo, "adapt", OTHER_CHANGE)
         assert first_words(waiting).startswith(WAITING)
         killed.kill()
@@ -192,7 +192,7 @@ def test_a_command_that_was_killed_does_not_leave_the_repository_locked(tmp_path
 
 def test_another_repository_is_not_held_up(tmp_path: Path) -> None:
     busy, free = build_repo("py_shop", tmp_path / "a"), build_repo("py_shop", tmp_path / "b")
-    with take_turn(busy, "explain.py run"):
+    with take_turn(busy, "explain-this run"):
         other = start(free, "adapt")
         assert first_words(other) == ""
         other.communicate(timeout=30)
@@ -202,12 +202,12 @@ def test_another_repository_is_not_held_up(tmp_path: Path) -> None:
 def test_reasons_are_read_before_the_turn_since_the_command_piped_in_may_need_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`explain.py blast | explain.py map --reasons -` would otherwise wait for itself."""
+    """`explain-this blast | explain-this map --reasons -` would otherwise wait for itself."""
     repo = build_repo("py_shop", tmp_path)
 
     class Piped(io.StringIO):
         def read(self, size: int | None = -1, /) -> str:
-            take_turn(repo, "explain.py blast").close()
+            take_turn(repo, "explain-this blast").close()
             return super().read(size)
 
     monkeypatch.setattr(sys, "stdin", Piped("Sales asked for it."))
@@ -221,7 +221,7 @@ def test_blast_left_open_in_a_pager_holds_nobody_up(tmp_path: Path, monkeypatch:
 
     class Pager(io.StringIO):
         def write(self, s: str, /) -> int:
-            take_turn(repo, "explain.py run").close()
+            take_turn(repo, "explain-this run").close()
             return super().write(s)
 
     pager = Pager()

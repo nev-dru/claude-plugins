@@ -212,5 +212,5 @@ def test_from_disk_a_made_lesson_opens_and_the_command_for_another_is_shown(
         browser.js(f"{LESSON}.querySelector('a').href") == (lesson_folder(repo, "a1") / "index.html").as_uri()
     )
     browser.js("location.hash = '#a2'")
-    browser.wait_for(SAYS.format("explain.py run --map-slug shop --area a2"))
+    browser.wait_for(SAYS.format("explain-this run --map-slug shop --area a2"))
     assert browser.js(CAN_PRESS) == []

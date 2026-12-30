@@ -87,7 +87,7 @@ test("the page says where the review in Plannotator stands, and who has the comm
   assert.equal(says("none"), "");
   assert.equal(says("opening"), "Opening Plannotator…");
   assert.equal(says("open"), "Plannotator shows the whole change, not only this area.");
-  assert.equal(says("sent", { unread: true }), "Your comments wait to be read. In a terminal, run explain.py comments.");
+  assert.equal(says("sent", { unread: true }), "Your comments wait to be read. In a terminal, run explain-this comments.");
   assert.equal(says("sent", { unread: false }), "Your comments were delivered.");
   assert.equal(says("closed"), "Plannotator was closed without comments.");
   assert.equal(

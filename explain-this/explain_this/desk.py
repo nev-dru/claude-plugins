@@ -176,7 +176,7 @@ class LessonDesk:
         """The project's index until the file returned is closed. A page is told to try again, not kept
         waiting: a lesson takes minutes."""
         try:
-            return take_turn(self._repo, f"explain.py serve, {doing}")
+            return take_turn(self._repo, f"explain-this serve, {doing}")
         except IndexBusyError as exc:
             raise DeskError(_BUSY if exc.ours else str(exc)) from exc
 

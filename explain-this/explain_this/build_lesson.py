@@ -107,7 +107,7 @@ def _refuse_unusable_views(repo: Path, views: dict[str, View], report: Report) -
             current = read_file(repo, view.path, WORKTREE) or b""
             if rev_label(WORKTREE, current) != view.rev:
                 report.error(
-                    "staleness", view.path, f"{view.path} changed since adapt; run explain.py adapt again"
+                    "staleness", view.path, f"{view.path} changed since adapt; run explain-this adapt again"
                 )
     if not report.passed:
         raise BuildRefusedError(report)

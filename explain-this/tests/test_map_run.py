@@ -1,4 +1,4 @@
-"""`explain.py map`, and `explain.py run` drawing the map first, through the command line with canned
+"""`explain-this map`, and `explain-this run` drawing the map first, through the command line with canned
 answers. Intent: "Running Explain This on a change of any size opens one page
 first, the change map", which "puts every changed file in exactly one area or in a named list of files not
 read"; "The scope line shows the number of calls and the highest cost before asking to continue. Finished

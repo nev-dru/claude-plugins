@@ -1,4 +1,4 @@
-"""`explain.py run --area`: a lesson on one area of a change map, through the command line with canned
+"""`explain-this run --area`: a lesson on one area of a change map, through the command line with canned
 answers. Intent: "Each area of the change map opens a lesson about that area only, made when
 the reader asks for it, with 3 or 6 steps, questions and accuracy checks. It can be started from the served
 page and with a command flag. It shows the number of calls and highest cost first, and
@@ -197,7 +197,7 @@ def test_without_a_map_the_reader_is_told_to_draw_one(
     repo, conn = two_areas(tmp_path)
     shutil.rmtree(page_folder(repo))
     assert learn(repo, conn, "a1", "--yes") == (2, [])
-    assert "Draw it with explain.py map" in capsys.readouterr().err
+    assert "Draw it with explain-this map" in capsys.readouterr().err
 
 
 def test_a_range_the_named_map_was_not_drawn_of_is_refused(
@@ -251,6 +251,6 @@ def test_drawing_a_map_names_each_area_as_the_flag_takes_it(
 ) -> None:
     repo, _ = two_areas(tmp_path)
     out = capsys.readouterr().out
-    assert "explain.py run --area ID\n  a1  Capped discounts\n  a2  Discounts at checkout\n" in out
+    assert "explain-this run --area ID\n  a1  Capped discounts\n  a2  Discounts at checkout\n" in out
     files = [[f["path"] for f in a["files"]] for a in page_data(repo)["areas"]]
     assert files == [PRICING_FILES, CHECKOUT_FILES]

@@ -1,4 +1,4 @@
-"""`explain.py run`: adapt → concept map → plan → steps in parallel (write, verify, review) →
+"""`explain-this run`: adapt → concept map → plan → steps in parallel (write, verify, review) →
 questions → whole-lesson verify (a failing question is dropped, not the lesson) → build. Every answer is
 cached, so a rerun after a stop repeats only the calls that never finished."""
 

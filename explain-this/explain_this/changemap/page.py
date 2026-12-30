@@ -1,4 +1,4 @@
-"""Write a change map as a folder the browser opens from disk or from `explain.py serve`: the page, its
+"""Write a change map as a folder the browser opens from disk or from `explain-this serve`: the page, its
 script and styles, and the map's data as a script file (the page allows no inline script)."""
 
 import json

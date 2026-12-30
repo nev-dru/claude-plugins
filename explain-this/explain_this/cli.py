@@ -313,7 +313,7 @@ def _wants_open(args: argparse.Namespace) -> bool:
 def _area_lines(areas: list[Area]) -> str:
     """Each area by the id `run --area` takes."""
     named = "\n".join(f"  {a.id:<4}{a.title}" for a in areas)
-    return f"Areas, most important first. A lesson on one: explain.py run --area ID\n{named}"
+    return f"Areas, most important first. A lesson on one: explain-this run --area ID\n{named}"
 
 
 def _draw_map(args: argparse.Namespace, run: _MapRun) -> MapResult:
@@ -467,7 +467,7 @@ def _model_run_arguments(p: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="explain.py")
+    parser = argparse.ArgumentParser(prog="explain-this")
     parser.add_argument("--version", action="version", version=f"explain-this {__version__}")
     sub = parser.add_subparsers(dest="command")
     p = sub.add_parser("schema", help="export JSON Schema files")

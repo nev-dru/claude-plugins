@@ -54,7 +54,7 @@ def open_map(repo: Path, map_slug: str) -> ChangeMap:
     cmap = Shelf.of(repo).read_map(map_slug)
     if cmap is None:
         raise AreaError(
-            "There is no change map of this change yet. Draw it with explain.py map, which names the areas."
+            "There is no change map of this change yet. Draw it with explain-this map, which names the areas."
         )
     return with_range(repo, map_slug, cmap)
 

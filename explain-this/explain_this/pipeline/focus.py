@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from explain_this.models import Concept
 from explain_this.pipeline.concepts import Unit
 
-EDITED = "The files of this area were edited after the map was drawn. Draw the map again with explain.py map."
+EDITED = (
+    "The files of this area were edited after the map was drawn. Draw the map again with explain-this map."
+)
 
 
 def fingerprint(units: Iterable[Unit], paths: Collection[str]) -> str:

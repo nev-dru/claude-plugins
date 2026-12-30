@@ -405,7 +405,7 @@
     $("lost").addEventListener("click", function () { noteBox("lost"); });
     $("wrong").addEventListener("click", function () { noteBox("wrong"); });
     $("ask").addEventListener("click", askPrompt);
-    if (!log.served) { $("export").hidden = false; $("export").addEventListener("click", function () { log.exportFile(); status("feedback.json downloaded — run: explain.py import feedback.json"); }); }
+    if (!log.served) { $("export").hidden = false; $("export").addEventListener("click", function () { log.exportFile(); status("feedback.json downloaded — run: explain-this import feedback.json"); }); }
     document.addEventListener("keydown", onKey);
     window.addEventListener("pagehide", function () { log.flush({ keepalive: true }); });
   }

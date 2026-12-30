@@ -1,4 +1,4 @@
-"""`explain.py serve`: where the server listens, and the page it opens."""
+"""`explain-this serve`: where the server listens, and the page it opens."""
 
 import signal
 import sys

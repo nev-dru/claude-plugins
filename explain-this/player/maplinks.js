@@ -39,7 +39,7 @@
   function lessonUrl(slug) { return "../" + slug + "/index.html"; }
 
   // What asks for the lesson in a terminal, for a page opened from disk.
-  function lessonCommand(map, area) { return "explain.py run --map-slug " + map + " --area " + area; }
+  function lessonCommand(map, area) { return "explain-this run --map-slug " + map + " --area " + area; }
 
   // Beside an area in the list: whether it has a lesson, and whether its reader got to the end of it.
   function lessonBadge(mark) {
@@ -63,7 +63,7 @@
     if (review.state === "closed") return "Plannotator was closed without comments.";
     if (review.state === "failed") return "Plannotator stopped before any comments came. " + review.message;
     if (review.state !== "sent") return "";
-    return review.unread ? "Your comments wait to be read. In a terminal, run explain.py comments." : "Your comments were delivered.";
+    return review.unread ? "Your comments wait to be read. In a terminal, run explain-this comments." : "Your comments were delivered.";
   }
 
   const api = { urlPath, editorUrl, placeLabel, totalsParts, usageLine, lessonUrl, lessonCommand, lessonBadge, progressLine, reviewLine };

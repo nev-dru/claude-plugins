@@ -1,4 +1,4 @@
-/* What the reader can do from the open area. Its lesson: opens the one already made and, when `explain.py
+/* What the reader can do from the open area. Its lesson: opens the one already made and, when `explain-this
    serve` serves the page, asks for a new one. Its price comes first, without a model call; only "Make this
    lesson" lets the server ask the model, and "Stop the lesson" ends that. And line comments: the server
    opens Plannotator on the change. */
@@ -12,7 +12,7 @@
   const STOP = "/api/lessons/stop";
   const COMMENT = "/api/comments/start";
   const POLL_MS = 2000;
-  const NO_ANSWER = "The lesson server did not answer. Start it again with explain.py serve.";
+  const NO_ANSWER = "The lesson server did not answer. Start it again with explain-this serve.";
   const ASKED = [
     { name: "minutes", label: "Length", options: [["6", "Big picture and up to 6 steps"], ["3", "Big picture and up to 3 steps"]] },
     { name: "goal", label: "What for", options: [["understand", "Understand it"], ["review", "Review it before merging"], ["plan", "Plan follow-up work"]] },

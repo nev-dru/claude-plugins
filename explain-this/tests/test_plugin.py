@@ -95,7 +95,7 @@ def test_a_price_asks_the_model_nothing_and_a_map_already_paid_for_is_free(
 # -- opening the map ------------------------------------------------------------------------------------
 @contextmanager
 def running(repo: Path, *args: str) -> Iterator[subprocess.Popen[str]]:
-    """An explain.py command that is gone when the block ends, also when the test fails: `serve` and
+    """An explain-this command that is gone when the block ends, also when the test fails: `serve` and
     `comments` wait for ever, and a server left behind keeps its port."""
     process = start(repo, *args)
     try:
@@ -107,7 +107,7 @@ def running(repo: Path, *args: str) -> Iterator[subprocess.Popen[str]]:
 
 @contextmanager
 def serving(repo: Path, *args: str, ends_with: signal.Signals = signal.SIGINT) -> Iterator[str]:
-    """`explain.py serve` on the map `shop`, as a session runs it. Gives the address it prints for the map."""
+    """`explain-this serve` on the map `shop`, as a session runs it. Gives the address it prints."""
     with running(repo, "serve", "--map-slug", "shop", *args) as process:
         assert process.stdout is not None
         process.stdout.readline()  # where the lessons are served from

@@ -1,4 +1,4 @@
-"""What a blast radius holds (the JSON `explain.py blast --json` prints). Every list that joins code to code
+"""What a blast radius holds (the JSON `explain-this blast --json` prints). Every list that joins code to code
 comes twice: `certain`, where the using file's own scope or imports say what a name is, and `possible`,
 where only the name matches."""
 

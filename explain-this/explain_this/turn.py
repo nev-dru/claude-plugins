@@ -25,7 +25,7 @@ class IndexBusyError(RuntimeError):
 
     def __init__(self, holder: str) -> None:
         pid, _, user = holder.partition("\n")
-        self.user = user or "another explain.py command"  # it has yet to write its name
+        self.user = user or "another explain-this command"  # it has yet to write its name
         self.ours = pid == str(os.getpid())
         super().__init__(f"{self.user} is using this repository. Try again when it is done.")
 
@@ -81,7 +81,7 @@ def _wait_turn(repo: Path, user: str) -> TextIO:
 def in_turn(repo: Path, command: str) -> Generator[None]:
     """Run a command's block with the index to itself, after whichever command has it now."""
     try:
-        turn = _wait_turn(repo, f"explain.py {command}")
+        turn = _wait_turn(repo, f"explain-this {command}")
     except KeyboardInterrupt:
         print("stopped waiting. Nothing was made.", file=sys.stderr)
         raise SystemExit(130) from None

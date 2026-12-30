@@ -1,8 +1,8 @@
-"""The lesson pipeline and `explain.py run`, offline. Intent: a lesson is built stage by stage, each sentence
-checked against the code it cites; the scope is shown before any model call; a run stops at its cost limit;
-and a rerun repeats only the calls that never finished. "Running Explain This on a change of any size opens
-one page first, the change map", so the tests that go through the command line answer the map's two stages
-before the lesson's."""
+"""The lesson pipeline and `explain-this run`, offline. Intent: a lesson is built stage by stage, each
+sentence checked against the code it cites; the scope is shown before any model call; a run stops at its
+cost limit; and a rerun repeats only the calls that never finished. "Running Explain This on a change of any
+size opens one page first, the change map", so the tests that go through the command line answer the map's
+two stages before the lesson's."""
 
 import json
 import re

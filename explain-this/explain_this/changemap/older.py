@@ -24,7 +24,7 @@ class OlderMapError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "An older version drew this map, and the change it shows can no longer be told for certain. Draw "
-            "it again with explain.py map: finished areas are cached."
+            "it again with explain-this map: finished areas are cached."
         )
 
 

@@ -126,7 +126,7 @@ def lesson_route(conn: sqlite3.Connection) -> Callable[[Ask], str]:
 
 
 def learn(repo: Path, conn: sqlite3.Connection, area: str, *args: str) -> tuple[int, list[Ask]]:
-    """`explain.py run --area` with canned answers. Returns the exit code and what the model was asked."""
+    """`explain-this run --area` with canned answers. Returns the exit code and what the model was asked."""
     with answered_by(lesson_route(conn)) as asks:
         code = main(["run", "--repo", str(repo), "--no-open", "--map-slug", "shop", "--area", area, *args])
     return code, asks

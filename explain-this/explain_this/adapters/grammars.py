@@ -1,4 +1,4 @@
-"""Grammar cache control. Downloads happen only in `explain.py setup`."""
+"""Grammar cache control. Downloads happen only in `explain-this setup`."""
 
 from functools import cache
 
@@ -15,7 +15,7 @@ __all__ = ["DownloadError", "GrammarNotCachedError"]
 class GrammarNotCachedError(RuntimeError):
     def __init__(self, language: str) -> None:
         super().__init__(
-            f"grammar for {language!r} is not cached; run: explain.py setup --grammars {language}"
+            f"grammar for {language!r} is not cached; run: explain-this setup --grammars {language}"
         )
         self.language = language
 

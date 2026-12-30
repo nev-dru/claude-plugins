@@ -1,4 +1,4 @@
-"""The lesson desk behind `explain.py serve`: what the change map's page may ask of the server. Intent: a
+"""The lesson desk behind `explain-this serve`: what the change map's page may ask of the server. Intent: a
 lesson "can be started from the served page"; "It shows the number of calls and highest cost first, and no
 model call happens before the reader says yes"; "The served page stays on 127.0.0.1, and other pages in the
 browser cannot start a run"; "The map marks which areas have a lesson and which lessons are finished". The
@@ -203,9 +203,9 @@ def test_only_the_lesson_being_made_can_be_stopped(shop: Shop) -> None:
 
 def test_the_page_is_told_which_command_is_using_the_repository_and_its_ticket_stays_good(shop: Shop) -> None:
     ticket = shop.price()[1]["ticket"]
-    with used_by(shop.repo, "explain.py run"):
+    with used_by(shop.repo, "explain-this run"):
         for status, reply in (shop.price(area="a2"), shop.start(ticket)):
-            assert status == 409 and reply["error"].startswith("explain.py run (process ")
+            assert status == 409 and reply["error"].startswith("explain-this run (process ")
             assert reply["error"].endswith(" is using this repository. Try again when it is done.")
     assert shop.start(ticket)[0] == 200 and shop.settle()["state"] == "done"
 
@@ -215,7 +215,7 @@ def test_a_command_in_a_terminal_waits_for_the_lesson_the_page_asked_for(shop: S
     shop.model.hold.clear()
     assert shop.start(ticket)[0] == 200 and shop.model.waiting.wait(20)
     other = start(shop.repo, "adapt", OTHER_CHANGE)
-    assert first_words(other).startswith(f"{WAITING}explain.py serve, making a lesson (process ")
+    assert first_words(other).startswith(f"{WAITING}explain-this serve, making a lesson (process ")
     shop.model.hold.set()
     assert shop.settle()["state"] == "done"
     other.communicate(timeout=30)

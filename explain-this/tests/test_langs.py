@@ -37,7 +37,7 @@ def test_uncached_grammar_is_tier_3_with_hint_and_never_downloads(monkeypatch: p
     monkeypatch.setattr(tslp, "get_language", boom)
     info = classify("main.rs")
     assert info.tier == 3
-    assert info.hint == "explain.py setup --grammars rust"
+    assert info.hint == "explain-this setup --grammars rust"
     with pytest.raises(grammars.GrammarNotCachedError):
         grammars.parser_for("rust")
 

@@ -191,7 +191,7 @@ def scripted(conn: sqlite3.Connection, why: str = "commit") -> ScriptedAsker:
 
 
 def py_shop_route(conn: sqlite3.Connection) -> Callable[[Ask], str]:
-    """Everything `explain.py run` asks about the py_shop change: the map's two stages (one area holding
+    """Everything `explain-this run` asks about the py_shop change: the map's two stages (one area holding
     its five files), then the lesson's stages as `pipeline_fakes.route` answers them."""
     lesson = pipeline_fakes.route(conn)
     files = ["docs/", "old_notes.py", "shop/", "tests/"]
@@ -222,7 +222,7 @@ TIGHT = f"[pipeline]\nmax_cost_usd = {2 * CALL_USD}\nconcurrency = 1\n"
 
 
 def draw(repo: Path, router: Callable[[Ask], str], *args: str) -> tuple[int, list[str]]:
-    """Run `explain.py map` into the folder `shop`, with `router` as the model. Returns the exit code and
+    """Run `explain-this map` into the folder `shop`, with `router` as the model. Returns the exit code and
     each request sent."""
     with answered_by(router) as asks:
         code = main(["map", "--repo", str(repo), "--no-open", "--map-slug", "shop", *args])

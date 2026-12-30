@@ -13,7 +13,7 @@ The map is for changes too large to review line by line. It sorts the changed fi
 
 You need macOS or Linux, git and a recent Claude Code that is signed in. Nothing else has to be installed.
 
-The first run downloads what it needs, about 100 MB, which takes a minute or two: Python 3.12 if you have none, four Python libraries with what they need, and the grammars for 14 languages. An update of the plugin downloads the libraries again when they changed.
+The first run downloads what it needs, about 70 MB, which takes a minute or two: Python 3.12, four Python libraries with what they need, and the grammars for 14 languages. On disk that is about 200 MB. An update of the plugin installs the libraries again.
 
 - It uses the [uv](https://docs.astral.sh/uv/) on your `PATH`. Without one it downloads uv itself and checks it against the checksum in `bin/uv.pin`.
 - On Linux it needs glibc 2.34 or later (Ubuntu 22.04, Debian 12).

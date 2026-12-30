@@ -67,5 +67,5 @@ def classify(path: str, first_line: str = "") -> LangInfo:
     if not grammars.has_tags(language):
         return LangInfo(language, 3, None)
     if not grammars.available(language):
-        return LangInfo(language, 3, f"explain.py setup --grammars {language}")
+        return LangInfo(language, 3, f"explain-this setup --grammars {language}")
     return LangInfo(language, 1 if language == "python" else 2, None)

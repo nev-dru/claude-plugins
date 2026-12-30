@@ -1,5 +1,5 @@
 """Line comments on a mapped change, written in Plannotator. The served page opens the review on that very
-change, and `explain.py comments` waits for what the reader sends, so a coding session can act on it."""
+change, and `explain-this comments` waits for what the reader sends, so a coding session can act on it."""
 
 import re
 import shutil
@@ -178,7 +178,7 @@ class ReviewDesk:
             f"{review.area}.\n\n{outcome.message}"
         )
         review.state = "sent"
-        self._out("comments came in from Plannotator: explain.py comments prints them")
+        self._out("comments came in from Plannotator: explain-this comments prints them")
 
     def close(self) -> None:
         """End a review still open: nothing would keep what it sends. Plannotator saves its comments as a
