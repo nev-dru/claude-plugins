@@ -46,7 +46,7 @@ exclude = ["tests/fixtures", "**/__pycache__", ".venv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -rs"
 norecursedirs = ["fixtures"]
 
 [tool.vulture]
