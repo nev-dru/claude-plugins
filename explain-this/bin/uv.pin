@@ -1,0 +1,5 @@
+0.14.0
+9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1  uv-aarch64-apple-darwin
+07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45  uv-x86_64-apple-darwin
+b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c  uv-aarch64-unknown-linux-musl
+faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08  uv-x86_64-unknown-linux-musl

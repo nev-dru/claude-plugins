@@ -1,0 +1,22 @@
+{
+  "meta": {"title": "T", "source_type": "code", "sources": [{"path": "a.py", "rev": "abc"}],
+           "created": "2026-10-11", "goal": "understand", "familiarity": "new", "minutes": 3},
+  "overview": {"summary": "S", "step_titles": ["One"]},
+  "known_concepts": [],
+  "pre_questions": [],
+  "steps": [{
+    "id": "s1", "title": "One", "subgoal_label": "set x", "introduces": ["c1"], "uses": [],
+    "segments": [{"text": "We set x.", "target": [{"unit_id": "a.py@abc:L1-2", "quote": "x = 1"}]}],
+    "key_terms": ["x"],
+    "claims": [{"text": "x is one", "citations": [{"unit_id": "a.py@abc:L1-2", "quote": "x = 1"}],
+                "confidence": "checked_against_source"}],
+    "summary": "x is set to one."
+  }],
+  "questions": [{
+    "id": "q1", "type": "purpose", "format": "flashcard", "prompt": "Why set x?", "concepts": ["c1"],
+    "explanation": "It initialises x.", "citations": [{"unit_id": "a.py@abc:L1-2", "quote": "x = 1"}],
+    "answer_key": "To initialise x.", "checklist": ["initialise", "x"]
+  }],
+  "open_questions": [],
+  "summary": ["x is one"]
+}

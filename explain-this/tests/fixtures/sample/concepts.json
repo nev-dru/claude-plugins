@@ -1,0 +1,28 @@
+{
+  "concepts": [
+    {
+      "id": "module_resolution", "name": "Module-to-file resolution", "kind": "concept",
+      "definition": "A dotted import name like shop.models is turned into a repo path: shop/models.py, or shop/models/__init__.py for a package.",
+      "surface_terms": ["module file", "_module_file"],
+      "citations": [{"unit_id": "explain_this/adapters/python_ast.py::_module_file@L9",
+                     "quote": "for candidate in (f\"{base}.py\", f\"{base}/__init__.py\"):"}],
+      "prerequisites": []
+    },
+    {
+      "id": "import_edges", "name": "Import edges", "kind": "procedure",
+      "definition": "Every import that resolves to a file in the repo becomes an imports edge from the importing file to that file.",
+      "surface_terms": ["imports edge", "_link_imports"],
+      "citations": [{"unit_id": "explain_this/adapters/python_ast.py::_link_imports@L58",
+                     "quote": "add_edge(store, int(src[\"id\"]), int(dst[\"id\"]), \"imports\", \"ast_resolved\")"}],
+      "prerequisites": [{"concept_id": "module_resolution", "origin": "parsed", "confidence": 1.0}]
+    },
+    {
+      "id": "base_resolution", "name": "Base-class resolution", "kind": "procedure",
+      "definition": "A class's base is linked to a class of that name defined in the same file or an imported file; only if none exists is every same-named class linked, with split confidence.",
+      "surface_terms": ["inherits", "_link_class", "preferred"],
+      "citations": [{"unit_id": "explain_this/adapters/python_ast.py::_link_class@L40",
+                     "quote": "chosen, method = (near, \"ast_resolved\") if near else (candidates, \"ast_name_match\")"}],
+      "prerequisites": [{"concept_id": "import_edges", "origin": "parsed", "confidence": 1.0}]
+    }
+  ]
+}

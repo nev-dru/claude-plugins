@@ -1,0 +1,50 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "sentence 1",
+        "verdict": "supported",
+        "note": "discounted_total calls apply_discount on cart.subtotal(). The 'Now that you know' part is only framing."
+      },
+      {
+        "item": "sentence 2",
+        "verdict": "supported",
+        "note": "The signature takes cart: Cart and percent: int and returns int. The units don't say the int is in cents, but apply_discount's total_cents parameter and its result make that clear."
+      },
+      {
+        "item": "sentence 3",
+        "verdict": "supported",
+        "note": "Cart.subtotal returns sum(line_total(i) for i in self.items), and discounted_total calls cart.subtotal()."
+      },
+      {
+        "item": "sentence 4",
+        "verdict": "supported",
+        "note": "It returns apply_discount(cart.subtotal(), percent)."
+      },
+      {
+        "item": "sentence 5",
+        "verdict": "supported",
+        "note": "discounted_total has only the one call. apply_discount holds the range check and the floor-division discount math."
+      },
+      {
+        "item": "claim 1",
+        "verdict": "supported",
+        "note": "The function body is exactly return apply_discount(cart.subtotal(), percent)."
+      },
+      {
+        "item": "claim 2",
+        "verdict": "supported",
+        "note": "Cart.subtotal sums line_total(i) over self.items."
+      },
+      {
+        "item": "claim 3",
+        "verdict": "supported",
+        "note": "discounted_total passes percent straight to apply_discount, which raises ValueError('discount out of range') when percent is below 0 or above MAX_DISCOUNT_PERCENT (50). Nothing in discounted_total catches the error."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3918,
+  "output_tokens": 546,
+  "cost_usd": 0.021128
+}

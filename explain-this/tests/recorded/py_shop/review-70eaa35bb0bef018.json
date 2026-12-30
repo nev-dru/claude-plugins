@@ -1,0 +1,50 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "sentence 1",
+        "verdict": "supported",
+        "note": "discounted_total calls apply_discount on the cart subtotal. The 'now that you know' framing is only teaching context."
+      },
+      {
+        "item": "sentence 2",
+        "verdict": "supported",
+        "note": "The signature takes cart: Cart and percent: int and returns int. The 'cents' unit is supported by apply_discount's total_cents parameter."
+      },
+      {
+        "item": "sentence 3",
+        "verdict": "supported",
+        "note": "subtotal sums line_total(i) over self.items, so it adds one amount per item."
+      },
+      {
+        "item": "sentence 4",
+        "verdict": "supported",
+        "note": "It returns apply_discount(cart.subtotal(), percent) directly."
+      },
+      {
+        "item": "sentence 5",
+        "verdict": "supported",
+        "note": "discounted_total has no logic of its own. The range check and the floor-division round-down are both in apply_discount."
+      },
+      {
+        "item": "claim 1",
+        "verdict": "supported",
+        "note": "Matches the return statement."
+      },
+      {
+        "item": "claim 2",
+        "verdict": "supported",
+        "note": "sum(line_total(i) for i in self.items)."
+      },
+      {
+        "item": "claim 3",
+        "verdict": "supported",
+        "note": "discounted_total passes percent straight to apply_discount, which raises ValueError when percent is below 0 or above 50."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3930,
+  "output_tokens": 466,
+  "cost_usd": 0.0168572
+}

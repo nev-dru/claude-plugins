@@ -1,0 +1,8 @@
+{
+  "name": "explain-this-player-dev",
+  "private": true,
+  "description": "Dev-only tooling for the player JavaScript (lint). The player itself has no dependencies.",
+  "devDependencies": {
+    "eslint": "10.11.0"
+  }
+}

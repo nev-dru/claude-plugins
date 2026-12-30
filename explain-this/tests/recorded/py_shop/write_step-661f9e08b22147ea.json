@@ -1,0 +1,86 @@
+{
+  "content": {
+    "title": "Empty Cart Check",
+    "subgoal_label": "explain why checkout rejects an empty cart before discounting",
+    "segments": [
+      {
+        "text": "Now that you know how `discounted_total` passes the subtotal and percent to `apply_discount`, look at what `checkout` does before calling it.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py@08765a7b9eff:L8-8",
+            "quote": "return discounted_total(cart, discount_percent)"
+          }
+        ]
+      },
+      {
+        "text": "The new first line of `checkout` tests `not cart.items`, which is true when the cart's item list is empty.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "if not cart.items:"
+          }
+        ]
+      },
+      {
+        "text": "When the cart is empty, `checkout` raises `ValueError` with the message \"empty cart\" instead of continuing.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "raise ValueError(\"empty cart\")"
+          }
+        ]
+      },
+      {
+        "text": "Because the guard sits above the return, no discount is computed for an empty cart.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "return discounted_total(cart, discount_percent)"
+          }
+        ]
+      },
+      {
+        "text": "The `items` list it checks is the one a new `Cart` starts with, which is empty until `add` appends to it.",
+        "target": [
+          {
+            "unit_id": "shop/models.py::Cart@L11",
+            "quote": "self.items: list[Item] = []"
+          }
+        ]
+      }
+    ],
+    "key_terms": [
+      "checkout",
+      "cart.items",
+      "ValueError",
+      "guard"
+    ],
+    "claims": [
+      {
+        "text": "checkout raises ValueError(\"empty cart\") when cart.items is empty, before calling discounted_total.",
+        "citations": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "raise ValueError(\"empty cart\")"
+          }
+        ],
+        "confidence": "checked_against_source"
+      },
+      {
+        "text": "A newly created Cart has an empty items list, so checkout would reject it until an item is added.",
+        "citations": [
+          {
+            "unit_id": "shop/models.py::Cart@L11",
+            "quote": "self.items: list[Item] = []"
+          }
+        ],
+        "confidence": "inferred"
+      }
+    ],
+    "summary": "`checkout` now refuses an empty cart with a `ValueError` before any discount is calculated."
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 4478,
+  "output_tokens": 889,
+  "cost_usd": 0.0198174
+}

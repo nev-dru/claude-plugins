@@ -1,0 +1,21 @@
+# explain-this settings. Copy to ~/.local/share/explain-this/config.toml ($EXPLAIN_THIS_HOME/config.toml).
+# Every key is optional; the values shown are the defaults.
+
+[pipeline]
+tier = "medium"                 # model tier for every stage: small | medium | large (Claude Haiku, Sonnet, Opus)
+max_cost_usd = 3.0              # a run stops before its next model call once it has spent this much
+concurrency = 4                 # model calls in flight at once
+step_budget_tokens = 6000       # source code shown to the model for each step
+concept_budget_tokens = 12000   # changed code per concept-map call; larger changes are split into several calls
+
+[pipeline.tiers]                # per-stage override: concept_map, write_step, review, questions; and the
+# review = "large"              # change map's two stages, map_areas and map_area
+
+[map]
+max_areas = 12                  # the most areas a change is sorted into (one model call each)
+area_budget_tokens = 8000       # changed code shown to the model for one area; beyond it, definitions are cut
+                                # to their first lines
+editor_url = "vscode://file/{path}:{line}"   # what a file and line on the map opens; {line} is optional
+
+[runners]                       # answer-key command per language; {file} is the check file
+# ruby = "ruby {file}"

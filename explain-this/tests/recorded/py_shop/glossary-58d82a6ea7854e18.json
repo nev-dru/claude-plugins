@@ -1,0 +1,105 @@
+{
+  "content": {
+    "terms": [
+      {
+        "term": "ValueError",
+        "definition": "A built-in Python error raised when a value is the wrong kind of input, such as a discount outside the allowed range.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "raise ValueError(\"discount out of range\")"
+          }
+        ]
+      },
+      {
+        "term": "range check",
+        "definition": "A test that a value lies between allowed limits, here rejecting discounts below 0 or above the maximum.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          }
+        ]
+      },
+      {
+        "term": "integer division",
+        "definition": "Division that drops any fractional part and returns a whole number, rounding down for positive values.",
+        "citations": []
+      },
+      {
+        "term": "//",
+        "definition": "Python's integer division operator; it divides and rounds down to a whole number.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "(total_cents * percent) // 100"
+          }
+        ]
+      },
+      {
+        "term": "subtotal",
+        "definition": "The cart's total price before any discount, found by summing the line total of each item.",
+        "citations": [
+          {
+            "unit_id": "shop/models.py::subtotal@L18",
+            "quote": "return sum(line_total(i) for i in self.items)"
+          }
+        ]
+      },
+      {
+        "term": "line total",
+        "definition": "The amount for one item in the cart; the subtotal adds these up across all items.",
+        "citations": [
+          {
+            "unit_id": "shop/models.py::subtotal@L18",
+            "quote": "sum(line_total(i) for i in self.items)"
+          }
+        ]
+      },
+      {
+        "term": "Cart",
+        "definition": "A class representing a shopping cart; it holds a list of items, lets you add items, and computes a subtotal.",
+        "citations": [
+          {
+            "unit_id": "shop/models.py::Cart@L11",
+            "quote": "self.items: list[Item] = []"
+          }
+        ]
+      },
+      {
+        "term": "default argument",
+        "definition": "A value given in a function's definition that is used when the caller doesn't pass that argument.",
+        "citations": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "def checkout(cart: Cart, discount_percent: int = 0) -> int:"
+          }
+        ]
+      },
+      {
+        "term": "guard",
+        "definition": "An early check at the top of a function that stops it, often by raising an error, when the input is unacceptable.",
+        "citations": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "if not cart.items:"
+          }
+        ]
+      },
+      {
+        "term": "pytest.raises",
+        "definition": "A pytest helper that makes a test pass only if the code inside its block raises the named error.",
+        "citations": [
+          {
+            "unit_id": "tests/test_pricing.py::test_discount_out_of_range@L10",
+            "quote": "with pytest.raises(ValueError):"
+          }
+        ]
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 4471,
+  "output_tokens": 964,
+  "cost_usd": 0.02752
+}

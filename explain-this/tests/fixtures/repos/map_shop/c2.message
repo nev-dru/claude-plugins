@@ -1,0 +1,6 @@
+Add coupon codes to checkout
+
+Marketing hands out codes at events and wants them to work the same day.
+Codes live in one table in shop/coupons.py so adding one is a one-line change.
+A code the table does not know is refused instead of ignored, so a customer
+never thinks a mistyped code was applied.

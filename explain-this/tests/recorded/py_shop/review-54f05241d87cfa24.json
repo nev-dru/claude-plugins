@@ -1,0 +1,30 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "sentence 1",
+        "verdict": "supported",
+        "note": "checkout takes discount_percent and passes it to discounted_total, then apply_discount. MAX_DISCOUNT_PERCENT = 50 and values above it raise ValueError. The release note says the same."
+      },
+      {
+        "item": "sentence 2",
+        "verdict": "supported",
+        "note": "pricing.py holds MAX_DISCOUNT_PERCENT, apply_discount and discounted_total. checkout.py imports discounted_total and calls it."
+      },
+      {
+        "item": "sentence 3",
+        "verdict": "supported",
+        "note": "tests/test_pricing.py tests apply_discount, including the out-of-range case. The release note says discounts up to 50% are supported."
+      },
+      {
+        "item": "sentence 4",
+        "verdict": "supported",
+        "note": "Every item listed exists in the units: the limit constant, apply_discount, discounted_total, checkout with discount_percent, the empty-cart check in checkout, and the tests. The order is the lesson's own and the code doesn't contradict it."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3081,
+  "output_tokens": 735,
+  "cost_usd": 0.016151199999999998
+}

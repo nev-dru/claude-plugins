@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' data: file:; media-src 'self' file:; font-src 'self' file:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>explain-this lesson</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to lesson</a>
+<div id="app" class="app">
+  <header class="bar">
+    <h1 id="title" class="title">Lesson</h1>
+    <div class="settings" role="group" aria-label="Display settings">
+      <label>Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <button id="spacing" type="button" aria-pressed="false">Wider spacing</button>
+      <button id="smaller" type="button" aria-label="Smaller text">A−</button>
+      <button id="larger" type="button" aria-label="Larger text">A+</button>
+    </div>
+  </header>
+  <nav id="stepmap" class="stepmap" aria-label="Lesson steps"></nav>
+  <main id="main" class="main" tabindex="-1">
+    <section id="lessonpane" class="lessonpane" aria-live="polite"></section>
+    <section id="codepane" class="codepane" aria-label="Source code"></section>
+  </main>
+  <footer class="feedback" role="group" aria-label="Feedback">
+    <button id="lost" type="button">I'm lost</button>
+    <button id="wrong" type="button">This is wrong</button>
+    <button id="ask" type="button">Ask about this step</button>
+    <button id="export" type="button" hidden>Export feedback</button>
+  </footer>
+</div>
+<script src="lesson.js"></script>
+<script src="grading.js"></script>
+<script src="events.js"></script>
+<script src="glossary.js"></script>
+<script src="player.js"></script>
+<script src="questions.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "content": {
+    "flags": [
+      {
+        "item": "sentence 3",
+        "term": "line total",
+        "note": "never defined; unclear how each item's line total is computed (e.g., price times quantity)"
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 2292,
+  "output_tokens": 218,
+  "cost_usd": 0.007874599999999999
+}

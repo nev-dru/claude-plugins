@@ -1,0 +1,89 @@
+{
+  "content": {
+    "title": "Maximum Discount Limit",
+    "subgoal_label": "explain how discounts are capped at a maximum",
+    "segments": [
+      {
+        "text": "This change adds a cap on discounts, starting with a constant that holds the largest allowed value, 50.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::MAX_DISCOUNT_PERCENT@L3",
+            "quote": "MAX_DISCOUNT_PERCENT = 50"
+          }
+        ]
+      },
+      {
+        "text": "The function that calculates a discounted price now checks the discount before doing any arithmetic.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          }
+        ]
+      },
+      {
+        "text": "If the discount is below 0 or above the maximum, the function raises a `ValueError` with the message \"discount out of range\".",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "raise ValueError(\"discount out of range\")"
+          }
+        ]
+      },
+      {
+        "text": "Only discounts from 0 to 50 reach the final line, which subtracts the discount share from the total using integer division.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "return total_cents - (total_cents * percent) // 100"
+          }
+        ]
+      },
+      {
+        "text": "The release notes state the same rule in plain words: discounts up to 50% are supported.",
+        "target": [
+          {
+            "unit_id": "docs/release notes.md@08765a7b9eff:L1-1",
+            "quote": "Discounts up to 50% are supported."
+          }
+        ]
+      }
+    ],
+    "key_terms": [
+      "MAX_DISCOUNT_PERCENT",
+      "ValueError",
+      "range check"
+    ],
+    "claims": [
+      {
+        "text": "Discounts below 0 or above MAX_DISCOUNT_PERCENT (50) raise a ValueError.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          },
+          {
+            "unit_id": "shop/pricing.py::MAX_DISCOUNT_PERCENT@L3",
+            "quote": "MAX_DISCOUNT_PERCENT = 50"
+          }
+        ],
+        "confidence": "checked_against_source"
+      },
+      {
+        "text": "A discount of exactly 50 is allowed, because the check only rejects values greater than the maximum.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          }
+        ],
+        "confidence": "checked_against_source"
+      }
+    ],
+    "summary": "Discounts must be between 0 and 50 inclusive, and anything outside that range raises a ValueError before any price is calculated."
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 4239,
+  "output_tokens": 1050,
+  "cost_usd": 0.027452
+}

@@ -1,0 +1,50 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "sentence 1",
+        "verdict": "supported",
+        "note": "discounted_total returns apply_discount(cart.subtotal(), percent); checkout calls it."
+      },
+      {
+        "item": "sentence 2",
+        "verdict": "supported",
+        "note": "Old signature: def checkout(cart: Cart) -> int."
+      },
+      {
+        "item": "sentence 3",
+        "verdict": "supported",
+        "note": "Old version returned cart.subtotal(); the old signature had no discount parameter, so no discount could be applied."
+      },
+      {
+        "item": "sentence 4",
+        "verdict": "supported",
+        "note": "New signature has discount_percent: int = 0. Passing nothing gives percent 0, and apply_discount with 0 subtracts nothing."
+      },
+      {
+        "item": "sentence 5",
+        "verdict": "supported",
+        "note": "Line 8 returns discounted_total(cart, discount_percent)."
+      },
+      {
+        "item": "sentence 6",
+        "verdict": "supported",
+        "note": "Line 2 imports discounted_total from shop.pricing. The unit is at L2, and the full file shows the import is before the function."
+      },
+      {
+        "item": "claim 1",
+        "verdict": "supported",
+        "note": "Signature shows discount_percent: int = 0."
+      },
+      {
+        "item": "claim 2",
+        "verdict": "supported",
+        "note": "The new version returns discounted_total(...); the old one returned cart.subtotal()."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3448,
+  "output_tokens": 475,
+  "cost_usd": 0.018538
+}

@@ -36,6 +36,11 @@
       "name": "project-wiki",
       "source": "./project-wiki",
       "description": "One wiki folder for each project: saves every document unchanged, cuts it into numbered pieces, compares versions, and picks the work up again in a new session."
+    },
+    {
+      "name": "explain-this",
+      "source": "./explain-this",
+      "description": "Maps a code change of any size in the browser: what each part does, why, what it reaches outside itself and where to edit it; makes short lessons with questions."
     }
   ]
 }

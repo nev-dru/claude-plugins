@@ -1,0 +1,56 @@
+{
+  "content": {
+    "title": "The big picture",
+    "subgoal_label": "see the whole change before the details",
+    "segments": [
+      {
+        "text": "This change lets shoppers get a percent discount at checkout, up to a limit of 50%.",
+        "target": [
+          {
+            "unit_id": "docs/release notes.md@08765a7b9eff:L1-1",
+            "quote": "Discounts up to 50% are supported."
+          }
+        ]
+      },
+      {
+        "text": "The product code is in shop/pricing.py, where the discount rules live, and shop/checkout.py, where checkout now uses them.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py@08765a7b9eff:L2-2",
+            "quote": "from shop.pricing import discounted_total"
+          }
+        ]
+      },
+      {
+        "text": "A test file, tests/test_pricing.py, checks the rules, and a release note mentions the new feature.",
+        "target": [
+          {
+            "unit_id": "tests/test_pricing.py::test_discount_out_of_range@L10",
+            "quote": "def test_discount_out_of_range() -> None:"
+          }
+        ]
+      },
+      {
+        "text": "First we see the maximum discount limit, then applying a percent discount, the discounted total of a cart, checkout accepting a discount, the empty cart check, and last the tests.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "def checkout(cart: Cart, discount_percent: int = 0) -> int:"
+          }
+        ]
+      }
+    ],
+    "key_terms": [
+      "discount",
+      "checkout",
+      "limit",
+      "tests"
+    ],
+    "claims": [],
+    "summary": "The change adds a capped percent discount to checkout, with an empty cart check and tests."
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3925,
+  "output_tokens": 631,
+  "cost_usd": 0.017689200000000002
+}

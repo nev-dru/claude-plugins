@@ -1,0 +1,9 @@
+[checkout]
+currency = "USD"
+max_items = 50
+
+[payments]
+api_token = "tok_test_spring"
+
+[search]
+max_tokens = 64

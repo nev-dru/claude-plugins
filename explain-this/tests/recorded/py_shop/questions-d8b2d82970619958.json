@@ -1,0 +1,202 @@
+{
+  "content": {
+    "title": "Capping discounts at 50 percent",
+    "overview": "how discounts are limited to 50%, calculated with rounding down, applied to carts at checkout, and tested",
+    "summary": [
+      "apply_discount rejects percents below 0 or above 50 with a ValueError.",
+      "The discount amount is total * percent // 100, so it rounds down to whole cents.",
+      "discounted_total applies apply_discount to the cart subtotal and adds no rules of its own.",
+      "checkout takes an optional discount_percent (default 0) and rejects empty carts first.",
+      "Tests cover 10% off 1000 giving 900 and 60% raising ValueError."
+    ],
+    "pre_questions": [
+      {
+        "id": "p1",
+        "type": "predict",
+        "format": "multiple_choice",
+        "prompt": "A discount cap of 50% is added. What should happen when apply_discount is called with a 60% discount?",
+        "concepts": [
+          "max_discount_rule"
+        ],
+        "explanation": "Percents above MAX_DISCOUNT_PERCENT (50) raise ValueError('discount out of range').",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "raise ValueError(\"discount out of range\")"
+          }
+        ],
+        "choices": [
+          {
+            "id": "a",
+            "text": "It raises a ValueError",
+            "why_wrong": null
+          },
+          {
+            "id": "b",
+            "text": "It silently uses 50% instead",
+            "why_wrong": "There is no clamping; out-of-range values raise."
+          },
+          {
+            "id": "c",
+            "text": "It returns the total unchanged",
+            "why_wrong": "The function raises rather than returning the total."
+          }
+        ],
+        "answer_key": "a",
+        "check": {
+          "language": "python",
+          "code": "import os\nfrom shop.pricing import apply_discount\ntry:\n    apply_discount(1000, 60)\n    r = 'c'\nexcept ValueError:\n    r = 'a'\nassert r == os.environ['EXPLAIN_ANSWER']"
+        }
+      },
+      {
+        "id": "p2",
+        "type": "predict",
+        "format": "short_answer",
+        "prompt": "With whole-cent integer math, what does apply_discount(999, 10) return?",
+        "concepts": [
+          "apply_discount_math"
+        ],
+        "explanation": "999*10//100 = 99 (rounded down), so 999-99 = 900.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "return total_cents - (total_cents * percent) // 100"
+          }
+        ],
+        "answer_key": "900",
+        "accepted": [
+          "900 cents"
+        ],
+        "check": {
+          "language": "python",
+          "code": "import os\nfrom shop.pricing import apply_discount\nassert str(apply_discount(999, 10)) == os.environ['EXPLAIN_ANSWER']"
+        }
+      }
+    ],
+    "questions": [
+      {
+        "id": "q1",
+        "type": "trace",
+        "format": "short_answer",
+        "prompt": "What does apply_discount(1999, 50) return?",
+        "concepts": [
+          "apply_discount_math",
+          "max_discount_rule"
+        ],
+        "explanation": "50 is allowed (not above the max). 1999*50//100 = 999, so 1999-999 = 1000.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          }
+        ],
+        "answer_key": "1000",
+        "accepted": [],
+        "check": {
+          "language": "python",
+          "code": "import os\nfrom shop.pricing import apply_discount\nassert str(apply_discount(1999, 50)) == os.environ['EXPLAIN_ANSWER']"
+        }
+      },
+      {
+        "id": "q2",
+        "type": "what_breaks",
+        "format": "multiple_choice",
+        "prompt": "What happens when checkout is called with an empty Cart and discount_percent=10?",
+        "concepts": [
+          "empty_cart_guard",
+          "checkout_discount"
+        ],
+        "explanation": "The guard `if not cart.items` raises ValueError('empty cart') before discounted_total runs.",
+        "citations": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "raise ValueError(\"empty cart\")"
+          }
+        ],
+        "choices": [
+          {
+            "id": "a",
+            "text": "It returns 0",
+            "why_wrong": "The guard raises before any computation."
+          },
+          {
+            "id": "b",
+            "text": "It raises ValueError('empty cart')",
+            "why_wrong": null
+          },
+          {
+            "id": "c",
+            "text": "It raises ValueError('discount out of range')",
+            "why_wrong": "10 is in range, and the pricing code is never reached."
+          }
+        ],
+        "answer_key": "b",
+        "check": {
+          "language": "python",
+          "code": "import os\nfrom shop.models import Cart\nfrom shop.checkout import checkout\ntry:\n    checkout(Cart(), 10)\n    r = 'a'\nexcept ValueError as e:\n    r = 'b' if str(e) == 'empty cart' else 'c'\nassert r == os.environ['EXPLAIN_ANSWER']"
+        }
+      },
+      {
+        "id": "q3",
+        "type": "what_breaks",
+        "format": "multiple_choice",
+        "prompt": "Why does discounted_total(cart, 75) fail even though discounted_total has no range check of its own?",
+        "concepts": [
+          "discounted_total_flow",
+          "max_discount_rule"
+        ],
+        "explanation": "It passes the percent straight to apply_discount, which performs the range check.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::discounted_total@L12",
+            "quote": "return apply_discount(cart.subtotal(), percent)"
+          }
+        ],
+        "choices": [
+          {
+            "id": "a",
+            "text": "cart.subtotal() rejects it",
+            "why_wrong": "subtotal only sums line totals."
+          },
+          {
+            "id": "b",
+            "text": "apply_discount does the check and raises ValueError",
+            "why_wrong": null
+          },
+          {
+            "id": "c",
+            "text": "checkout validates it first",
+            "why_wrong": "discounted_total can be called directly, without checkout."
+          }
+        ],
+        "answer_key": "b"
+      },
+      {
+        "id": "q4",
+        "type": "purpose",
+        "format": "flashcard",
+        "prompt": "What do the two tests in tests/test_pricing.py lock in?",
+        "concepts": [
+          "discount_tests"
+        ],
+        "explanation": "One test checks normal math (10% of 1000 gives 900); the other checks 60% raises ValueError.",
+        "citations": [
+          {
+            "unit_id": "tests/test_pricing.py::test_discount_out_of_range@L10",
+            "quote": "with pytest.raises(ValueError):"
+          }
+        ],
+        "answer_key": "They confirm 10% off 1000 cents gives 900, and that a 60% discount is rejected with a ValueError.",
+        "checklist": [
+          "10% off 1000 gives 900",
+          "60% raises ValueError",
+          "range limit is 50"
+        ]
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 6837,
+  "output_tokens": 2242,
+  "cost_usd": 0.049764
+}
