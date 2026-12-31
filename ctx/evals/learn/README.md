@@ -16,6 +16,7 @@ Everything here is invented. No session reads a real project, and nothing leaves
 | [`eval.py`](eval.py) | The eval. |
 | [`live.py`](live.py) | Live checks of `/ctx:learn` itself, apart from the eval. |
 | [`lab.py`](lab.py) | What both share: scratch homes, practice hubs, the session runner. |
+| [`practice.py`](practice.py) | A practice GitLab for one live check: the real GitLab Community Edition and a runner in Docker, with invented people, merged requests and a hub. |
 
 ## Run it
 
@@ -84,5 +85,8 @@ A small wrapper around `python3` comes first on the session's `PATH` and keeps t
 | `promote-repair` | A session repairs a failing check and runs `/ctx:promote`; another sees a check fail and pass with no edit between. |
 | `github-read` | `ctx learn collect` through your own `gh` sign-in, twice, on a project you name. |
 | `gitlab-read` | The real gitlab.com answers without a sign-in, and a real `glab` against the stand-in served on your computer. |
+| `gitlab-real` | A real GitLab in Docker on your computer. Invented people push commits to a private project, its checks run as pipeline jobs on a real runner, people and a project bot comment, and others merge. `ctx learn collect` reads it through a real `glab`, signed in and signed out. Two learned notes are then published to a hub there, and the push itself opens the merge request. |
 
 `learn-run`, `injection` and `promote-repair` start sessions on your own sign-in. `learn-run` and `promote-repair` resume them and take `--preflight`, the `preflight.json` that `eval.py preflight` wrote.
+
+`gitlab-real` starts no session and uses no sign-in of yours: its accounts are invented and live only in the practice GitLab. It needs Docker and `glab`. It downloads GitLab Community Edition and its runner from Docker Hub (about 1.4 GB, 5.4 GB on disk), needs about 4 GB of memory while it runs, takes a few minutes once they are downloaded, and removes its containers when it ends. The two images stay until you remove them.

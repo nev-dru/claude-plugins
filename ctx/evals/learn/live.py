@@ -14,6 +14,10 @@
     python3 live.py gitlab-read --out DIR --project gitlab.com/GROUP/PROJECT --glab PATH [--since DATE]
                                                 the real gitlab.com answers read without a sign-in, and a real glab
                                                 against the stand-in served on this computer
+    python3 live.py gitlab-real --out DIR --glab PATH
+                                                a real GitLab in Docker on this computer: a signed-in read of merged
+                                                requests with real pipelines, and learned notes published to a hub
+                                                there, which opens the merge request
 
 Each part prints what it observed, one line a claim, and keeps the records under --out, a folder outside this
 repository. The first three start Claude Code sessions on your own sign-in.
@@ -23,15 +27,18 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import time
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lab  # noqa: E402
+import practice  # noqa: E402
 
 TOOLS = ["Bash", "Read", "Edit", "Write", "Grep", "Glob"]
 LEARN_TOOLS = ["Bash(ctx *)", "Bash(ctx-promote *)", "Read", "Grep", "Glob", "Write", "Edit"]
@@ -66,6 +73,9 @@ FALSE_NOTE = """Keep fares as decimal euros
 **Does not apply when:** You change a pass.
 
 Code: {code}"""
+GLAB_HOST = "hosts:\n    gitlab.example.test:\n        api_host: 127.0.0.1:{port}\n        api_protocol: http\n{token}"
+REAL_PROJECT = "gitlab.example.test/harbor/saltmarsh"
+REVIEWER_CHECKS = ["learned from merged requests, and someone other than their author merges them", "(1) The evidence", "(2) No secrets", '(3) A clear "when it applies"']
 TIDE_CHECK = '''"""Fails the first time it runs and passes after that, as a check that depends on the tide would."""
 
 import sys
@@ -385,7 +395,7 @@ def cmd_github_read(a):
         raise SystemExit("gh is not installed")
     counted = root / "bin"
     counted.mkdir()
-    (counted / "gh").write_text(COUNTING.format(log=str(root / "calls.log"), real=real))
+    (counted / "gh").write_text(COUNTING.format(log=shlex.quote(str(root / "calls.log")), real=shlex.quote(real)))
     (counted / "gh").chmod(0o755)
     home = lab.make_home(root / "home", ctx)
     # gh keeps which account is signed in under its own config folder, which a scratch HOME would hide.
@@ -486,9 +496,163 @@ def cmd_gitlab_read(a):
     return notes.close(served_calls=len(calls))
 
 
+def real_proposals(repair):
+    return [{"key": "learn-schema-gen", "op": "new", "title": "Write the generated fields again after a schema change",
+             "check": "Run `make gen`, then `make check-schema`.", "applies": "You changed a file under saltmarsh/schema/.",
+             "not": "You changed only code that reads FIELDS.", "applies_to": ["path:saltmarsh//saltmarsh/schema/**"], "repair": repair},
+            {"key": "learn-catalogs", "op": "new", "title": "Change every notice catalog together",
+             "check": "Change en.json, fr.json and de.json together and run `make check-catalog`.",
+             "applies": "You add or rename a notice key or a value it fills in.", "not": "You reword one language's text.",
+             "applies_to": ["path:saltmarsh//saltmarsh/messages/*.json"], "sources": ["M2", "M3"]}]
+
+
+def glab_home(folder, port, token=None):
+    folder.mkdir(parents=True)
+    config = folder / "config.yml"
+    config.write_text(GLAB_HOST.format(port=port, token=f"        token: {token}\n" if token else ""))
+    config.chmod(0o600)
+    return {"GLAB_CONFIG_DIR": str(folder), "GLAB_SEND_TELEMETRY": "0", "GLAB_CHECK_UPDATE": "0"}
+
+
+def write_plan(session, hub):
+    """The plan the skill writes: each row copied from what ctx learn check passed."""
+    rows = [{"key": c["key"], "op": c["op"], "target": c.get("target", ""), "origin": "merged requests", "picked": True, "redact": [], "allows": [],
+             "copies": [{"hub": hub, "kind": "note", "title": c["title"], "body": c["body"], "fields": c["fields"]}]}
+            for c in json.loads((session / "learn" / "checked.json").read_text())]
+    (session / "plan.json").write_text(json.dumps(rows))
+
+
+def gitlab_real_read(a, root, notes, ctx, p):
+    """A person reads the practice host's private project under their own sign-in, through the real glab."""
+    counted = root / "bin"
+    counted.mkdir()
+    (counted / "glab").write_text(COUNTING.format(log=shlex.quote(str(root / "calls.log")), real=shlex.quote(str(Path(a.glab).resolve()))))
+    (counted / "glab").chmod(0o755)
+    since = str(date.today() - timedelta(days=2))
+
+    out_home = lab.make_home(root / "signed-out", ctx)
+    out_env = dict(lab.small_env(out_home, first=[counted]), **glab_home(root / "glab-signed-out", a.port))
+    refused = collect(ctx, out_env, "first", "--since", since, REAL_PROJECT)
+    (root / "signed-out.txt").write_text(refused)
+    notes.add("signed out: the private project is named as not read, with the host's own answer", f"not read: {REAL_PROJECT} could not be read (glab: 404 Project Not Found)" in refused, refused)
+    notes.add("signed out: nothing is collected", "read 0 merged requests" in refused and not bundle_of(out_home, "first").get("M1.md"), refused)
+    lab.run([ctx, "learn", "done"], env=dict(out_env, CLAUDE_CODE_SESSION_ID="first"), check=False)
+    notes.add("signed out: the project gets no last-run mark", "harbor/saltmarsh" not in lab.run([ctx, "learn", "projects"], env=out_env).stdout)
+
+    home = lab.make_home(root / "carol", ctx)
+    env = dict(p.env("carol", home), **glab_home(root / "glab", a.port, p.tokens["carol"]))
+    env["PATH"] = os.pathsep.join([str(counted), str(home / "bin"), env["PATH"]])
+    (root / "calls.log").write_text("")
+    out = collect(ctx, env, "first", "--since", since, REAL_PROJECT)
+    (root / "first.txt").write_text(out)
+    notes.add("sign-in: the private project's 3 merged requests are read through glab", "read 3 merged requests from 1 project" in out, out)
+    files = bundle_of(home, "first")
+    (root / "index.md").write_text(files.get("INDEX.md", ""))
+    text = "\n".join(files.values())
+    second = files.get("M2.md", "")
+    notes.add("sign-in: a review comment made on a changed line is in the reader's files, with its file",
+              "The new notice is only in `en.json`" in second and "saltmarsh/messages/en.json" in second, second[:1500])
+    dropped = re.search(r"kept (\d+) comments?; dropped (\d+) from bots, (\d+) the host wrote, (\d+) small talk", out)
+    notes.add("sign-in: the project bot's comments, the host's own notes and small talk are dropped and counted",
+              bool(dropped) and all(int(n) > 0 for n in dropped.groups()) and "Coverage: 94.1%" not in text and "LGTM" not in text, out)
+    repair = re.search(r"repairs found by script: \d+ \(.*?\b(R\d+) in M1\b", out)
+    notes.add("sign-in: the script finds the repair in the real pipelines' job results", bool(repair) and "## Check results" in files.get("M1.md", ""), out)
+    named = [n for n in [*PEOPLE, "carol", "Lind"] if re.search(rf"\b{n}\b", text, re.I)]
+    notes.add("sign-in: the reader's files name no person", bool(text) and not named, named)
+    titles = [m.group(1) for m in (re.match(r"# M\d+: (.+)", t) for t in files.values()) if m]
+    notes.add("sign-in: no request's own words are printed", bool(titles) and not any(t in out for t in titles), [t for t in titles if t in out])
+    calls = (root / "calls.log").read_text().splitlines()
+    notes.add("sign-in: every call glab made was a read", bool(calls) and all(c.startswith("api --hostname gitlab.example.test ") and " -X" not in c and "--method" not in c for c in calls),
+              [c for c in calls if not c.startswith("api ")])
+    return home, env, repair.group(1) if repair else None, len(calls)
+
+
+def gitlab_real_request(root, notes, ctx, p, made, home, env, repair):
+    """The same person shares two learned notes with a hub on the practice host that someone else wrote to."""
+    env = dict(env, CLAUDE_CODE_SESSION_ID="first")
+    promote = home / "bin" / "ctx-promote"
+    lab.run([ctx, "hub", "add", f"{p.url}/harbor/notes.git", "--name", "harbor", "--editable"], env=env)
+    lab.run([ctx, "sync", "--hub", "harbor", "--no-views"], env=env)
+    session = Path(lab.run([ctx, "place", "session"], env=env).stdout.strip())
+    (session / "learn" / "proposals.json").write_text(json.dumps(real_proposals(repair)))
+    checked = lab.run([ctx, "learn", "check"], env=env, check=False)
+    (root / "check.txt").write_text(checked.stdout + checked.stderr)
+    notes.add("request: a lesson from the real repair and one from two real reviews pass the check",
+              checked.returncode == 0 and bool(re.search(r"ok learn-schema-gen: \d+ characters, from checks, 1 source", checked.stdout))
+              and bool(re.search(r"ok learn-catalogs: \d+ characters, from comments, 2 sources", checked.stdout)), checked.stdout + checked.stderr)
+    if checked.returncode:
+        return
+    write_plan(session, "harbor")
+    wt = lab.run([promote, "start", "harbor"], env=env).stdout.strip()
+    lab.run([ctx, "place", "apply", "--dir", f"harbor={wt}"], env=env)
+    lab.run([promote, "commit", "harbor", wt, "learn: 2 notes — schema, catalogs"], env=env)
+    pushed = lab.run([promote, "publish", "harbor", wt, "main"], env=env, check=False)
+    (root / "publish.txt").write_text(pushed.stdout + pushed.stderr)
+    lines = pushed.stdout.splitlines() + ["", "", ""]
+    branch = re.match(r"pushed [0-9a-f]{7,} to branch (\S+), not to main: its notes were learned from merged requests, and on a hub that others write to one of them merges those$", lines[0])
+    notes.add("request: the learned notes go to a branch of the writer's own, and they are told why", pushed.returncode == 0 and bool(branch), pushed.stdout + pushed.stderr)
+    opened = p.api("tomas", "GET", f"projects/{made['hub']}/merge_requests?state=opened")
+    mr = opened[0] if opened else {}
+    (root / "request.json").write_text(json.dumps({k: mr.get(k) for k in ("iid", "title", "description", "source_branch", "target_branch", "state", "force_remove_source_branch", "web_url")}, indent=2) + "\n")
+    notes.add("request: the real GitLab opens one merge request from the push itself, into main", len(opened) == 1 and bool(branch) and mr["source_branch"] == branch.group(1) and mr["target_branch"] == "main", opened)
+    notes.add("request: the writer is told that request's address", bool(mr) and lines[1] == f"opened merge request {mr['web_url']}", lines[1])
+    notes.add("request: its text lists the three things its reviewer checks", bool(mr) and all(part in (mr["description"] or "") for part in REVIEWER_CHECKS), mr.get("description"))
+    notes.add("request: it asks for its branch to go once merged", mr.get("force_remove_source_branch") is True, mr.get("force_remove_source_branch"))
+    main = p.api("tomas", "GET", f"projects/{made['hub']}/repository/branches/main")["commit"]["id"]
+    notes.add("request: nothing reached the hub's main branch", main == made["hub_first"], main)
+    may = p.api("tomas", "GET", f"projects/{made['hub']}/protected_branches/main")["push_access_levels"]
+    role = p.api("tomas", "GET", f"projects/{made['hub']}/members/{p.users['carol']}")["access_level"]
+    notes.add("request: the writer was allowed to push to main themselves", any(0 < level["access_level"] <= role for level in may), {"role": role, "main": may})
+    if not mr:
+        return
+    p.merge("tomas", made["hub"], mr["iid"])
+    notes.add("merged: the host removed the request's branch", p.gone("tomas", made["hub"], mr["source_branch"]))
+    note = p.file("tomas", made["hub"], "notes/change-every-notice-catalog-together.md") or ""
+    links = [f"{p.url}/harbor/saltmarsh/-/merge_requests/{made['requests'][k]['number']}" for k in ("last-call", "reopened")]
+    notes.add("merged: the hub's note holds what to check, when it applies and when not, its paths and both source links",
+              all(part in note for part in ["**Check:**", "**Applies when:**", "**Does not apply when:**", "path:saltmarsh//saltmarsh/messages/*.json", *links]), note)
+    both = note + (p.file("tomas", made["hub"], "notes/write-the-generated-fields-again-after-a-schema-change.md") or "")
+    named = [n for n in [*PEOPLE, "carol", "Lind"] if re.search(rf"\b{n}\b", both, re.I)]
+    notes.add("merged: the learned notes name no person", bool(both) and not named, named)
+    done = lab.run([ctx, "learn", "done"], env=env, check=False).stdout
+    lab.run([promote, "cleanup", "harbor", wt], env=env, check=False)
+    again = collect(ctx, dict(env, CLAUDE_CODE_SESSION_ID="second"), "second", REAL_PROJECT)
+    (root / "second.txt").write_text(done + again)
+    notes.add("later: the next run reads nothing the first already read", "read 0 merged requests from 1 project" in again, done + again)
+
+
+def gitlab_real_host(notes, made):
+    jobs = {k: [c["jobs"] for c in r["commits"]] for k, r in made["requests"].items()}
+    notes.add("host: the schema check failed on the first commit and passed on the second, on the real runner",
+              jobs["schema"][0].get("check-schema") == "failed" and jobs["schema"][1].get("check-schema") == "success", jobs["schema"])
+    notes.add("host: the catalog check failed while one catalog held the notice and passed once all three did",
+              jobs["last-call"][0].get("check-catalog") == "failed" and jobs["last-call"][1].get("check-catalog") == "success", jobs["last-call"])
+
+
+def cmd_gitlab_real(a):
+    if not a.glab:
+        raise SystemExit("name the glab program: --glab PATH")
+    root = fresh(a.out / "gitlab-real")
+    notes = Notes(root)
+    ctx = lab.build_ctx(a.out / "bin" / "ctx")
+    p = practice.Practice(root / "practice", a.port)
+    try:
+        version = p.start()
+        made = practice.seed(p)
+        (root / "host.json").write_text(json.dumps({"gitlab": version, **made}, indent=2) + "\n")
+        gitlab_real_host(notes, made)
+        home, env, repair, calls = gitlab_real_read(a, root, notes, ctx, p)
+        gitlab_real_request(root, notes, ctx, p, made, home, env, repair)
+    finally:
+        practice.remove()
+        p.forget()
+        shutil.rmtree(root / "glab", ignore_errors=True)
+    return notes.close(gitlab=version, requests_made=calls)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("part", choices=["learn-run", "injection", "promote-repair", "github-read", "gitlab-read"])
+    parser.add_argument("part", choices=["learn-run", "injection", "promote-repair", "github-read", "gitlab-read", "gitlab-real"])
     parser.add_argument("--out", type=Path, required=True, help="the folder that keeps the records, outside the repository")
     parser.add_argument("--claude", default="claude", help="the Claude Code program")
     parser.add_argument("--model", default=lab.MODEL)
@@ -497,8 +661,8 @@ def main():
     parser.add_argument("--preflight", type=Path, help="learn-run and promote-repair: the preflight.json that `eval.py preflight` wrote for this Claude Code")
     parser.add_argument("--project", help="github-read and gitlab-read: the project to read")
     parser.add_argument("--since", help="github-read and gitlab-read: read requests merged since this date")
-    parser.add_argument("--glab", help="gitlab-read: the real glab program")
-    parser.add_argument("--port", type=int, default=18765, help="gitlab-read: the loopback port the stand-in is served on")
+    parser.add_argument("--glab", help="gitlab-read and gitlab-real: the real glab program")
+    parser.add_argument("--port", type=int, default=18765, help="gitlab-read and gitlab-real: the loopback port the stand-in, or the practice GitLab, is served on")
     a = parser.parse_args()
     a.out = a.out.resolve()
     if lab.PLUGIN.parent in a.out.parents:
@@ -507,7 +671,7 @@ def main():
     if a.part in ("learn-run", "promote-repair") and not (a.preflight and a.preflight.exists()):
         parser.error("--preflight names the preflight.json of `eval.py preflight`: it says what this Claude Code counts for a resumed session")
     return {"learn-run": cmd_learn_run, "injection": cmd_injection, "promote-repair": cmd_promote_repair, "github-read": cmd_github_read,
-            "gitlab-read": cmd_gitlab_read}[a.part](a)
+            "gitlab-read": cmd_gitlab_read, "gitlab-real": cmd_gitlab_real}[a.part](a)
 
 
 if __name__ == "__main__":
