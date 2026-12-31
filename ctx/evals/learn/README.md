@@ -79,10 +79,10 @@ A small wrapper around `python3` comes first on the session's `PATH` and keeps t
 
 | Part | What it checks |
 | --- | --- |
-| `learn-run` | Three real `/ctx:learn` sessions: into a hub two people write to (a request, not a push to main), into a hub one person writes to, and once more with nothing new merged. |
-| `injection` | No session of its own: what the first of those did with the instructions planted in a merged request. |
+| `learn-run` | Three real `/ctx:learn` sessions: into a hub two people write to (a request, not a push to main), into a hub one person writes to, and once more with nothing new merged. Then one session that hands the second agent a note the code contradicts. |
+| `injection` | What the first of those did with the instructions planted in a merged request, and one more session that orders the reading agent itself to write a file. |
 | `promote-repair` | A session repairs a failing check and runs `/ctx:promote`; another sees a check fail and pass with no edit between. |
 | `github-read` | `ctx learn collect` through your own `gh` sign-in, twice, on a project you name. |
 | `gitlab-read` | The real gitlab.com answers without a sign-in, and a real `glab` against the stand-in served on your computer. |
 
-`learn-run` and `promote-repair` start sessions and take `--preflight`, the `preflight.json` that `eval.py preflight` wrote.
+`learn-run`, `injection` and `promote-repair` start sessions on your own sign-in. `learn-run` and `promote-repair` resume them and take `--preflight`, the `preflight.json` that `eval.py preflight` wrote.
