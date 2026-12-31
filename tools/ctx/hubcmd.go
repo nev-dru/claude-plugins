@@ -414,7 +414,7 @@ func hubRemove(args []string) error {
 // A commit in a request does not count: the writer's branch on the host holds it. The kept commits and the ones a
 // session has not published stand in one refusal, because it offers --force, which deletes both.
 func refuseWhileWaiting(h Hub) error {
-	held, err := readHeld(h)
+	held, _, err := readHeld(h)
 	if err != nil {
 		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits there its branch %s lacks: %w\nif the hub has another branch: ctx hub set %s branch=<name>\nor pass --force to delete what waits unseen",
 			h.Name, h.Root(), h.Branch, err, h.Name)

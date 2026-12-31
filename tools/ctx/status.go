@@ -210,18 +210,21 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 			if h.Name != s.Hubs[i].Name || !mayHoldWaiting(h) {
 				continue
 			}
+			// The mod runs this on every prompt, so the whole list is read only where these cheaper looks find something, or
+			// cannot tell.
 			if h.Path == "" {
 				unpublished, _ := unpublishedCommits(h)
-				s.Hubs[i].Pending = pendingCount(h, h.Root()) + len(unpublished)
+				refs, err := pendingCount(h, h.Root())
+				if s.Hubs[i].Pending = refs + len(unpublished); s.Hubs[i].Pending == 0 && err == nil {
+					continue
+				}
 			} else if h.Mode == "editable" {
-				s.Hubs[i].Unpushed = unpushedCount(h)
-			} else {
-				s.Hubs[i].Unpushed = len(keptWaits(h))
+				if n, err := unpushedCount(h); n == 0 && err == nil {
+					continue
+				}
 			}
-			if s.Hubs[i].Pending+s.Hubs[i].Unpushed == 0 {
-				continue
-			}
-			for _, w := range waitingCommits(h) {
+			ws := waitingCommits(h)
+			for _, w := range ws {
 				w.Conflicts = nil // the texts stay in ctx pending --json: the mod reads this on every prompt
 				s.Hubs[i].Waiting = append(s.Hubs[i].Waiting, w)
 				if w.Reason == "request" || w.Reason == "request-conflict" {
@@ -229,7 +232,9 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 				}
 			}
 			// A pending ref can hold more than one commit, and the lines below name each one.
-			if n := len(s.Hubs[i].Waiting); n > 0 && h.Path == "" {
+			if n := waitingCount(ws); h.Path != "" {
+				s.Hubs[i].Unpushed = n
+			} else if n > 0 {
 				s.Hubs[i].Pending = n
 			}
 		}
@@ -254,22 +259,24 @@ func statusErrorJSON(msg string) []byte {
 
 // pendingCount counts the refs that keep commits for a managed clone's hub: refs/ctx/pending/<hub>/ (spec §5.4)
 // and refs/ctx/request/<hub>/.
-func pendingCount(h Hub, root string) int {
+func pendingCount(h Hub, root string) (int, error) {
 	out, err := gitCmd(root, "for-each-ref", "--format=%(refname)", "refs/ctx/pending/"+h.Name+"/", requestRefs(h.Name))
-	if err != nil || out == "" {
-		return 0
+	if err != nil {
+		return 0, gitSaid(out)
 	}
-	return len(strings.Split(out, "\n"))
+	if out == "" {
+		return 0, nil
+	}
+	return len(strings.Split(out, "\n")), nil
 }
 
 // unpushedCount counts the commits the user's checkout holds for the hub that the host does not have.
-func unpushedCount(h Hub) int {
+func unpushedCount(h Hub) (int, error) {
 	out, err := gitCmd(h.Root(), "rev-list", "--count", ownAhead(h))
 	if err != nil {
-		return 0
+		return 0, gitSaid(out)
 	}
-	n, _ := strconv.Atoi(strings.TrimSpace(out))
-	return n
+	return strconv.Atoi(strings.TrimSpace(out))
 }
 
 // waitingLines are the text-status lines for hubs with commits waiting to push. Under a hub's count comes each
@@ -280,15 +287,11 @@ func waitingLines(s statusData) []string {
 		hint := " (" + editableFirst(h.Name, h.Mode) + "ctx-promote push " + h.Name + ")"
 		switch {
 		case len(h.Waiting) > 0:
-			out = append(out, waitingHead(h.Name, h.Unpushed > 0, h.Waiting))
+			out = append(out, hubWaits(h.Name, h.Mode, h.Unpushed > 0, h.Waiting)...)
 		case h.Pending > 0:
 			out = append(out, h.Name+": "+countOf(h.Pending, "commit pending", "commits pending")+hint)
 		case h.Unpushed > 0:
 			out = append(out, h.Name+": "+countOf(h.Unpushed, "commit not pushed", "commits not pushed")+hint)
-		}
-		out = append(out, waitingText(h.Waiting)...)
-		if len(h.Waiting) > 0 {
-			out = append(out, takeBackLine(h.Name, h.Mode))
 		}
 	}
 	return out

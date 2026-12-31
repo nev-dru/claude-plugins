@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -89,15 +90,11 @@ func (c heldCommit) publish(hub string) string {
 	return "ctx-promote publish " + hub + " " + shellWord(c.Checkout) + " main"
 }
 
-// heldCommits lists the commits made for h that its branch does not hold yet, less the ones the person took back: the
-// ones in a request first, then the pending ones, each group oldest first. What git cannot read is left out.
-func heldCommits(h Hub) []heldCommit {
-	held, _ := readHeld(h)
-	return held
-}
-
-// readHeld is heldCommits, with an error when git could not read some of them, for a caller about to delete them.
-func readHeld(h Hub) ([]heldCommit, error) {
+// readHeld lists the commits made for h that its branch does not hold yet, less the ones the person took back: the ones
+// in a request first, then the pending ones, each group oldest first. The error says that git could not read some, as
+// when this computer has no copy of the hub's branch to compare them with. unread is how many refs keep those, or 0
+// when ctx cannot tell.
+func readHeld(h Hub) (held []heldCommit, unread int, err error) {
 	root := h.Root()
 	record := loadWaits(h.Name)
 	type span struct{ commits, request string }
@@ -105,10 +102,10 @@ func readHeld(h Hub) ([]heldCommit, error) {
 	if h.Path == "" {
 		refs, err := gitCmd(root, "for-each-ref", "--sort=refname", "--format=%(refname)", requestRefs(h.Name), "refs/ctx/pending/"+h.Name+"/")
 		if err != nil {
-			return nil, gitSaid(refs)
+			return nil, 0, gitSaid(refs)
 		}
 		if refs == "" {
-			return nil, nil
+			return nil, 0, nil
 		}
 		var pending []span
 		for _, r := range strings.Split(refs, "\n") {
@@ -127,11 +124,10 @@ func readHeld(h Hub) ([]heldCommit, error) {
 	}
 	seen := map[string]bool{}
 	var out []heldCommit
-	var unread error
 	for _, sp := range spans {
-		commits, err := commitsIn(root, sp.commits)
-		if err != nil {
-			unread = err
+		commits, failed := commitsIn(root, sp.commits)
+		if failed != nil {
+			unread, err = unread+1, failed
 			continue
 		}
 		for _, c := range commits {
@@ -144,18 +140,25 @@ func readHeld(h Hub) ([]heldCommit, error) {
 		}
 	}
 	if h.Path == "" {
-		return out, unread
+		return out, unread, err
 	}
 	// A checkout of the person's own holds what its copy of the hub's branch is ahead by and nothing else: a commit
-	// of the request that their rebase replaced is no longer theirs to push.
-	ahead, _ := gitCmd(root, "rev-list", ownAhead(h))
+	// of the request that their rebase replaced is no longer theirs to push, and git may have deleted it since.
+	ahead, err := gitCmd(root, "rev-list", ownAhead(h))
+	if err != nil {
+		known, _ := gitCmd(root, "for-each-ref", "--format=%(refname)", "refs/heads/"+h.Branch, "refs/remotes/origin/"+h.Branch)
+		if known == "refs/remotes/origin/"+h.Branch {
+			return nil, 0, nil // bin/ctx-promote commits on the hub's branch alone, and this checkout has none
+		}
+		return nil, 0, gitSaid(ahead)
+	}
 	var mine []heldCommit
 	for _, c := range out {
 		if strings.Contains("\n"+ahead+"\n", "\n"+c.SHA+"\n") {
 			mine = append(mine, c)
 		}
 	}
-	return mine, unread
+	return mine, 0, nil
 }
 
 // commitsIn lists the commits git log reads for revs, oldest first.
@@ -234,15 +237,41 @@ func unpublishedCommits(h Hub) ([]heldCommit, error) {
 	return out, unread
 }
 
-// waitingCommit is one commit of the pending list: why it waits and what clears it.
+// waitingCommit is one commit of the pending list: why it waits and what clears it. The reason unlisted stands for all
+// the commits git could not compare with the hub's branch, so that row names no commit.
 type waitingCommit struct {
 	Hub       string     `json:"hub,omitempty"`
 	Commit    string     `json:"commit"`
 	Subject   string     `json:"subject"`
-	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | rule | scan | unpublished
+	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | rule | scan | unpublished | unlisted
 	Why       string     `json:"why"`
 	Clears    string     `json:"clears"`
 	Conflicts []conflict `json:"conflicts,omitempty"`
+	Count     int        `json:"count,omitempty"` // unlisted: how many refs keep such commits; 0 when ctx cannot tell
+}
+
+// name is the line of the pending list that says which commit w is about.
+func (w waitingCommit) name() string {
+	switch {
+	case w.Reason != "unlisted":
+		return w.Commit + " " + w.Subject
+	case w.Count == 0:
+		return "ctx cannot list the commits"
+	}
+	return "ctx cannot list " + countOf(w.Count, "commit", "commits")
+}
+
+// waitingCount is how many commits ws stands for, as far as ctx can tell.
+func waitingCount(ws []waitingCommit) int {
+	n := 0
+	for _, w := range ws {
+		if w.Reason == "unlisted" {
+			n += w.Count
+		} else {
+			n++
+		}
+	}
+	return n
 }
 
 // mayHoldWaiting says that commits can wait for h, whatever its mode: it has a git host and a folder here.
@@ -259,7 +288,7 @@ func editableFirst(hub, mode string) string {
 func pushCommand(h Hub) string { return editableFirst(h.Name, h.Mode) + "ctx-promote push " + h.Name }
 
 // waitingCommits is h's pending list: the commits in a request, then the pending ones, then the ones whose session has
-// not published them, each group oldest first. A checkout git cannot read is left out, like any other commit.
+// not published them, each group oldest first. A checkout git cannot read is left out.
 func waitingCommits(h Hub) []waitingCommit {
 	out := keptWaits(h)
 	unpublished, _ := unpublishedCommits(h)
@@ -289,22 +318,28 @@ func keptWaits(h Hub) []waitingCommit {
 	if recordedOnly && len(w.Commits) == 0 && len(w.Requests) == 0 {
 		return nil
 	}
-	held := heldCommits(h)
+	held, unread, err := readHeld(h)
 	if recordedOnly {
 		held = slices.DeleteFunc(held, func(c heldCommit) bool {
 			_, tried := w.Commits[c.SHA]
 			return !tried && c.Request == ""
 		})
 	}
+	var out []waitingCommit
+	if err != nil {
+		// ctx hub set does not fetch, so a branch the host has can be missing here too, until the next sync.
+		out = append(out, waitingCommit{Reason: "unlisted", Count: unread,
+			Why:    "git cannot compare what waits here with the hub's branch " + h.Branch + " (" + err.Error() + ")",
+			Clears: "ctx sync --hub " + h.Name + ", which fetches that branch; if the hub has another one, set it first: ctx hub set " + h.Name + " branch=<name>"})
+	}
 	if len(held) == 0 {
-		return nil
+		return out
 	}
 	push := pushCommand(h)
 	if h.Path != "" && neverPushed(h) {
 		push = "the hub's first push, which is yours to make: " + firstPush(h)
 	}
 	asking, group := "", ""
-	var out []waitingCommit
 	for _, c := range held {
 		if c.Request != group {
 			asking, group = "", c.Request
@@ -350,19 +385,21 @@ func keptWaits(h Hub) []waitingCommit {
 // waitingHead is the line over a hub's waiting commits: how many, and whether they wait to be pushed (from a
 // clone ctx manages, or from a checkout of the person's own) or all wait in a request.
 func waitingHead(hub string, own bool, ws []waitingCommit) string {
-	requested := 0
+	n, requested := waitingCount(ws), 0
 	for _, w := range ws {
 		if w.Reason == "request" || w.Reason == "request-conflict" {
 			requested++
 		}
 	}
 	switch {
-	case requested == len(ws):
-		return hub + ": " + countOf(len(ws), "commit in a request", "commits in a request")
+	case n == 0:
+		return hub + ": some commits may wait to be pushed"
+	case requested == n:
+		return hub + ": " + countOf(n, "commit in a request", "commits in a request")
 	case own:
-		return hub + ": " + countOf(len(ws), "commit not pushed", "commits not pushed")
+		return hub + ": " + countOf(n, "commit not pushed", "commits not pushed")
 	}
-	return hub + ": " + countOf(len(ws), "commit pending", "commits pending")
+	return hub + ": " + countOf(n, "commit pending", "commits pending")
 }
 
 // takeBackLine ends a hub's part of the pending list. A request closed without merging looks to git like one that still
@@ -375,7 +412,17 @@ func takeBackLine(hub, mode string) string {
 func waitingText(ws []waitingCommit) []string {
 	var out []string
 	for _, w := range ws {
-		out = append(out, "  "+w.Commit+" "+w.Subject, "    waits: "+w.Why, "    clears: "+w.Clears)
+		out = append(out, "  "+w.name(), "    waits: "+w.Why, "    clears: "+w.Clears)
+	}
+	return out
+}
+
+// hubWaits is a hub's whole part of the pending list, as ctx status and ctx pending print it.
+func hubWaits(hub, mode string, own bool, ws []waitingCommit) []string {
+	out := append([]string{waitingHead(hub, own, ws)}, waitingText(ws)...)
+	// ctx-promote drop needs the id of a commit on the list.
+	if slices.ContainsFunc(ws, func(w waitingCommit) bool { return w.Commit != "" }) {
+		out = append(out, takeBackLine(hub, mode))
 	}
 	return out
 }
@@ -389,8 +436,11 @@ func noteWait(h Hub, reason, detail string) error {
 		return err
 	}
 	w := loadWaits(h.Name)
-	held := heldCommits(h)
+	held, _, unread := readHeld(h)
 	keep := map[string]waitRecord{}
+	if unread != nil {
+		maps.Copy(keep, w.Commits) // git cannot say which of them no longer wait
+	}
 	for _, c := range held {
 		rec, ok := w.Commits[c.SHA]
 		if c.Request != "" {
@@ -404,7 +454,7 @@ func noteWait(h Hub, reason, detail string) error {
 	}
 	w.Commits = keep
 	forgetDropped(h, &w)
-	if len(held) == 0 {
+	if len(held) == 0 && unread == nil {
 		w.Answers = map[string]string{}
 	}
 	return saveWaits(h.Name, w)
@@ -498,8 +548,7 @@ func pendingCommand(args []string) (int, error) {
 			if len(ws) == 0 {
 				continue
 			}
-			text = append(append(text, waitingHead(h.Name, h.Path != "", ws)), waitingText(ws)...)
-			text = append(text, takeBackLine(h.Name, h.Mode))
+			text = append(text, hubWaits(h.Name, h.Mode, h.Path != "", ws)...)
 			for _, w := range ws {
 				w.Hub = h.Name
 				all = append(all, w)
