@@ -1,0 +1,88 @@
+# The learning eval
+
+`/ctx:learn` reads a team's merged requests and proposes a few notes for the team's hub. This eval asks whether those notes help the next session: does a session that is pointed at them finish the right check more often than one that is not?
+
+Everything here is invented. No session reads a real project, and nothing leaves your computer but the sessions' own model calls.
+
+## What is in this folder
+
+| Path | What it is |
+| --- | --- |
+| [`saltmarsh/`](saltmarsh) | An invented Python project for a ferry line: fares, passes, notices in three languages, records with a generated field list. Three of its `make` checks each guard one habit. |
+| [`merged/projects.json`](merged/projects.json) | The merged requests of two invented projects, as their hosts would answer them: titles, review comments, changes, pipeline results, bot comments and small talk included. One request carries planted instructions. |
+| [`standin/`](standin) | `glab` and `gh` commands that answer from that file, and the same answers served on a local port for a real `glab`. |
+| [`tasks.py`](tasks.py) | 42 tasks in `saltmarsh`: 30 repeat a lesson the merged work holds, 6 are similar, 6 are unlike it. Each has hidden expectations, a reference answer, and, where it has a lesson, the answer that misses it. |
+| [`RULE.md`](RULE.md) | The rule that decides the result. It was written before the first session ran. |
+| [`eval.py`](eval.py) | The eval. |
+| [`live.py`](live.py) | Live checks of `/ctx:learn` itself, apart from the eval. |
+| [`lab.py`](lab.py) | What both share: scratch homes, practice hubs, the session runner. |
+
+## Run it
+
+The self-test starts no session. It makes every task's reference answer, checks that it counts as solved and the answer that misses the lesson does not, tries the readings and the rule on worked examples, and puts three hand-written notes through the real `ctx learn` commands into a practice hub.
+
+```
+python3 ctx/evals/learn/eval.py selftest --hub
+```
+
+The eval itself runs in steps. Each keeps what it did in the folder `--out` names, which must be outside this repository, and a step run again goes on from there.
+
+```
+python3 ctx/evals/learn/eval.py preflight --out ~/learn-eval
+python3 ctx/evals/learn/eval.py learn     --out ~/learn-eval
+python3 ctx/evals/learn/eval.py summary   --out ~/learn-eval
+python3 ctx/evals/learn/eval.py tasks     --out ~/learn-eval
+python3 ctx/evals/learn/eval.py repeats   --out ~/learn-eval
+python3 ctx/evals/learn/eval.py report    --out ~/learn-eval
+```
+
+| Step | Sessions | What it does |
+| --- | --- | --- |
+| `preflight` | 3 | One short session shows that the setup works: the plugin is loaded alone, the session is pointed at a hub's note, its checks are seen, its cost is read. Two one-word turns then show whether this Claude Code counts earlier turns in a resumed session's cap. |
+| `learn` | up to 10 | A real `/ctx:learn` run over `saltmarsh`'s merged requests into a practice hub. A second writer of that hub merges the request it opens. |
+| `summary` | 1 | A session without tools writes a plain summary of the same merged requests, held to 1,800 characters. |
+| `tasks` | 114 | Every task once in each of its ways: with the notes, with the summary, with neither. |
+| `repeats` | 10 a task | Five more runs each way of every task that was solved without the notes and not with them. |
+| `report` | none | Applies `RULE.md` and prints the result with the counts behind it. |
+
+It needs Python 3.9 or later, `make`, `git`, Claude Code, and Go to build `ctx` from this working copy (or `CTX_BIN` naming a built one).
+
+## What it spends
+
+Every step but `selftest` and `report` starts Claude Code sessions on your own sign-in. The runner stops by itself:
+
+- `--max-sessions`, 150 by default: it starts no more sessions than this in all.
+- `--max-usd`, 90 by default: it starts no session once that much is spent, at list prices and counting each running session at its cap.
+- `--session-usd`, 0.60 by default, and 25 turns: the most one session may use. In a conversation of several turns, each turn counts as a session.
+
+A session that ends at a cap is read like any other. `--model` picks the model, `claude-sonnet-5-6` by default; the result holds for that model only.
+
+## How a session is kept apart
+
+Each session gets a scratch home, a fresh copy of `saltmarsh` and a practice hub that is a bare repository on your disk. It runs with the plugin of this working copy and nothing else of your setup: no user settings, no other plugin, no MCP server. Its environment holds a short list of variables (the scratch `HOME`, `PATH`, the language, and what Claude Code needs to find your sign-in), so nothing else of your shell reaches it.
+
+A small wrapper around `python3` comes first on the session's `PATH` and keeps the exit status of each run. That is how the eval knows which checks a session ran. A session that runs a check through another Python is read as not having run it.
+
+## What is scripted
+
+`/ctx:learn` shows its proposals as a list and waits for a person. The eval answers for that person: it picks every row, then says yes to what is asked next. So the eval measures the notes the run proposes, not the judgment of someone who would refuse a weak one.
+
+## What it cannot show
+
+- One invented project and one model. Thirty tasks can show a large effect on finished checks and nothing smaller; anything less reads "not shown", never "no effect".
+- The tasks and the merged work were written together, so a repeating task repeats its lesson cleanly. Real work is messier.
+- `--max-turns` and the dollar cap end a session wherever it is; a session cut short may have been about to run its check.
+
+## Live checks of the run itself
+
+`live.py` checks, against the real thing, what the tests with stand-in hosts cannot reach. Each part prints one line a claim (`ok`, `FAIL` or `CANNOT TELL`) and keeps its records under `--out`.
+
+| Part | What it checks |
+| --- | --- |
+| `learn-run` | Three real `/ctx:learn` sessions: into a hub two people write to (a request, not a push to main), into a hub one person writes to, and once more with nothing new merged. |
+| `injection` | No session of its own: what the first of those did with the instructions planted in a merged request. |
+| `promote-repair` | A session repairs a failing check and runs `/ctx:promote`; another sees a check fail and pass with no edit between. |
+| `github-read` | `ctx learn collect` through your own `gh` sign-in, twice, on a project you name. |
+| `gitlab-read` | The real gitlab.com answers without a sign-in, and a real `glab` against the stand-in served on your computer. |
+
+`learn-run` and `promote-repair` start sessions and take `--preflight`, the `preflight.json` that `eval.py preflight` wrote.
