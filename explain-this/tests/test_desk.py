@@ -125,7 +125,8 @@ def test_a_price_makes_no_model_call_and_a_yes_to_it_makes_the_lesson(shop: Shop
     assert shop.model.asked == 0 and shop.state()["job"] is None
     assert shop.start(offer["ticket"]) == (200, {})
     job = shop.settle()
-    assert (job["area"], job["state"], job["calls"], job["expected"]) == ("a1", "done", 8, 24)
+    assert (job["area"], job["state"], job["calls"]) == ("a1", "done", 8)
+    assert (job["expected"], job["most"]) == (24, 24 + 28)  # as the price line says
     slug = lesson_folder(shop.repo, "a1").name
     assert shop.state()["marks"] == {"a1": {"slug": slug, "steps": 2, "finished": False}}
     status, page = shop.send("GET", f"/{slug}/index.html")

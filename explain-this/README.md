@@ -41,9 +41,10 @@ Each model call runs your own Claude Code once (`claude -p`), so it uses the acc
 
 - Nothing is asked before you see the price and say yes.
 - A run stops before its next call once it has spent `max_cost_usd`, $3 by default. Calls already being made can end a little above that.
+- The price names the most calls there can be when every answer passes its checks, then how many more when some fail. A run never makes more than the two together. It also stops before its next call once it has spent the highest cost shown. Trying again goes on from there, at a price of its own.
 - Every answer is cached. Running the same command again after a stop asks only for what is missing.
 - The calls carry the changed code and what it refers to. Files that look like secrets (`.env`, keys, credentials) are never read. Lock files and test data are named and not sent.
-- Your hooks, plugins, MCP servers and `CLAUDE.md` files take no part in these calls.
+- Your hooks, plugins, MCP servers and `CLAUDE.md` files take no part in these calls, and neither does an [advisor model](https://code.claude.com/docs/en/advisor) you have set.
 
 Everything it makes lives in `~/.local/share/explain-this/` (or `EXPLAIN_THIS_HOME`), never in your repository. The pages load nothing from the network, and the server listens on 127.0.0.1 only.
 

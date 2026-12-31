@@ -17,7 +17,8 @@ from explain_this.changemap.page import build_page
 from explain_this.changemap.prepare import AreaJob, Prepared, area_jobs
 from explain_this.changemap.write import UnwrittenError, write_area
 from explain_this.config import Config
-from explain_this.engine import BudgetSpentError, Run
+from explain_this.cost import Shown
+from explain_this.engine import BudgetSpentError, Run, ShownSpentError
 from explain_this.llm import Caller, ModelError
 from explain_this.store.db import open_store
 
@@ -86,6 +87,8 @@ def _area(task: AreaTask) -> Area:
     with caller.tracking() as keys, closing(open_store(caller.store_path)) as conn:
         try:
             written = write_area(caller, conn, job.inp, give_up=(BudgetSpentError,))
+        except ShownSpentError as exc:
+            return _unfinished(job, f"the run {exc}, before this area was written")
         except BudgetSpentError:
             return _unfinished(job, _AT_LIMIT)
         except (UnwrittenError, ModelError) as exc:
@@ -130,12 +133,15 @@ def _blind(p: Prepared) -> list[Sentence]:
     return out
 
 
-def run_map(p: Prepared, caller: Caller, cfg: Config, slug: str | None = None) -> MapResult:
+def run_map(
+    p: Prepared, caller: Caller, cfg: Config, slug: str | None = None, shown: Shown | None = None
+) -> MapResult:
+    """`shown` is the most the reader was told the map takes."""
     try:
-        with Run(cfg.pipeline.max_cost_usd, cfg.pipeline.concurrency) as limits:
+        with Run(cfg.pipeline.max_cost_usd, cfg.pipeline.concurrency, shown=shown) as limits:
             drawn = draw_map(limits, MapJob(p, caller))
     except BudgetSpentError as exc:  # only the first call can meet it: nothing is sorted, so nothing to show
-        raise ModelError(f"stopped at the cost limit before the files were sorted: {exc}") from exc
+        raise ModelError(f"{exc}, before the files were sorted") from exc
     spent = caller.log.totals()
     cmap = ChangeMap(
         title=drawn.title,

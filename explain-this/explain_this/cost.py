@@ -25,6 +25,14 @@ class Cost:
         return Cost(self.likely + other.likely, self.highest + other.highest)
 
 
+@dataclass(frozen=True)
+class Shown:
+    """The most a run may take, as the reader was told before saying yes to it."""
+
+    calls: int
+    usd: float
+
+
 def ask_cost(
     pipeline: PipelineConfig, stage: str, request_tokens: int, output_tokens: int, most_asks: int = 2
 ) -> Cost:

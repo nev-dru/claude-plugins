@@ -88,6 +88,24 @@ def test_only_the_request_is_sent_whatever_the_reader_has_set_up(
 
 
 @with_claude_code
+def test_the_advisor_the_reader_has_set_is_not_asked(
+    claude_code: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reported flaw: with `advisorModel` set, a lesson shown as $1.47 at most cost $2.33, because some of
+    its calls also asked the advisor. Claude Code retires the advisor in January 2027, except for those who
+    set the variable below."""
+    (claude_code / "settings.json").write_text(json.dumps({"advisorModel": "fable"}))
+    monkeypatch.setenv("CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR", "1")
+    with messages_api(ANSWER) as api:
+        for name, value in api.environment().items():
+            monkeypatch.setenv(name, value)
+        ClaudeAsker()(ask())
+    [request] = api.requests
+    assert "StructuredOutput" in [tool["name"] for tool in request["tools"]]
+    assert "advisor" not in json.dumps(request["tools"])
+
+
+@with_claude_code
 def test_an_answer_of_the_wrong_shape_is_left_to_the_stage_to_ask_again(
     claude_code: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

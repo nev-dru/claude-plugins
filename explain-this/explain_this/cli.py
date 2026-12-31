@@ -22,6 +22,7 @@ from explain_this.changemap.older import OlderMapError
 from explain_this.claude import ClaudeAsker, ClaudeError
 from explain_this.comments import Inbox
 from explain_this.config import Config, ConfigError, load_config
+from explain_this.cost import Shown
 from explain_this.engine import RunStopped
 from explain_this.learner.ingest import EventError, ingest
 from explain_this.llm import (
@@ -269,6 +270,7 @@ class _MapRun:
     scope: Scope
     caller: Caller
     prepared: Prepared
+    shown: Shown
 
 
 def _session_reasons(args: argparse.Namespace) -> str:
@@ -297,13 +299,14 @@ def _prepare_map(args: argparse.Namespace, session: str, lesson: bool) -> _MapRu
         if not prepared.changed.rows:
             print(_NOTHING, file=sys.stderr)
             return 2
-        print(estimate_map(conn, prepared, caller).line(), flush=True)
+        price = estimate_map(conn, prepared, caller)
+        print(price.line(), flush=True)
     if lesson:
         limit = f"${cfg.pipeline.max_cost_usd:.2f}"
         print(f"Then the lesson. The map and the lesson together stop at {limit}, your limit.", flush=True)
     if (code := _confirm(args)) is not None:
         return code
-    return _MapRun(repo, cfg, scope, caller, prepared)
+    return _MapRun(repo, cfg, scope, caller, prepared, price.most())
 
 
 def _wants_open(args: argparse.Namespace) -> bool:
@@ -317,7 +320,7 @@ def _area_lines(areas: list[Area]) -> str:
 
 
 def _draw_map(args: argparse.Namespace, run: _MapRun) -> MapResult:
-    result = run_map(run.prepared, run.caller, run.cfg, slug=args.map_slug)
+    result = run_map(run.prepared, run.caller, run.cfg, slug=args.map_slug, shown=run.shown)
     page = result.folder / "index.html"
     print(f"built {page}", flush=True)
     print(_area_lines(result.areas), flush=True)

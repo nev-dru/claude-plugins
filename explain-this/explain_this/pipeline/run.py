@@ -15,6 +15,7 @@ from pathlib import Path
 from explain_this.adapters.code import CodeAdapter
 from explain_this.build_lesson import build
 from explain_this.config import Config
+from explain_this.cost import Shown
 from explain_this.engine import BudgetSpentError, Run
 from explain_this.llm import Caller, CallLog, ModelError, prompt_hashes
 from explain_this.models import (
@@ -351,9 +352,11 @@ def run_lesson(
     out: Callable[[str], None] = print,
     focus: Focus | None = None,
     stop: threading.Event | None = None,
+    shown: Shown | None = None,
 ) -> Path:
     """Write, verify and build one lesson: on the whole change, or with a `focus` on one area of its map.
-    Setting `stop` starts no further model call and ends the run with RunStopped."""
+    Setting `stop` starts no further model call and ends the run with RunStopped. `shown` is the most the
+    reader was told it takes, when they were told."""
     if not intake.change:  # every writer is told what the change is and what kind of files it touches
         intake = replace(intake, change=change_text(scope))
     with closing(open_store(caller.store_path)) as conn:
@@ -367,11 +370,11 @@ def run_lesson(
     work = project_dir(intake.repo) / "lessons" / intake.slug / "work"
     work.mkdir(parents=True, exist_ok=True)
     try:
-        with Run(cfg.pipeline.max_cost_usd, cfg.pipeline.concurrency, stop) as limits:
+        with Run(cfg.pipeline.max_cost_usd, cfg.pipeline.concurrency, stop, shown) as limits:
             drafted = draft_lesson(limits, RunJob(intake, caller.store_path, lesson_id, caller, cfg, focus))
     except BudgetSpentError as exc:
         spent = caller.log.totals().cost_usd
-        raise RunFailedError(f"stopped at the cost limit, max_cost_usd, with ${spent:.2f} spent") from exc
+        raise RunFailedError(f"{exc}, with ${spent:.2f} spent") from exc
     finally:
         (work / "usage.json").write_text(json.dumps(caller.log.to_dict(), indent=2))
     _write_work(work, drafted)

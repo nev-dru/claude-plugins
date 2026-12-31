@@ -63,8 +63,14 @@ def _command(ask: Ask) -> list[str]:
 
 def _environment() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_EFFORT_LEVEL"}  # it outranks --effort
-    # A call is never continued, so storing its prompt for a next one would only cost more.
-    return {**env, "DISABLE_PROMPT_CACHING": "1"}
+    return {
+        **env,
+        # A call is never continued, so storing its prompt for a next one would only cost more.
+        "DISABLE_PROMPT_CACHING": "1",
+        # The reader's `advisorModel` holds even under --safe-mode, and a call that asks that model costs
+        # several times the price of ours.
+        "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1",
+    }
 
 
 def _result(done: "subprocess.CompletedProcess[str]") -> dict[str, Any]:

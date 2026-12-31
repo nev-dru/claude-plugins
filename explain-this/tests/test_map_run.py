@@ -6,6 +6,7 @@ areas are cached, and a run that stops at the limit still opens a page that name
 a reason may come from "reasons passed in by the AI session". The project's own rule: a file that looks
 like a secret is never sent to a model."""
 
+import json
 import re
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import pytest
 
 from explain_this import cli
 from explain_this.cli import main
+from explain_this.llm import Ask
 from explain_this.paths import project_dir
 from tests.map_fakes import (
     CHECKOUT_AREA,
@@ -61,9 +63,10 @@ def test_a_file_that_looks_like_a_secret_is_never_sent_to_the_model(tmp_path: Pa
 def test_the_calls_and_highest_cost_are_shown_before_asking_and_nothing_is_sent_without_a_yes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Ten files may make three areas, so four calls. An area's call likely sends 2,000 tokens besides ours
+    """Nine files may make three areas, so four calls. Each may be asked twice, and files left out of every
+    area make one more, asked twice too: six more. An area's call likely sends 2,000 tokens besides ours
     at $2 a million and answers with 1,500 at $10, $0.019, so three cost more than $0.057. The highest asks
-    each twice, with 6,000 tokens besides ours and 3,000 in answer, $0.042, so six cost more than $0.25.
+    each twice, with 6,000 tokens besides ours and 3,000 in answer, $0.042, so eight cost more than $0.33.
     Without `--yes` and without a terminal, the run ends there."""
     repo, conn = map_shop(tmp_path)
     code, requests = draw(repo, route(conn))
@@ -72,13 +75,13 @@ def test_the_calls_and_highest_cost_are_shown_before_asking_and_nothing_is_sent_
     assert code == 2 and requests == [] and "--yes" in err
     assert scope.startswith("Explaining commit ")
     line = re.fullmatch(
-        r"Change map: up to 4 model calls, and up to 4 more if answers fail their checks\. "
+        r"Change map: up to 4 model calls, and up to 6 more if answers fail their checks\. "
         r"Likely cost about \$(\d+\.\d\d); highest \$(\d+\.\d\d), at list prices\.",
         cost,
     )
     assert line is not None, cost
     likely, highest = float(line[1]), float(line[2])
-    assert 0.057 < likely < 0.20 and 0.25 < highest < 1.00
+    assert 0.057 < likely < 0.20 and 0.33 < highest < 1.00
 
 
 def test_the_highest_cost_shown_is_the_limit_when_the_calls_could_cost_more(
@@ -88,10 +91,31 @@ def test_the_highest_cost_shown_is_the_limit_when_the_calls_could_cost_more(
     repo, conn = map_shop(tmp_path)
     draw(repo, route(conn))
     assert capsys.readouterr().out.splitlines()[1] == (
-        "Change map: up to 4 model calls, and up to 4 more if answers fail their checks. Likely cost about "
+        "Change map: up to 4 model calls, and up to 6 more if answers fail their checks. Likely cost about "
         "$0.05; highest $0.05, at list prices: your limit, where the run stops and the map names any area "
         "left unfinished."
     )
+
+
+def test_the_most_calls_shown_hold_an_area_for_files_the_model_left_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both sortings leave `settings.toml` out of the three areas there may be, so it gets a fourth, and no
+    area's sentences cite anything, so each area is asked for twice: ten calls."""
+    repo, _ = map_shop(tmp_path)
+    folders = {"The shop": ["shop/", "tests/"], "The read-me": ["README.md"], "The plan": ["docs/"]}
+    areas = [{"title": title, "files": files} for title, files in folders.items()]
+    uncited = {"what": [{"text": "It adds coupons.", "citations": []}], "after": [], "edit": []}
+    area = {**uncited, "why": {"text": "Probably for sales.", "source": "guess"}}
+
+    def reply(ask: Ask) -> str:
+        return json.dumps({"title": "Coupons", "areas": areas} if ask.stage == "map_areas" else area)
+
+    _, requests = draw(repo, reply, "--yes")
+    assert "up to 4 model calls, and up to 6 more" in capsys.readouterr().out
+    assert len(requests) == 4 + 6
+    notes = [a["note"] for a in page_data(repo)["areas"]]
+    assert len(notes) == 4 and not [n for n in notes if "stopped" in n]
 
 
 def test_a_second_run_asks_the_model_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

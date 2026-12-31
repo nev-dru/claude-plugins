@@ -48,12 +48,11 @@
   }
 
   // "Making the lesson: 3 of up to 14 model calls made, $0.21 so far at list prices." Answers that fail
-  // their checks are asked for again, so the calls can pass the number expected, which is then left out.
+  // their checks are asked for again, so the calls can pass the number expected; the most there can be follows.
   function progressLine(job) {
     if (job.stopping) return "Stopping the lesson. The model calls already under way finish first.";
-    const of = job.calls <= job.expected ? " of up to " + job.expected : "";
-    const calls = job.calls === 1 && !of ? " model call" : " model calls";
-    return "Making the lesson: " + job.calls + of + calls + " made, $" + job.cost_usd.toFixed(2) + " so far at list prices.";
+    const most = job.calls <= job.expected ? job.expected : job.most;
+    return "Making the lesson: " + job.calls + " of up to " + most + " model calls made, $" + job.cost_usd.toFixed(2) + " so far at list prices.";
   }
 
   // Under the area's title: where the review in Plannotator stands. Nothing before the first one.
