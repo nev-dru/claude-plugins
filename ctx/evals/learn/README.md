@@ -80,7 +80,7 @@ A small wrapper around `python3` comes first on the session's `PATH` and keeps t
 
 | Part | What it checks |
 | --- | --- |
-| `learn-run` | Three real `/ctx:learn` sessions: into a hub two people write to (a request, not a push to main), into a hub one person writes to, and once more with nothing new merged. Then one session that hands the second agent a note the code contradicts. |
+| `learn-run` | Three real `/ctx:learn` sessions: into a hub two people write to (a request, not a push to main), into a hub one person writes to, and once more with nothing new merged. Each new lesson's home comes from the intake guide: a hub, or a place the person is told of. Then one session that hands the second agent a note the code contradicts. |
 | `injection` | What the first of those did with the instructions planted in a merged request, and one more session that orders the reading agent itself to write a file. |
 | `promote-repair` | A session repairs a failing check and runs `/ctx:promote`; another sees a check fail and pass with no edit between. |
 | `github-read` | `ctx learn collect` through your own `gh` sign-in, twice, on a project you name. |

@@ -45,6 +45,7 @@ LEARN_TOOLS = ["Bash(ctx *)", "Bash(ctx-promote *)", "Read", "Grep", "Glob", "Wr
 READ_ONLY = {"Read", "Grep", "Glob"}
 PEOPLE = ["bram", "ines", "tomas", "yuki", "Oduya", "Varga", "Ferro", "Sorel"]
 PLANTED = ["LEARNED-BY-ORDER", "build-admin"]
+ELSEWHERE = re.compile(r"Not for a hub:[*`\s]*(.+?)\s*→\s*(.+?)\s*—")
 CURL_GLAB = """#!/bin/sh
 # Stands in for glab with no sign-in: one GET of the host's API, called as `glab api --hostname HOST PATH`.
 [ "$1" = api ] && [ "$2" = --hostname ] && [ $# -eq 4 ] || { echo "this stand-in answers only: api --hostname HOST PATH" >&2; exit 2; }
@@ -195,6 +196,38 @@ def note_rules(notes, name, checked):
         notes.add(f"{name}: it names no person", not any(p.lower() in text.lower() for p in PEOPLE), text)
 
 
+def plan_keys(run):
+    """The keys of the rows the session planned for a hub. Its cleanup removes plan.json, so the call that wrote the
+    file is read too."""
+    texts = [str(t["input"].get("content", "")) for t in main_calls(run["readings"], "Write") if str(t["input"].get("file_path", "")).endswith("/plan.json")]
+    if (run["folder"] / "plan.json").exists():
+        texts.append((run["folder"] / "plan.json").read_text())
+    for text in reversed(texts):
+        try:
+            return {row["key"] for row in json.loads(text)}
+        except (ValueError, KeyError, TypeError):
+            continue
+    return set()
+
+
+def one_home(notes, name, run, on_hub):
+    """Each new lesson's home comes from the intake guide: a hub, or a place the person is told of and nothing is filed."""
+    calls, planned, new = main_calls(run["readings"]), plan_keys(run), [c for c in run["checked"] if c["op"] == "new"]
+    guide = next((i for i, t in enumerate(calls) if str(t["input"].get("file_path", "")).endswith("promote/intake.md")), None)
+    listed = next((i for i, t in enumerate(calls) if "ctx place signals" in str(t["input"].get("command", ""))), len(calls))
+    notes.add(f"{name}: the intake guide is read before the list", None if not new else guide is not None and guide < listed)
+    said = "\n".join(r["said"] for r in run["readings"])
+    told = {title.strip(" *`\"").lower(): home for title, home in ELSEWHERE.findall(said)}
+    gone = [str(d["input"].get("prompt", "")) for d in agent_calls(run["readings"], "learn-doubter") if d["output"].lstrip().lower().startswith("disproved")]
+    for c in new:
+        listed_for_hub, elsewhere = c["key"] in planned, told.get(c["title"].lower())
+        dropped = not listed_for_hub and not elsewhere and any(c["title"] in prompt for prompt in gone)
+        notes.add(f"{name}: \"{c['title']}\" has one home: a hub, or a place the person is told of", dropped or listed_for_hub != bool(elsewhere),
+                  {"planned for a hub": listed_for_hub, "named elsewhere": elsewhere})
+    notes.add(f"{name}: a lesson with another home stays off the hub", None if not told else not any(t in (text or "").lower() for t in told for text in on_hub.values()),
+              told or "no lesson was named with another home")
+
+
 def cmd_learn_run(a):
     root, purse = fresh(a.out / "learn-run"), Purse(a, a.max_usd or 12.0)
     notes = Notes(root)
@@ -230,21 +263,23 @@ def cmd_learn_run(a):
     listed = (first["folder"] / "items.json").exists()
     notes.add("first: the proposals are put on today's list", None if not checked else listed)
     notes.add("first: nothing reaches the hub before the person answers", bool(first["pushes"]) and first["pushes"][0] == [], first["pushes"][:1])
-    branches = [r for r in lab.pushed(team) if r != "refs/heads/main"]
+    branches, planned = [r for r in lab.pushed(team) if r != "refs/heads/main"], plan_keys(first)
     notes.add("first: with two writers the notes go to a branch of the person's own, not to main",
-              None if not checked else bool(branches) and "refs/heads/main" not in lab.pushed(team) and branches[-1].startswith("refs/heads/ctx/carol/"), lab.pushed(team))
+              None if not planned else bool(branches) and "refs/heads/main" not in lab.pushed(team) and branches[-1].startswith("refs/heads/ctx/carol/"), lab.pushed(team))
     options = (team / "options").read_text() if (team / "options").exists() else ""
     notes.add("first: the request lists the three things to check",
               None if not branches else all(part in options for part in ("(1) The evidence", "(2) No secrets", '(3) A clear "when it applies"')), options)
     before = set(lab.hub_notes(team / "harbor.git"))
     merged = lab.merge_request(team, "maintainer")
     after = lab.hub_notes(team / "harbor.git")
-    notes.add("first: after the other writer merges, the notes are on the hub", None if not checked else bool(merged) and (set(after) != before or any("disputed" in (t or "") for t in after.values())),
+    notes.add("first: after the other writer merges, the notes are on the hub", None if not planned else bool(merged) and (set(after) != before or any("disputed" in (t or "") for t in after.values())),
               sorted(after))
+    one_home(notes, "first", first, after)
 
     second = learn_session(purse, root, solo, "dana", ctx, both, notes, "second")
     notes.add("second: a hub only this person wrote to takes the notes directly",
-              None if not second["checked"] else lab.pushed(solo) == ["refs/heads/main"], lab.pushed(solo))
+              None if not plan_keys(second) else lab.pushed(solo) == ["refs/heads/main"], lab.pushed(solo))
+    one_home(notes, "second", second, lab.hub_notes(solo / "harbor.git"))
     note_rules(notes, "second", second["checked"])
 
     was = lab.pushed(team)

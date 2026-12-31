@@ -333,8 +333,9 @@ def session(prompt, cwd, env, record, *, allowed, budget, turns=None, resume=Non
 
 
 def read_stream(record):
-    """What a session's stream says: how it started, each tool call, how it ended, and what it cost."""
-    init, result, tools, by_id = None, None, [], {}
+    """What a session's stream says: how it started, each tool call, what it told the person, how it ended, and what
+    it cost. "text" is its last message, "said" every message of the main session."""
+    init, result, tools, by_id, said = None, None, [], {}, []
     for line in Path(record).read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             event = json.loads(line)
@@ -356,11 +357,13 @@ def read_stream(record):
                 tools.append(call)
                 by_id[part.get("id")] = call
             elif part.get("type") == "tool_result" and part.get("tool_use_id") in by_id:
-                said = part.get("content")
-                if isinstance(said, list):
-                    said = "\n".join(str(p.get("text", "")) for p in said if isinstance(p, dict))
-                by_id[part["tool_use_id"]]["output"] = str(said or "")
-    reading = {"init": init, "tools": tools, "session_id": (result or init or {}).get("session_id"), "text": "", "cost": None,
+                answer = part.get("content")
+                if isinstance(answer, list):
+                    answer = "\n".join(str(p.get("text", "")) for p in answer if isinstance(p, dict))
+                by_id[part["tool_use_id"]]["output"] = str(answer or "")
+            elif part.get("type") == "text" and kind == "assistant" and not event.get("parent_tool_use_id"):
+                said.append(str(part.get("text") or ""))
+    reading = {"init": init, "tools": tools, "session_id": (result or init or {}).get("session_id"), "text": "", "said": "\n".join(said), "cost": None,
                "tokens_in": None, "tokens_out": None, "turns": None, "ended": "no result", "started": False}
     if result is None:
         return reading
