@@ -1,0 +1,72 @@
+#!/bin/sh
+# Runs explain.py on the repository of the current folder. The first run after an install or an update sets the
+# plugin up: Python and its libraries into this folder's .venv, through the uv on the PATH or else the one
+# uv.pin names, and the language grammars into the data folder. Later runs download nothing.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(dirname "$here")
+data=${EXPLAIN_THIS_HOME:-$HOME/.local/share/explain-this}
+grammars=${EXPLAIN_THIS_GRAMMARS:-$HOME/.local/share/explain-this/grammars}
+languages=python,go,typescript,tsx,javascript,java,rust,c,cpp,csharp,ruby,php,kotlin,swift
+ready=$root/.venv/explain-this-ready
+
+say() { echo "explain-this: $*" >&2; }
+fail() {
+  say "$@"
+  exit 1
+}
+
+# uv.pin holds uv's version on its first line, then one "sha256  build" line for each platform. The checksum
+# comes from this plugin, never from the host the file comes from.
+fetch_uv() {
+  case "$(uname -s)" in
+    Darwin) system=apple-darwin ;;
+    Linux) system=unknown-linux-musl ;;
+    *) fail "it runs on macOS and Linux, not on $(uname -s)" ;;
+  esac
+  case "$(uname -m)" in
+    arm64 | aarch64) build=uv-aarch64-$system ;;
+    *) build=uv-$(uname -m)-$system ;;
+  esac
+  version=$(sed -n 1p "$here/uv.pin")
+  want=$(awk -v build="$build" 'NR > 1 && $2 == build { print $1 }' "$here/uv.pin")
+  [ -n "$want" ] || fail "there is no $build to download; install uv yourself, then run this again"
+  uv=$data/uv/$version/uv
+  [ ! -x "$uv" ] || return 0
+  mkdir -p "$data/uv/$version"
+  part=$(mktemp -d "$data/uv/$version/part.XXXXXX")
+  trap 'rm -rf "$part"' EXIT
+  curl --fail --silent --show-error --location --connect-timeout 20 --max-time 600 --output "$part/uv.tar.gz" \
+    "${EXPLAIN_THIS_UV_BASE:-https://github.com/astral-sh/uv/releases/download}/$version/$build.tar.gz" ||
+    fail "could not download uv $version"
+  if command -v sha256sum >/dev/null 2>&1; then
+    got=$(sha256sum "$part/uv.tar.gz")
+  else
+    got=$(shasum -a 256 "$part/uv.tar.gz")
+  fi
+  [ "${got%% *}" = "$want" ] || fail "the uv $version downloaded is not the one this plugin names; nothing was installed"
+  tar -xzf "$part/uv.tar.gz" -C "$part"
+  mv "$part/$build/uv" "$uv"
+  rm -rf "$part"
+  trap - EXIT
+}
+
+if [ ! -f "$ready" ] || [ ! -d "$grammars" ]; then
+  say "setting up: downloading what it needs, once for each version (a minute or two)"
+  if command -v uv >/dev/null 2>&1; then
+    uv=uv
+  else
+    fetch_uv
+    # A uv of our own keeps to our own folder, so that deleting it leaves nothing behind.
+    UV_CACHE_DIR=$data/uv/cache UV_PYTHON_INSTALL_DIR=$data/uv/python
+    export UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
+  fi
+  # --inexact leaves a developer's own tools in the folder's .venv.
+  UV_PROJECT_ENVIRONMENT=$root/.venv "$uv" sync --quiet --frozen --no-dev --inexact --project "$root" >&2 ||
+    fail "$("$uv" --version) could not install its Python libraries (above is why)"
+  "$root/.venv/bin/python" "$root/explain.py" setup --grammars "$languages" >&2 ||
+    fail "the language grammars could not be downloaded (above is why)"
+  : >"$ready"
+  say "ready"
+fi
+exec "$root/.venv/bin/python" "$root/explain.py" "$@"

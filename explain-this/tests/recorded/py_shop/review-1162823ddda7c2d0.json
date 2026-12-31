@@ -1,0 +1,50 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "sentence 1",
+        "verdict": "unsupported",
+        "note": "The tests do check the discount limit (60 raises). They don't check rounding, though. 10% of 1000 is exact, so no rounding case is tested. Prior lessons aren't shown in the units."
+      },
+      {
+        "item": "sentence 2",
+        "verdict": "supported",
+        "note": "test_apply_discount asserts apply_discount(1000, 10) == 900."
+      },
+      {
+        "item": "sentence 3",
+        "verdict": "supported",
+        "note": "The return is total_cents - (total_cents * percent) // 100, which gives 1000 - 10000//100 = 1000 - 100."
+      },
+      {
+        "item": "sentence 4",
+        "verdict": "supported",
+        "note": "The test wraps apply_discount in `with pytest.raises(ValueError)`. That is the standard pytest meaning: the test fails if no ValueError is raised."
+      },
+      {
+        "item": "sentence 5",
+        "verdict": "supported",
+        "note": "The block calls apply_discount(1000, 60), and 60 is above MAX_DISCOUNT_PERCENT (50)."
+      },
+      {
+        "item": "sentence 6",
+        "verdict": "supported",
+        "note": "The check `percent > MAX_DISCOUNT_PERCENT` with the value 50 raises ValueError for 60."
+      },
+      {
+        "item": "claim 1",
+        "verdict": "supported",
+        "note": "The assertion is apply_discount(1000, 10) == 900."
+      },
+      {
+        "item": "claim 2",
+        "verdict": "supported",
+        "note": "The test expects ValueError for 60. MAX_DISCOUNT_PERCENT is 50, and apply_discount raises when percent exceeds it."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3535,
+  "output_tokens": 826,
+  "cost_usd": 0.0188772
+}

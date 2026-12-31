@@ -1,0 +1,55 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "claim 1",
+        "verdict": "supported",
+        "note": "apply_discount raises ValueError for an out-of-range discount. That ValueError is built in is general Python knowledge."
+      },
+      {
+        "item": "claim 2",
+        "verdict": "supported",
+        "note": "The condition rejects percent < 0 or percent > MAX_DISCOUNT_PERCENT, which is 50."
+      },
+      {
+        "item": "claim 3",
+        "verdict": "supported",
+        "note": "(total_cents * percent) // 100 is floor division on ints."
+      },
+      {
+        "item": "claim 4",
+        "verdict": "supported",
+        "note": "Cart.subtotal returns the sum of line_total(i) over self.items."
+      },
+      {
+        "item": "claim 5",
+        "verdict": "supported",
+        "note": "subtotal sums line_total(i) over all items, so line_total is the per-item amount."
+      },
+      {
+        "item": "claim 6",
+        "verdict": "supported",
+        "note": "Cart has an items list, an add method that appends, and a subtotal method."
+      },
+      {
+        "item": "claim 7",
+        "verdict": "supported",
+        "note": "checkout has discount_percent: int = 0, a default argument."
+      },
+      {
+        "item": "claim 8",
+        "verdict": "supported",
+        "note": "checkout opens with if not cart.items: raise ValueError('empty cart'), an early check that raises."
+      },
+      {
+        "item": "claim 9",
+        "verdict": "supported",
+        "note": "The test calls apply_discount(1000, 60) inside pytest.raises(ValueError), and that call raises ValueError. The general pytest behavior is standard."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 7812,
+  "output_tokens": 1145,
+  "cost_usd": 0.026194199999999997
+}

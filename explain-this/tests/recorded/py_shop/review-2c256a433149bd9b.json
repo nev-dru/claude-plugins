@@ -1,0 +1,50 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "sentence 1",
+        "verdict": "supported",
+        "note": "Test file imports apply_discount and both tests call it; the limit (MAX_DISCOUNT_PERCENT) and math are in apply_discount."
+      },
+      {
+        "item": "sentence 2",
+        "verdict": "supported",
+        "note": "Test asserts apply_discount(1000, 10) == 900; 1000 - 100 = 900."
+      },
+      {
+        "item": "sentence 3",
+        "verdict": "supported",
+        "note": "Return line is total_cents - (total_cents * percent) // 100 = 1000 - 10000//100 = 1000 - 100."
+      },
+      {
+        "item": "sentence 4",
+        "verdict": "supported",
+        "note": "1000*10//100 = 100 exactly, so no rounding occurs; the code uses floor division, so this case doesn't exercise it."
+      },
+      {
+        "item": "sentence 5",
+        "verdict": "supported",
+        "note": "pytest.raises(ValueError) wraps the call; the test fails if no ValueError is raised. This is standard pytest behavior, and the usage is shown in the test."
+      },
+      {
+        "item": "sentence 6",
+        "verdict": "supported",
+        "note": "Test calls apply_discount(1000, 60); 60 > MAX_DISCOUNT_PERCENT (50), so it raises ValueError."
+      },
+      {
+        "item": "claim 1",
+        "verdict": "supported",
+        "note": "The assertion in test_apply_discount expects 900."
+      },
+      {
+        "item": "claim 2",
+        "verdict": "supported",
+        "note": "60 exceeds 50, so the range check raises ValueError, which the test expects."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3527,
+  "output_tokens": 549,
+  "cost_usd": 0.0160752
+}

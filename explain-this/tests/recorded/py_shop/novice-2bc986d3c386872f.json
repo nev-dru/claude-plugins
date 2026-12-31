@@ -1,0 +1,9 @@
+{
+  "content": {
+    "flags": []
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 2163,
+  "output_tokens": 201,
+  "cost_usd": 0.010658
+}

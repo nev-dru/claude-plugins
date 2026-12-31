@@ -1,0 +1,156 @@
+{
+  "content": {
+    "concepts": [
+      {
+        "id": "checkout_discount",
+        "name": "Checkout accepts a discount",
+        "kind": "concept",
+        "definition": "checkout now takes an optional discount_percent (default 0) and returns the discounted total instead of the plain subtotal.",
+        "surface_terms": [
+          "checkout",
+          "discount_percent",
+          "discounted_total"
+        ],
+        "citations": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "def checkout(cart: Cart, discount_percent: int = 0) -> int:"
+          },
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "return discounted_total(cart, discount_percent)"
+          }
+        ],
+        "prerequisites": [
+          {
+            "concept_id": "discounted_total_flow",
+            "origin": "inferred",
+            "confidence": 0.7
+          }
+        ],
+        "depth": 1
+      },
+      {
+        "id": "discounted_total_flow",
+        "name": "Discounted total of a cart",
+        "kind": "procedure",
+        "definition": "discounted_total takes the cart's subtotal and passes it with the percent to apply_discount.",
+        "surface_terms": [
+          "discounted_total",
+          "cart.subtotal"
+        ],
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::discounted_total@L12",
+            "quote": "return apply_discount(cart.subtotal(), percent)"
+          }
+        ],
+        "prerequisites": [
+          {
+            "concept_id": "apply_discount_math",
+            "origin": "inferred",
+            "confidence": 0.8
+          }
+        ],
+        "depth": 2
+      },
+      {
+        "id": "apply_discount_math",
+        "name": "Applying a percent discount",
+        "kind": "procedure",
+        "definition": "apply_discount subtracts percent of the total in cents, using integer division so the discount rounds down.",
+        "surface_terms": [
+          "apply_discount",
+          "total_cents",
+          "percent"
+        ],
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "return total_cents - (total_cents * percent) // 100"
+          }
+        ],
+        "prerequisites": [
+          {
+            "concept_id": "max_discount_rule",
+            "origin": "inferred",
+            "confidence": 0.6
+          }
+        ],
+        "depth": 2
+      },
+      {
+        "id": "max_discount_rule",
+        "name": "Maximum discount limit",
+        "kind": "fact",
+        "definition": "Discounts must be between 0 and MAX_DISCOUNT_PERCENT (50), otherwise a ValueError is raised.",
+        "surface_terms": [
+          "MAX_DISCOUNT_PERCENT",
+          "discount out of range"
+        ],
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::MAX_DISCOUNT_PERCENT@L3",
+            "quote": "MAX_DISCOUNT_PERCENT = 50"
+          },
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          }
+        ],
+        "prerequisites": [],
+        "depth": 2
+      },
+      {
+        "id": "empty_cart_guard",
+        "name": "Empty cart check",
+        "kind": "fact",
+        "definition": "checkout raises ValueError when the cart has no items, before any discount is computed.",
+        "surface_terms": [
+          "empty cart",
+          "cart.items"
+        ],
+        "citations": [
+          {
+            "unit_id": "shop/checkout.py::checkout@L5",
+            "quote": "raise ValueError(\"empty cart\")"
+          }
+        ],
+        "prerequisites": [],
+        "depth": 3
+      },
+      {
+        "id": "discount_tests",
+        "name": "Tests for discount behavior",
+        "kind": "concept",
+        "definition": "The tests check that 10% off 1000 gives 900 and that a 60% discount is rejected as out of range.",
+        "surface_terms": [
+          "test_apply_discount",
+          "test_discount_out_of_range"
+        ],
+        "citations": [
+          {
+            "unit_id": "tests/test_pricing.py::test_apply_discount@L6",
+            "quote": "assert apply_discount(1000, 10) == 900"
+          },
+          {
+            "unit_id": "tests/test_pricing.py::test_discount_out_of_range@L10",
+            "quote": "apply_discount(1000, 60)"
+          }
+        ],
+        "prerequisites": [
+          {
+            "concept_id": "max_discount_rule",
+            "origin": "inferred",
+            "confidence": 0.6
+          }
+        ],
+        "depth": 3
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3624,
+  "output_tokens": 1360,
+  "cost_usd": 0.028092
+}

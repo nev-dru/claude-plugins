@@ -1,0 +1,45 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "sentence 1",
+        "verdict": "supported",
+        "note": "MAX_DISCOUNT_PERCENT = 50 is defined at module level."
+      },
+      {
+        "item": "sentence 2",
+        "verdict": "supported",
+        "note": "The check is the first statement in apply_discount, before the arithmetic."
+      },
+      {
+        "item": "sentence 3",
+        "verdict": "supported",
+        "note": "Raises ValueError(\"discount out of range\") when percent < 0 or > MAX."
+      },
+      {
+        "item": "sentence 4",
+        "verdict": "supported",
+        "note": "Only 0..50 passes the check; the return uses // 100 on total_cents * percent, subtracted from the total."
+      },
+      {
+        "item": "sentence 5",
+        "verdict": "supported",
+        "note": "Release notes say 'Discounts up to 50% are supported.'"
+      },
+      {
+        "item": "claim 1",
+        "verdict": "supported",
+        "note": "Condition and constant value 50 shown."
+      },
+      {
+        "item": "claim 2",
+        "verdict": "supported",
+        "note": "Check uses strict > so 50 is not rejected."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3637,
+  "output_tokens": 380,
+  "cost_usd": 0.018344000000000003
+}

@@ -18,6 +18,7 @@ Personal plugin marketplace for [Claude Code](https://claude.com/claude-code).
 | `cache-warm` | [`cache-warm/`](./cache-warm) (in this repo) | Mod that keeps a session's prompt cache warm while you're away and stops at a spending limit, so an idle period never costs more than one cold rewrite. |
 | `engineering-jargon` | [`engineering-jargon/`](./engineering-jargon) (in this repo) | Steer coding agents with short engineering terms (red/green TDD, expand/contract, prove empirically); a method plus a glossary by lifecycle stage. |
 | `project-wiki` | [`project-wiki/`](./project-wiki) (in this repo) | One wiki folder for each project: saves every document unchanged (Word, PDF, HTML, Excel, CSV, Markdown, text), cuts it into numbered pieces, compares versions, and picks the work up again in a new session. |
+| `explain-this` | [`explain-this/`](./explain-this) (in this repo) | Map a code change of any size in the browser: what each part does, why, what it reaches and where to edit it, with every sentence linked to its code; makes short lessons with questions. |
 
 Install a plugin with:
 

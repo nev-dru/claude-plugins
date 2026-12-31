@@ -1,0 +1,50 @@
+{
+  "content": {
+    "items": [
+      {
+        "item": "sentence 1",
+        "verdict": "supported",
+        "note": "The range check is in apply_discount, followed by the discount computation."
+      },
+      {
+        "item": "sentence 2",
+        "verdict": "supported",
+        "note": "Signature shows total_cents: int and -> int; the name implies cents."
+      },
+      {
+        "item": "sentence 3",
+        "verdict": "supported",
+        "note": "(total_cents * percent) // 100 is computed."
+      },
+      {
+        "item": "sentence 4",
+        "verdict": "supported",
+        "note": "// is floor integer division, so the discount rounds down (non-negative values)."
+      },
+      {
+        "item": "sentence 5",
+        "verdict": "supported",
+        "note": "Returns total_cents minus the floored discount."
+      },
+      {
+        "item": "sentence 6",
+        "verdict": "supported",
+        "note": "1000*10//100 = 100, and the test asserts 900."
+      },
+      {
+        "item": "claim 1",
+        "verdict": "supported",
+        "note": "A rounded-down discount means the customer pays the same or more than an exact calculation, so the total is rounded up."
+      },
+      {
+        "item": "claim 2",
+        "verdict": "supported",
+        "note": "The test asserts apply_discount(1000, 10) == 900."
+      }
+    ]
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 3435,
+  "output_tokens": 409,
+  "cost_usd": 0.017825999999999998
+}

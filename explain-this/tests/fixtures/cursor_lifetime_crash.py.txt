@@ -1,0 +1,277 @@
+"""Code adapter (spec A §6 stage 1, §6.1): git range → hunk units + symbols + edges, any language."""
+
+import hashlib
+import re
+import sqlite3
+from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+from explain_this.adapters import AdaptReport, python_ast
+from explain_this.adapters.git import ChangeSet, Hunk, read_file, resolve_changes, rev_label, tracked_files
+from explain_this.adapters.langs import LangInfo, classify
+from explain_this.adapters.tags import Ref, Symbol, extract
+from explain_this.store.db import set_meta
+from explain_this.store.queries import NodeIn, add_edge, add_node, add_unresolved, nodes_named, upsert_source
+
+_TEST_PATH = re.compile(
+    r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]+\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$|Test\.java$"
+)
+
+
+def is_test_path(path: str) -> bool:
+    return bool(_TEST_PATH.search(path))
+
+
+@dataclass
+class _File:
+    path: str
+    text: str
+    lang: LangInfo
+    symbols: list[Symbol]
+    refs: list[Ref]
+    symbol_ids: dict[Symbol, int]
+    file_id: int
+
+
+def _skip_reason(data: bytes, max_bytes: int) -> str | None:
+    if len(data) > max_bytes:
+        return f"too large ({len(data)} bytes)"
+    if b"\0" in data[:8192]:
+        return "binary"
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return "not utf-8"
+    return None
+
+
+def _lines(text: str, start: int, end: int) -> str:
+    return "".join(text.splitlines(keepends=True)[start - 1 : end])
+
+
+def _ref_edge(kind: str) -> str:
+    return "calls" if kind == "call" else "references"
+
+
+class CodeAdapter:
+    kind = "code"
+
+    def __init__(self, repo: Path, rev_range: str | None = None, max_bytes: int = 512_000) -> None:
+        self.repo = repo
+        self.rev_range = rev_range
+        self.max_bytes = max_bytes
+
+    def load(self, source: str, store: sqlite3.Connection) -> AdaptReport:
+        cs = resolve_changes(Path(source), self.rev_range)
+        report = AdaptReport(source=source, head=cs.head, base=cs.base)
+        store.execute("BEGIN")
+        try:
+            files = self._index_files(cs, store, report)
+            self._link_refs(files, store)
+            python_ast.add_edges(store, {p: f.text for p, f in files.items() if f.lang.language == "python"})
+            self._add_hunks(cs, files, store, report)
+            self._flag_signature_changes(cs, files, store, report)
+            set_meta(store, "indexed_commit", cs.head_sha)
+            set_meta(store, "indexed_base", cs.base or "")
+            set_meta(store, "indexed_head", cs.head)
+        except BaseException:
+            store.execute("ROLLBACK")
+            raise
+        store.execute("COMMIT")
+        report.nodes = int(store.execute("SELECT count(*) FROM nodes").fetchone()[0])
+        report.edges = int(store.execute("SELECT count(*) FROM edges").fetchone()[0])
+        return report
+
+    # -- indexing every tracked file (so unchanged dependencies are in the graph) ----------------
+    def _index_files(self, cs: ChangeSet, store: sqlite3.Connection, report: AdaptReport) -> dict[str, _File]:
+        files: dict[str, _File] = {}
+        changed = set(cs.changed)
+        for path in tracked_files(cs.repo, cs.head):
+            data = read_file(cs.repo, path, cs.head)
+            if data is None:
+                continue
+            reason = _skip_reason(data, self.max_bytes)
+            if reason:
+                if path in changed:
+                    report.skipped.append((path, reason))
+                continue
+            text = data.decode("utf-8")
+            lang = classify(path, text.split("\n", 1)[0])
+            if lang.hint:
+                report.hints.add(lang.hint)
+            if path in changed:
+                report.files[path] = lang.tier
+            files[path] = self._index_file(store, cs, path, data, lang)
+        return files
+
+    def _index_file(
+        self, store: sqlite3.Connection, cs: ChangeSet, path: str, data: bytes, lang: LangInfo
+    ) -> _File:
+        digest = hashlib.sha256(data).hexdigest()
+        source_id, _changed = upsert_source(store, "repo_file", path, digest, f"tier{lang.tier}")
+        store.execute(
+            "DELETE FROM unresolved_refs WHERE src_node IN (SELECT id FROM nodes WHERE source_id = ?)",
+            (source_id,),
+        )
+        file_id = add_node(
+            store,
+            source_id,
+            NodeIn(
+                layer="structure",
+                kind="file",
+                key=f"file:{path}",
+                name=Path(path).name,
+                path=path,
+                attrs={"language": lang.language, "tier": lang.tier},
+            ),
+        )
+        symbols: list[Symbol] = []
+        refs: list[Ref] = []
+        if lang.tier in (1, 2) and lang.language:
+            symbols, refs = extract(lang.language, data)
+        rev = rev_label(cs.head, data)
+        ids: dict[Symbol, int] = {}
+        for s in symbols:
+            ids[s] = add_node(
+                store,
+                source_id,
+                NodeIn(
+                    layer="structure",
+                    kind=s.kind,
+                    key=f"{path}::{s.name}@L{s.start_line}",
+                    name=s.name,
+                    signature=s.signature,
+                    body=s.text,
+                    path=path,
+                    start_line=s.start_line,
+                    end_line=s.end_line,
+                    attrs={"rev": rev, "language": lang.language, "tier": lang.tier},
+                    method="det:tree-sitter",
+                ),
+            )
+            add_edge(store, file_id, ids[s], "contains", "parser")
+        return _File(path, data.decode("utf-8"), lang, symbols, refs, ids, file_id)
+
+    # -- name-matched references ------------------------------------------------------------------
+    @staticmethod
+    def _enclosing(f: _File, line: int) -> int:
+        best: tuple[int, int] | None = None
+        for s, node_id in f.symbol_ids.items():
+            if s.start_line <= line <= s.end_line:
+                span = s.end_line - s.start_line
+                if best is None or span < best[0]:
+                    best = (span, node_id)
+        return best[1] if best else f.file_id
+
+    def _link_refs(self, files: dict[str, _File], store: sqlite3.Connection) -> None:
+        for f in files.values():
+            testing = is_test_path(f.path)
+            for ref in f.refs:
+                src = self._enclosing(f, ref.line)
+                targets = [int(r["id"]) for r in nodes_named(store, ref.name) if int(r["id"]) != src]
+                if not targets:
+                    add_unresolved(store, src, ref.name, ref.kind, ref.line)
+                    continue
+                for t in targets:
+                    add_edge(store, src, t, _ref_edge(ref.kind), "ts_name_match", 1.0 / len(targets))
+                    if testing:
+                        add_edge(store, src, t, "tests", "name_match", 1.0 / len(targets))
+
+    # -- hunk units ---------------------------------------------------------------------------------
+    def _add_hunks(
+        self, cs: ChangeSet, files: dict[str, _File], store: sqlite3.Connection, report: AdaptReport
+    ) -> None:
+        skipped = {p for p, _ in report.skipped}
+        by_path: dict[str, list[Hunk]] = defaultdict(list)
+        for h in cs.hunks:
+            by_path[h.path].append(h)
+        for path, hunks in by_path.items():
+            if path in skipped:
+                continue
+            for h in hunks:
+                key = self._add_hunk(cs, files.get(path), h, store, report)
+                if key:
+                    report.hunks.append(key)
+                    report.files.setdefault(path, files[path].lang.tier if path in files else 3)
+
+    def _old_side(self, cs: ChangeSet, h: Hunk, report: AdaptReport) -> bytes | None:
+        if not h.old_path or cs.base is None:
+            return None
+        old = read_file(cs.repo, h.old_path, cs.base)
+        if old is None:
+            return None
+        if reason := _skip_reason(old, self.max_bytes):
+            report.skipped.append((h.old_path, reason))
+            return None
+        return old
+
+    def _add_hunk(
+        self, cs: ChangeSet, f: _File | None, h: Hunk, store: sqlite3.Connection, report: AdaptReport
+    ) -> str | None:
+        if h.new_len > 0 and f is not None:
+            data, side, rev, path = f.text.encode(), "new", cs.head, h.path
+            start, end = h.new_start, h.new_start + h.new_len - 1
+        else:
+            old = self._old_side(cs, h, report)
+            if old is None or cs.base is None:
+                return None
+            data, side, rev, path = old, "old", cs.base, h.old_path
+            start, end = h.old_start, h.old_start + h.old_len - 1
+        body = _lines(data.decode("utf-8"), start, end)
+        if not body:
+            return None
+        label = rev_label(rev, data)
+        key = f"{path}@{label}:L{start}-{end}"
+        hunk_id = add_node(
+            store,
+            None,
+            NodeIn(
+                layer="structure",
+                kind="hunk",
+                key=key,
+                name=Path(path).name,
+                body=body,
+                path=path,
+                start_line=start,
+                end_line=end,
+                attrs={"side": side, "rev": label},
+                method="det:git",
+            ),
+        )
+        if side == "new" and f is not None:
+            self._link_hunk(f, hunk_id, start, end, store)
+        return key
+
+    def _link_hunk(self, f: _File, hunk_id: int, start: int, end: int, store: sqlite3.Connection) -> None:
+        add_edge(store, self._enclosing(f, start), hunk_id, "contains", "parser")
+        for s, node_id in f.symbol_ids.items():  # definitions inside the hunk
+            if start <= s.start_line <= end:
+                add_edge(store, hunk_id, node_id, "defines", "parser")
+        for ref in f.refs:
+            if start <= ref.line <= end:
+                for r in nodes_named(store, ref.name):
+                    add_edge(store, hunk_id, int(r["id"]), _ref_edge(ref.kind), "ts_name_match")
+
+    # -- signature changes ---------------------------------------------------------------------------
+    def _old_signatures(self, cs: ChangeSet, f: _File) -> dict[str, str]:
+        if cs.base is None or f.lang.tier == 3 or not f.lang.language:
+            return {}
+        old = read_file(cs.repo, f.path, cs.base)
+        if old is None or _skip_reason(old, self.max_bytes):
+            return {}
+        return {s.name: s.signature for s in extract(f.lang.language, old)[0]}
+
+    def _flag_signature_changes(
+        self, cs: ChangeSet, files: dict[str, _File], store: sqlite3.Connection, report: AdaptReport
+    ) -> None:
+        for f in (files[p] for p in cs.changed if p in files):
+            old_sigs = self._old_signatures(cs, f)
+            for s, node_id in f.symbol_ids.items():
+                if s.name in old_sigs and old_sigs[s.name] != s.signature:
+                    store.execute(
+                        "UPDATE nodes SET attrs = json_set(coalesce(attrs, '{}'), '$.signature_changed', "
+                        "json('true')) WHERE id = ?",
+                        (node_id,),
+                    )
+                    report.signature_changed.append(f"{f.path}::{s.name}@L{s.start_line}")

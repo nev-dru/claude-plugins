@@ -1,0 +1,843 @@
+{
+  "$defs": {
+    "AreaRef": {
+      "additionalProperties": false,
+      "description": "The area of a change map a lesson is about.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "map": {
+          "title": "Map",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "map",
+        "id",
+        "title"
+      ],
+      "title": "AreaRef",
+      "type": "object"
+    },
+    "Check": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "language": {
+          "title": "Language",
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "code"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
+    "Choice": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "why_wrong": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Why Wrong"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "Choice",
+      "type": "object"
+    },
+    "Citation": {
+      "additionalProperties": false,
+      "properties": {
+        "quote": {
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        },
+        "unit_id": {
+          "minLength": 1,
+          "title": "Unit Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit_id",
+        "quote"
+      ],
+      "title": "Citation",
+      "type": "object"
+    },
+    "Claim": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "title": "Citations",
+          "type": "array"
+        },
+        "confidence": {
+          "enum": [
+            "verified_by_run",
+            "checked_against_source",
+            "inferred",
+            "not_found",
+            "background"
+          ],
+          "title": "Confidence",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "citations",
+        "confidence"
+      ],
+      "title": "Claim",
+      "type": "object"
+    },
+    "EarlierRef": {
+      "additionalProperties": false,
+      "description": "An earlier lesson on the same change whose ideas this one uses without teaching them again.",
+      "properties": {
+        "ideas": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Ideas",
+          "type": "array"
+        },
+        "slug": {
+          "title": "Slug",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "slug",
+        "title",
+        "ideas"
+      ],
+      "title": "EarlierRef",
+      "type": "object"
+    },
+    "Figure": {
+      "additionalProperties": false,
+      "properties": {
+        "caption": {
+          "title": "Caption",
+          "type": "string"
+        },
+        "unit_id": {
+          "title": "Unit Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit_id",
+        "caption"
+      ],
+      "title": "Figure",
+      "type": "object"
+    },
+    "GlossaryEntry": {
+      "additionalProperties": false,
+      "description": "A term the learner can click. Where the definition comes from is always shown.",
+      "properties": {
+        "aliases": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "citations": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "title": "Citations",
+          "type": "array"
+        },
+        "concept_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Concept Id"
+        },
+        "definition": {
+          "minLength": 1,
+          "title": "Definition",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "concept",
+            "code",
+            "general"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "taught_in": {
+          "default": "",
+          "title": "Taught In",
+          "type": "string"
+        },
+        "term": {
+          "minLength": 1,
+          "title": "Term",
+          "type": "string"
+        }
+      },
+      "required": [
+        "term",
+        "definition",
+        "source"
+      ],
+      "title": "GlossaryEntry",
+      "type": "object"
+    },
+    "LessonMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AreaRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "builds_on": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EarlierRef"
+          },
+          "title": "Builds On",
+          "type": "array"
+        },
+        "change": {
+          "default": "",
+          "title": "Change",
+          "type": "string"
+        },
+        "created": {
+          "title": "Created",
+          "type": "string"
+        },
+        "familiarity": {
+          "default": "somewhat",
+          "enum": [
+            "new",
+            "somewhat",
+            "expert"
+          ],
+          "title": "Familiarity",
+          "type": "string"
+        },
+        "goal": {
+          "title": "Goal",
+          "type": "string"
+        },
+        "minutes": {
+          "minimum": 1,
+          "title": "Minutes",
+          "type": "integer"
+        },
+        "source_type": {
+          "enum": [
+            "code",
+            "docs",
+            "topic",
+            "manual"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceRef"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "variant": {
+          "default": "default",
+          "title": "Variant",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "source_type",
+        "sources",
+        "created",
+        "goal",
+        "minutes"
+      ],
+      "title": "LessonMeta",
+      "type": "object"
+    },
+    "LineRange": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "minimum": 1,
+          "title": "End",
+          "type": "integer"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 1,
+          "title": "Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "start",
+        "end"
+      ],
+      "title": "LineRange",
+      "type": "object"
+    },
+    "OpenQuestion": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "minItems": 1,
+          "title": "Citations",
+          "type": "array"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "citations"
+      ],
+      "title": "OpenQuestion",
+      "type": "object"
+    },
+    "OrderItem": {
+      "additionalProperties": false,
+      "properties": {
+        "citation": {
+          "$ref": "#/$defs/Citation"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "citation"
+      ],
+      "title": "OrderItem",
+      "type": "object"
+    },
+    "Overview": {
+      "additionalProperties": false,
+      "properties": {
+        "step_titles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Step Titles",
+          "type": "array"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "step_titles"
+      ],
+      "title": "Overview",
+      "type": "object"
+    },
+    "Practice": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "minItems": 1,
+          "title": "Citations",
+          "type": "array"
+        },
+        "expected": {
+          "title": "Expected",
+          "type": "string"
+        },
+        "self_check": {
+          "title": "Self Check",
+          "type": "string"
+        },
+        "task": {
+          "title": "Task",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "expected",
+        "self_check",
+        "citations"
+      ],
+      "title": "Practice",
+      "type": "object"
+    },
+    "Question": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Accepted",
+          "type": "array"
+        },
+        "answer_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer Key"
+        },
+        "answer_lines": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LineRange"
+          },
+          "title": "Answer Lines",
+          "type": "array"
+        },
+        "answer_order": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Answer Order",
+          "type": "array"
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Check"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "checklist": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Checklist",
+          "type": "array"
+        },
+        "choices": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Choice"
+          },
+          "title": "Choices",
+          "type": "array"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "minItems": 1,
+          "title": "Citations",
+          "type": "array"
+        },
+        "concepts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Concepts",
+          "type": "array"
+        },
+        "confidence_prompt": {
+          "default": true,
+          "title": "Confidence Prompt",
+          "type": "boolean"
+        },
+        "explanation": {
+          "minLength": 1,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "multiple_choice",
+            "short_answer",
+            "click_lines",
+            "order_steps",
+            "flashcard"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "items": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OrderItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "prompt": {
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "predict",
+            "trace",
+            "purpose",
+            "what_breaks",
+            "explain_one_sentence",
+            "which_source",
+            "must_or_should",
+            "concept_check",
+            "worked_problem",
+            "how_do_i"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "format",
+        "prompt",
+        "concepts",
+        "explanation",
+        "citations"
+      ],
+      "title": "Question",
+      "type": "object"
+    },
+    "Segment": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "minItems": 1,
+          "title": "Target",
+          "type": "array"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "target"
+      ],
+      "title": "Segment",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "rev": {
+          "title": "Rev",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "rev"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "claims": {
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Claims",
+          "type": "array"
+        },
+        "diagram": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Diagram"
+        },
+        "figure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Figure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "introduces": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Introduces",
+          "type": "array"
+        },
+        "key_terms": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Key Terms",
+          "type": "array"
+        },
+        "kind": {
+          "default": "concept",
+          "enum": [
+            "overview",
+            "concept"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "practice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Practice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "minItems": 1,
+          "title": "Segments",
+          "type": "array"
+        },
+        "subgoal_label": {
+          "title": "Subgoal Label",
+          "type": "string"
+        },
+        "summary": {
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "uses": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Uses",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "subgoal_label",
+        "introduces",
+        "uses",
+        "segments",
+        "key_terms",
+        "claims",
+        "summary"
+      ],
+      "title": "Step",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "glossary": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/GlossaryEntry"
+      },
+      "title": "Glossary",
+      "type": "array"
+    },
+    "known_concepts": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Known Concepts",
+      "type": "array"
+    },
+    "meta": {
+      "$ref": "#/$defs/LessonMeta"
+    },
+    "open_questions": {
+      "items": {
+        "$ref": "#/$defs/OpenQuestion"
+      },
+      "title": "Open Questions",
+      "type": "array"
+    },
+    "overview": {
+      "$ref": "#/$defs/Overview"
+    },
+    "pre_questions": {
+      "items": {
+        "$ref": "#/$defs/Question"
+      },
+      "title": "Pre Questions",
+      "type": "array"
+    },
+    "questions": {
+      "items": {
+        "$ref": "#/$defs/Question"
+      },
+      "title": "Questions",
+      "type": "array"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    },
+    "summary": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5,
+      "minItems": 1,
+      "title": "Summary",
+      "type": "array"
+    }
+  },
+  "required": [
+    "meta",
+    "overview",
+    "known_concepts",
+    "pre_questions",
+    "steps",
+    "questions",
+    "open_questions",
+    "summary"
+  ],
+  "title": "Lesson",
+  "type": "object"
+}

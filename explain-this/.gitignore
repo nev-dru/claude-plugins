@@ -1,0 +1,26 @@
+# Generated content: copies of source code and learner data. Never commit.
+lessons/
+*.db
+*.db-wal
+*.db-shm
+work/
+*.wav
+*.mp3
+*.ogg
+feedback*.json
+answers*.json
+spans.jsonl
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+.DS_Store
+
+retrieval-report.json
+
+# player dev tooling
+node_modules/

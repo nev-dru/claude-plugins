@@ -1,0 +1,103 @@
+{
+  "content": {
+    "title": "Testing the discount rules",
+    "subgoal_label": "read tests that pin down discount math and limits",
+    "segments": [
+      {
+        "text": "Now that you know the discount limit and the rounding math, this test file shows how both are checked against `apply_discount`.",
+        "target": [
+          {
+            "unit_id": "tests/test_pricing.py@08765a7b9eff:L1-12",
+            "quote": "from shop.pricing import apply_discount"
+          }
+        ]
+      },
+      {
+        "text": "The first test calls `apply_discount(1000, 10)` and asserts the result is 900, so 10% off 1000 cents leaves 900.",
+        "target": [
+          {
+            "unit_id": "tests/test_pricing.py::test_apply_discount@L6",
+            "quote": "assert apply_discount(1000, 10) == 900"
+          }
+        ]
+      },
+      {
+        "text": "That result comes from the subtraction in `apply_discount`: 1000 minus (1000 * 10) // 100, which is 1000 minus 100.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "return total_cents - (total_cents * percent) // 100"
+          }
+        ]
+      },
+      {
+        "text": "The second test uses `pytest.raises(ValueError)` to say the code inside the block must raise that error, or the test fails.",
+        "target": [
+          {
+            "unit_id": "tests/test_pricing.py::test_discount_out_of_range@L10",
+            "quote": "with pytest.raises(ValueError):"
+          }
+        ]
+      },
+      {
+        "text": "Inside that block, a 60% discount is requested, which is above the limit, so the test expects the rejection.",
+        "target": [
+          {
+            "unit_id": "tests/test_pricing.py::test_discount_out_of_range@L10",
+            "quote": "apply_discount(1000, 60)"
+          }
+        ]
+      },
+      {
+        "text": "The rejection comes from the range check against `MAX_DISCOUNT_PERCENT`, which is 50, so 60 triggers the `ValueError`.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          },
+          {
+            "unit_id": "shop/pricing.py::MAX_DISCOUNT_PERCENT@L3",
+            "quote": "MAX_DISCOUNT_PERCENT = 50"
+          }
+        ]
+      }
+    ],
+    "key_terms": [
+      "apply_discount",
+      "pytest.raises",
+      "ValueError",
+      "MAX_DISCOUNT_PERCENT"
+    ],
+    "claims": [
+      {
+        "text": "The test expects apply_discount(1000, 10) to return 900.",
+        "citations": [
+          {
+            "unit_id": "tests/test_pricing.py::test_apply_discount@L6",
+            "quote": "assert apply_discount(1000, 10) == 900"
+          }
+        ],
+        "confidence": "checked_against_source"
+      },
+      {
+        "text": "A 60% discount is expected to raise ValueError because it exceeds the maximum of 50.",
+        "citations": [
+          {
+            "unit_id": "tests/test_pricing.py::test_discount_out_of_range@L10",
+            "quote": "apply_discount(1000, 60)"
+          },
+          {
+            "unit_id": "shop/pricing.py::MAX_DISCOUNT_PERCENT@L3",
+            "quote": "MAX_DISCOUNT_PERCENT = 50"
+          }
+        ],
+        "confidence": "checked_against_source"
+      }
+    ],
+    "summary": "Two tests lock in the discount behavior: 10% off 1000 gives 900, and 60% is rejected with a ValueError."
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 4235,
+  "output_tokens": 1237,
+  "cost_usd": 0.022325400000000002
+}

@@ -1,0 +1,74 @@
+/* The change map: areas on the left, the open area on the right. Colours and type come from player.css. */
+.map { display: grid; grid-template-columns: minmax(240px, 22rem) minmax(0, 1fr); grid-template-rows: auto 1fr auto;
+  grid-template-areas: "bar bar" "areas pane" "about about"; min-height: 100vh; }
+.map .bar { align-items: flex-start; }
+.totals { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 2px 0 0; color: var(--muted); font-size: 0.9em; }
+.areas { grid-area: areas; padding: 20px 16px; border-right: 1px solid var(--line); }
+.areas h2 { margin: 0 0 8px; font-size: 0.8em; font-weight: 600; color: var(--muted); }
+.areas ol, .areas ul { list-style: none; margin: 0; padding: 0; }
+.areas a { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 8px 10px;
+  border-radius: 8px; color: var(--fg); text-decoration: none; }
+.areas a:hover { background: var(--panel); }
+.areas a[aria-current="true"] { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.areas .count { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+.areas .caption { margin: 6px 10px 0; text-align: right; color: var(--muted); font-size: 0.75em; }
+.areas .extra { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.areas .badge { margin-left: 8px; font-weight: 400; white-space: nowrap; }
+.areas .badge.unfinished { color: var(--bad); border-color: currentColor; }
+.pane { grid-area: pane; padding: 20px 28px 40px; max-width: 62rem; min-width: 0; }
+.pane:focus, .pane:focus-visible { outline: none; }
+.pane h2 { margin: 0; font-size: 1.3em; }
+.pane > h2 { margin-bottom: 12px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.head h2 { flex: 1 1 auto; margin-right: 12px; }
+.actions, .review { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions:has(.wide), .says { flex-basis: 100%; }
+.says { margin: 0; }
+.lesson:empty, .review:empty, .says:empty { display: none; }
+.lesson { display: flex; flex-wrap: wrap; gap: 8px; }
+.lesson.wide { display: block; flex-basis: 100%; }
+.lesson:focus { outline: none; }
+.lesson p { margin: 0 0 4px; }
+.lesson .nav { margin: 12px 0 4px; }
+.fields { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 4px 0 12px; }
+.fields label { display: grid; gap: 2px; }
+.fields span { font-size: 0.8em; font-weight: 600; color: var(--muted); }
+a.button { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; text-decoration: none;
+  background: var(--panel); color: var(--fg); }
+a.button.primary { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.row { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 4px 24px; padding: 14px 0; border-top: 1px solid var(--line); }
+.row h3 { margin: 0; padding-top: 2px; font-size: 0.8em; font-weight: 600; color: var(--muted); }
+.row .body > :first-child { margin-top: 0; }
+.row .body > :last-child { margin-bottom: 0; }
+.row p { margin: 0 0 8px; }
+.facts { margin: 0 0 8px; padding-left: 1.1em; }
+.facts li { margin: 0 0 6px; }
+.places a.place { display: inline-block; max-width: 100%; margin-right: 6px; }
+a.place { font: 0.82em var(--mono); color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+a.place:hover { text-decoration: underline; }
+.source { color: var(--muted); font-size: 0.9em; }
+.source a.where { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+.source a.where:hover { text-decoration: underline; }
+.source.guess { color: var(--fg); background: var(--hl); border-left: 4px solid var(--hl-edge); padding: 4px 10px; }
+.quote { margin: 0 0 6px; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--muted);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.quote.code { font: 0.82em/1.5 var(--mono); }
+.quiet { color: var(--muted); }
+.banner.unfinished { border-color: var(--bad); }
+.files { margin-top: 6px; padding: 14px 0; border-top: 1px solid var(--line); }
+.files summary, .about summary { cursor: pointer; color: var(--muted); font-size: 0.9em; }
+.filelist { list-style: none; margin: 10px 0 0; padding: 0; font-size: 0.9em; }
+.filelist li { display: grid; grid-template-columns: minmax(0, 26rem) 10rem 6rem minmax(0, 1fr); gap: 0 16px;
+  align-items: baseline; padding: 4px 0; }
+.filelist.reasons li { grid-template-columns: minmax(0, 26rem) minmax(0, 1fr); }
+.filelist .num { font-variant-numeric: tabular-nums; color: var(--muted); }
+.about { grid-area: about; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 0.85em; }
+.about p { margin: 0 0 4px; }
+@media (max-width: 860px) {
+  .map { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; grid-template-areas: "bar" "areas" "pane" "about"; }
+  .areas { border-right: 0; border-bottom: 1px solid var(--line); }
+  .pane { padding: 16px; }
+  .row { grid-template-columns: 1fr; }
+  .filelist li, .filelist.reasons li { display: flex; flex-wrap: wrap; }
+  .filelist a.place { flex: 1 0 100%; }
+}

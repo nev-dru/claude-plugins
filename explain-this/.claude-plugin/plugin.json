@@ -1,0 +1,7 @@
+{
+  "name": "explain-this",
+  "version": "0.2.0",
+  "description": "Maps a code change in the browser: what each part does, why, what it reaches and where to edit it. Run /explain-this.",
+  "author": { "name": "nev-dru" },
+  "license": "MIT"
+}

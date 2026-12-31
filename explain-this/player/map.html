@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' data: file:; media-src 'self' file:; font-src 'self' file:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>explain-this change map</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="map.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the open area</a>
+<div id="app" class="map">
+  <header class="bar">
+    <div class="heading">
+      <h1 id="title" class="title">Change map</h1>
+      <p id="totals" class="totals"></p>
+    </div>
+    <div class="settings" role="group" aria-label="Display settings">
+      <label>Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </div>
+  </header>
+  <nav id="areas" class="areas" aria-label="Areas, most important first"></nav>
+  <main id="main" class="pane" tabindex="-1"></main>
+  <footer id="about" class="about"></footer>
+</div>
+<script src="map-data.js"></script>
+<script src="map-lessons.js"></script>
+<script src="maplinks.js"></script>
+<script src="mapdesk.js"></script>
+<script src="map.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{"id": "py-1", "repo": "py_shop", "goal": "how apply_discount validates the percent", "targets": ["shop/pricing.py::apply_discount"], "gold": ["tests/test_pricing.py::test_discount_out_of_range"], "type": "lookup"}
+{"id": "py-2", "repo": "py_shop", "goal": "checkout now takes a discount percent", "targets": ["shop/checkout.py::checkout"], "gold": ["shop/api.py::handle_checkout", "shop/pricing.py::discounted_total"], "type": "multihop"}
+{"id": "py-3", "repo": "py_shop", "goal": "discounted total uses the cart subtotal", "targets": ["shop/pricing.py::discounted_total"], "gold": ["shop/pricing.py::apply_discount", "shop/models.py::subtotal"], "type": "multihop"}
+{"id": "py-4", "repo": "py_shop", "goal": "what a cart line total is", "targets": ["shop/models.py::subtotal"], "gold": ["shop/models.py::line_total"], "type": "lookup"}
+{"id": "py-5", "repo": "py_shop", "goal": "maximum discount percent constant", "targets": ["shop/pricing.py::apply_discount"], "gold": ["shop/pricing.py::MAX_DISCOUNT_PERCENT"], "type": "lookup"}
+{"id": "py-6", "repo": "py_shop", "goal": "overview of the discount change", "targets": ["shop/pricing.py@hunk"], "gold": ["shop/pricing.py::apply_discount", "shop/pricing.py::discounted_total", "shop/checkout.py::checkout"], "type": "overview"}
+{"id": "py-7", "repo": "py_shop", "goal": "empty cart error in checkout", "targets": ["shop/checkout.py::checkout"], "gold": ["shop/models.py::Cart"], "type": "lookup"}
+{"id": "go-1", "repo": "go_shop", "goal": "ApplyDiscount range check", "targets": ["discount.go::ApplyDiscount"], "gold": ["discount.go::MaxDiscountPercent"], "type": "lookup"}
+{"id": "go-2", "repo": "go_shop", "goal": "Checkout passes discountPercent to ApplyDiscount", "targets": ["checkout.go::Checkout"], "gold": ["discount.go::ApplyDiscount", "cart.go::Subtotal"], "type": "multihop"}
+{"id": "go-3", "repo": "go_shop", "goal": "how the cart subtotal is computed", "targets": ["cart.go::Subtotal"], "gold": ["cart.go::lineTotal", "cart_test.go::TestSubtotal"], "type": "lookup"}
+{"id": "ts-1", "repo": "ts_shop", "goal": "discountedTotal calls applyDiscount", "targets": ["src/discount.ts::discountedTotal"], "gold": ["src/discount.ts::applyDiscount"], "type": "lookup"}
+{"id": "ts-2", "repo": "ts_shop", "goal": "cart subtotal used by the discount", "targets": ["src/discount.ts::discountedTotal"], "gold": ["src/cart.ts::Cart"], "type": "multihop"}

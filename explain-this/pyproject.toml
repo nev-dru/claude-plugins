@@ -1,0 +1,55 @@
+[project]
+name = "explain-this"
+version = "0.2.0"
+description = "Turn code changes into short, cited, narrated lessons with retrieval practice"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+  "pydantic>=2.10",
+  "tree-sitter>=0.25.2,<0.26",  # 0.26.0 corrupts the heap (see tests/test_tags.py)
+  "tree-sitter-language-pack>=1.21,<1.22",
+  "pygments>=2.18",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "ruff>=0.12",
+  "pyright>=1.1.400",
+  "radon>=6.0",
+  "xenon>=0.9",
+  "vulture>=2.14",
+  "types-Pygments>=2.18",
+]
+
+[tool.uv]
+package = false  # explain.py runs from this folder: nothing to build on the reader's machine
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["vulture_allowlist.py", "tests/fixtures"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C90", "N", "RUF"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.pyright]
+include = ["explain_this", "tests", "explain.py"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+strict = ["explain_this", "explain.py"]
+reportMissingTypeStubs = false
+exclude = ["tests/fixtures", "**/__pycache__", ".venv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -rs"
+norecursedirs = ["fixtures"]
+
+[tool.vulture]
+min_confidence = 80
+paths = ["explain_this", "tests", "vulture_allowlist.py"]
+exclude = ["tests/fixtures/"]

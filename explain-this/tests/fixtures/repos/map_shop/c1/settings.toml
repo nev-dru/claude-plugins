@@ -1,0 +1,3 @@
+[checkout]
+currency = "USD"
+max_items = 100

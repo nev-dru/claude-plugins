@@ -1,0 +1,95 @@
+{
+  "content": {
+    "title": "Applying a percent discount",
+    "subgoal_label": "calculate a discounted price in cents with integer division",
+    "segments": [
+      {
+        "text": "Now that you know the range check, look at what `apply_discount` does once a percent passes it.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          }
+        ]
+      },
+      {
+        "text": "The function takes `total_cents`, a whole number of cents, and returns the new total as an integer number of cents too.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "def apply_discount(total_cents: int, percent: int) -> int:"
+          }
+        ]
+      },
+      {
+        "text": "It first works out the discount amount by multiplying the total by `percent` and dividing by 100.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "(total_cents * percent) // 100"
+          }
+        ]
+      },
+      {
+        "text": "The `//` operator is integer division, so any fraction of a cent is dropped and the discount amount rounds down.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "(total_cents * percent) // 100"
+          }
+        ]
+      },
+      {
+        "text": "That discount is subtracted from `total_cents` and returned, so the customer pays the total minus the rounded-down discount.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "return total_cents - (total_cents * percent) // 100"
+          }
+        ]
+      },
+      {
+        "text": "In this test, 10 percent off 1000 cents gives a discount of 100, so the result is 900.",
+        "target": [
+          {
+            "unit_id": "tests/test_pricing.py::test_apply_discount@L6",
+            "quote": "assert apply_discount(1000, 10) == 900"
+          }
+        ]
+      }
+    ],
+    "key_terms": [
+      "apply_discount",
+      "total_cents",
+      "integer division",
+      "//"
+    ],
+    "claims": [
+      {
+        "text": "The discount amount uses integer division by 100, so it rounds down and the customer's total is rounded up relative to an exact calculation.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "return total_cents - (total_cents * percent) // 100"
+          }
+        ],
+        "confidence": "checked_against_source"
+      },
+      {
+        "text": "A 10 percent discount on 1000 cents returns 900.",
+        "citations": [
+          {
+            "unit_id": "tests/test_pricing.py::test_apply_discount@L6",
+            "quote": "assert apply_discount(1000, 10) == 900"
+          }
+        ],
+        "confidence": "checked_against_source"
+      }
+    ],
+    "summary": "`apply_discount` subtracts `total_cents * percent // 100` from the total, so the discount amount rounds down to whole cents."
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 4122,
+  "output_tokens": 1034,
+  "cost_usd": 0.026824
+}

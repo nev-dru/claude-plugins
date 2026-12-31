@@ -1,0 +1,99 @@
+{
+  "content": {
+    "title": "Checkout accepts a discount",
+    "subgoal_label": "trace a discount from checkout down to apply_discount",
+    "segments": [
+      {
+        "text": "Now that you know how `discounted_total` works, look at how `checkout` uses it to charge customers.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::discounted_total@L12",
+            "quote": "return apply_discount(cart.subtotal(), percent)"
+          }
+        ]
+      },
+      {
+        "text": "Before this change, `checkout` took only a cart.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py@3f26e09e13e1:L4-4",
+            "quote": "def checkout(cart: Cart) -> int:"
+          }
+        ]
+      },
+      {
+        "text": "Before this change, it returned the plain `cart.subtotal()`, so no discount could ever be applied.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py@3f26e09e13e1:L7-7",
+            "quote": "return cart.subtotal()"
+          }
+        ]
+      },
+      {
+        "text": "Now `checkout` takes an optional `discount_percent`, which defaults to 0, so callers who pass nothing get no discount.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py@08765a7b9eff:L5-5",
+            "quote": "def checkout(cart: Cart, discount_percent: int = 0) -> int:"
+          }
+        ]
+      },
+      {
+        "text": "It returns `discounted_total(cart, discount_percent)`, handing the cart and percent to the pricing code you saw earlier.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py@08765a7b9eff:L8-8",
+            "quote": "return discounted_total(cart, discount_percent)"
+          }
+        ]
+      },
+      {
+        "text": "The function comes from `shop.pricing`, which is imported at the top of the file.",
+        "target": [
+          {
+            "unit_id": "shop/checkout.py@08765a7b9eff:L2-2",
+            "quote": "from shop.pricing import discounted_total"
+          }
+        ]
+      }
+    ],
+    "key_terms": [
+      "checkout",
+      "discount_percent",
+      "discounted_total",
+      "default argument"
+    ],
+    "claims": [
+      {
+        "text": "checkout now has an optional discount_percent parameter that defaults to 0.",
+        "citations": [
+          {
+            "unit_id": "shop/checkout.py@08765a7b9eff:L5-5",
+            "quote": "def checkout(cart: Cart, discount_percent: int = 0) -> int:"
+          }
+        ],
+        "confidence": "checked_against_source"
+      },
+      {
+        "text": "checkout returns the result of discounted_total rather than the raw subtotal.",
+        "citations": [
+          {
+            "unit_id": "shop/checkout.py@08765a7b9eff:L8-8",
+            "quote": "return discounted_total(cart, discount_percent)"
+          },
+          {
+            "unit_id": "shop/checkout.py@3f26e09e13e1:L7-7",
+            "quote": "return cart.subtotal()"
+          }
+        ],
+        "confidence": "checked_against_source"
+      }
+    ],
+    "summary": "`checkout` now takes an optional `discount_percent`, defaulting to 0, and returns `discounted_total` instead of the raw subtotal."
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 4148,
+  "output_tokens": 1098,
+  "cost_usd": 0.027568000000000002
+}

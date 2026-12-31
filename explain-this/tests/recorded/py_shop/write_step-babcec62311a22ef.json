@@ -1,0 +1,100 @@
+{
+  "content": {
+    "title": "Discounted Total of a Cart",
+    "subgoal_label": "trace how a cart's subtotal becomes a discounted total",
+    "segments": [
+      {
+        "text": "Now that you know how `apply_discount` works, you can see how it gets used on a whole cart in `discounted_total`.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::discounted_total@L12",
+            "quote": "def discounted_total(cart: Cart, percent: int) -> int:"
+          }
+        ]
+      },
+      {
+        "text": "`discounted_total` takes a `Cart` and a percent, and returns the final price as an integer number of cents.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::discounted_total@L12",
+            "quote": "def discounted_total(cart: Cart, percent: int) -> int:"
+          }
+        ]
+      },
+      {
+        "text": "First it asks the cart for its `subtotal()`, which adds up one amount for each item the cart holds.",
+        "target": [
+          {
+            "unit_id": "shop/models.py::subtotal@L18",
+            "quote": "return sum(line_total(i) for i in self.items)"
+          }
+        ]
+      },
+      {
+        "text": "It then passes that subtotal, along with the percent, straight into `apply_discount`.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::discounted_total@L12",
+            "quote": "return apply_discount(cart.subtotal(), percent)"
+          }
+        ]
+      },
+      {
+        "text": "So `discounted_total` adds no rules of its own; the range check and the round-down math both come from `apply_discount`.",
+        "target": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "if percent < 0 or percent > MAX_DISCOUNT_PERCENT:"
+          },
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "return total_cents - (total_cents * percent) // 100"
+          }
+        ]
+      }
+    ],
+    "key_terms": [
+      "discounted_total",
+      "apply_discount",
+      "subtotal",
+      "Cart"
+    ],
+    "claims": [
+      {
+        "text": "discounted_total computes the cart's subtotal and passes it with the percent to apply_discount, returning the result.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::discounted_total@L12",
+            "quote": "return apply_discount(cart.subtotal(), percent)"
+          }
+        ],
+        "confidence": "checked_against_source"
+      },
+      {
+        "text": "Cart.subtotal sums one amount per item, computed by line_total, over the cart's items.",
+        "citations": [
+          {
+            "unit_id": "shop/models.py::subtotal@L18",
+            "quote": "return sum(line_total(i) for i in self.items)"
+          }
+        ],
+        "confidence": "checked_against_source"
+      },
+      {
+        "text": "An out-of-range percent passed to discounted_total raises ValueError, because apply_discount performs the check.",
+        "citations": [
+          {
+            "unit_id": "shop/pricing.py::apply_discount@L6",
+            "quote": "raise ValueError(\"discount out of range\")"
+          }
+        ],
+        "confidence": "inferred"
+      }
+    ],
+    "summary": "`discounted_total` applies `apply_discount` to the cart's subtotal, so it inherits the 50% limit and round-down behaviour."
+  },
+  "model": "claude-sonnet-5-5",
+  "input_tokens": 5707,
+  "output_tokens": 1123,
+  "cost_usd": 0.0270734
+}
