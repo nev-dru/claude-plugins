@@ -27,6 +27,7 @@ import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -393,6 +394,58 @@ def learned_notes(out, ctx, checked):
     return routes
 
 
+# Stands for macOS's `security`: one entry, in the login keychain of whichever HOME it is given.
+KEYCHAIN = """#!/bin/sh
+entry="$HOME/Library/Keychains/login.keychain-db"
+if [ "$1" = -i ]; then mkdir -p "${entry%/*}" && cat > "$entry"; exit; fi
+[ -f "$entry" ] && cat "$entry" && exit
+echo "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain." >&2
+exit 44
+"""
+
+
+def selftest_sign_in(root):
+    """A session's home is a scratch one, and Claude Code must still find the caller's sign-in from it, renew it
+    there, and reach nothing else of the caller's keychain."""
+    bin_, caller, scratch = root / "bin", root / "caller", root / "scratch"
+    entry = caller / "Library" / "Keychains" / "login.keychain-db"
+    for folder in (bin_, entry.parent, scratch, root / "none"):
+        folder.mkdir(parents=True)
+    (bin_ / "security").write_text(KEYCHAIN)
+    (bin_ / "security").chmod(0o755)
+    entry.write_text("signed in\n")
+
+    def security(env, *args, stdin=""):
+        return lab.run(["security", *args], env=env, stdin=stdin, check=False).stdout
+
+    with mock.patch.dict(os.environ, {"HOME": str(caller), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}):
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        env = lab.claude_env(scratch)
+        got = security(env, "find-generic-password", "-a", "dana", "-w", "-s", "Claude Code-credentials")
+        must(got == "signed in\n", f"a session in a scratch home does not find the caller's Claude sign-in: {got!r}")
+        got = security(env, "find-generic-password", "-a", "dana", "-w", "-s", "harbor wifi")
+        must(got == "", f"a session reaches an entry of the caller's keychain that is not Claude Code's: {got!r}")
+        security(env, "-i", stdin='add-generic-password -U -a "dana" -s "harbor wifi" -X "00"\n')
+        must(entry.read_text() == "signed in\n", f"a session's own entry went to the caller's keychain: {entry.read_text()!r}")
+        renewed = 'add-generic-password -U -a "dana" -s "Claude Code-credentials" -X "7369676e"\n'
+        security(env, "-i", stdin=renewed)
+        must(entry.read_text() == renewed, f"a sign-in that Claude Code renews does not reach the caller's keychain: {entry.read_text()!r}")
+        must("CLAUDE_CONFIG_DIR" not in env, "a folder is named that the caller did not name, which changes the entry Claude Code looks for")
+        # Off macOS the sign-in is a file, and no `security` stands on the PATH.
+        os.environ["PATH"] = str(root / "none")
+        (caller / ".claude").mkdir()
+        (caller / ".claude" / ".credentials.json").write_text("{}")
+        got = lab.claude_env(scratch).get("CLAUDE_CONFIG_DIR")
+        must(got == str(caller / ".claude"), f"a session is not told of the folder that holds the caller's sign-in file: {got}")
+
+
+def selftest_plugins():
+    """What Claude Code 2.1.358 lists for a session that was given one plugin: that one, and those built into it."""
+    init = {"plugins": [{"name": "ctx", "path": "/plugins/ctx", "source": "ctx@inline", "version": "0.20.0"},
+                        {"name": "cc-plugin-agents-md", "path": "builtin", "source": "cc-plugin-agents-md@builtin"}]}
+    must(lab.loaded_plugins(init) == ["ctx"], f"the plugins read as loaded are {lab.loaded_plugins(init)}")
+
+
 def selftest_hub(root):
     ctx = ground(root)
     checked, branch = hand_learn(root, ctx)
@@ -425,12 +478,14 @@ def cmd_selftest(a):
             selftest_finished(root / "finished")
             selftest_rule()
             selftest_talk()
+            selftest_sign_in(root / "sign-in")
+            selftest_plugins()
             if a.hub:
                 selftest_hub(root / "hub")
         except Failed as e:
             print(f"FAIL: {e}")
             return 1
-    print(f"OK: {n} tasks hold to their own answers, and the readings, the rule and the caps hold" + (", and the hubs point each task at its note" if a.hub else ""))
+    print(f"OK: {n} tasks hold to their own answers, and the readings, the rule, the caps and the sign-in hold" + (", and the hubs point each task at its note" if a.hub else ""))
     return 0
 
 
@@ -473,7 +528,7 @@ def cmd_preflight(a):
         turn_cap = False
         r = one_session(a, book, "preflight", PREFLIGHT_ASK, ws, env, root / "stream.jsonl", allowed=TASK_TOOLS, keep=True)
     init = r["init"] or {}
-    plugins = [str(p.get("name") if isinstance(p, dict) else p).split("@")[0] for p in init.get("plugins") or []]
+    plugins = lab.loaded_plugins(init)
     runs = lab.tap_runs(root / "tap.log", "tools/check_units.py")
     facts = {"started": r["started"], "ended": r["ended"], "turn_cap": turn_cap, "model": init.get("model"), "plugins": plugins,
              "mcp_servers": init.get("mcp_servers"), "tools": init.get("tools"), "agents": init.get("agents"),
@@ -481,7 +536,7 @@ def cmd_preflight(a):
              "turns": r["turns"], "check_runs": runs, "answer": r["text"], "note_key": key}
     problems = []
     if not r["started"]:
-        problems.append(f"the session did not start: {r['ended']}; {r['stderr'].strip()[-600:]}")
+        problems.append(f"the session did not start: {r['text'] or r['ended']}; {r['stderr'].strip()[-600:]}")
     else:
         if plugins != ["ctx"]:
             problems.append(f"the session's plugins are {plugins}, not ctx alone")
@@ -500,7 +555,7 @@ def cmd_preflight(a):
     counts = None
     if not problems:
         counts = resumed(a, book, r, ws, env, root, problems)
-    lab.forget(r["session_id"])
+    lab.forget(home, r["session_id"])
     (a.out / "preflight.json").write_text(json.dumps({"facts": facts, "resumed": counts, "problems": problems}, indent=2) + "\n")
     state.update(turn_cap=turn_cap, resumed=counts, preflight=not problems)
     save_state(a.out, state)
@@ -584,7 +639,7 @@ def cmd_learn(a):
 
     readings = lab.learn_conversation(f"/ctx:learn {lab.SALTMARSH} since {lab.MERGED_SINCE}", home, root, turn, a.learn_turns)
     for sid in {r["session_id"] for r in readings}:
-        lab.forget(sid)
+        lab.forget(home, sid)
     checked = json.loads((root / "checked.json").read_text()) if (root / "checked.json").exists() else []
     branch = lab.merge_request(hub, "maintainer")
     routes = learned_notes(a.out, ctx, checked)

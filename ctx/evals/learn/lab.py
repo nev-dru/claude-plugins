@@ -64,6 +64,24 @@ s=$?
 printf '%s\\t%s\\n' "$s" "$*" >> {log}
 exit "$s"
 """
+# On macOS, Claude Code keeps its sign-in in the login keychain and reaches it by running `security`, which looks for
+# that keychain under HOME. This stands on a session's PATH in front of the real command and gives it the caller's
+# HOME, for Claude Code's own entries alone. A link to the keychain's folder in the scratch home would serve as well,
+# and would put the real one within reach of a session's `rm`. A sign-in that Claude Code renews comes on stdin.
+SIGN_IN = """#!/bin/sh
+case "$*" in
+  *"Claude Code"*) HOME={home} ;;
+  -i)
+    said=$(cat)
+    case "$said" in *"Claude Code"*) HOME={home} ;; esac
+    printf '%s\\n' "$said" | {security} -i
+    exit ;;
+esac
+exec {security} "$@"
+"""
+# Kept out of a session: the caller's connected accounts and a memory folder outside the scratch home. Agents and
+# commands run to their end before the session goes on, so that an agent's answer stands in the record of its call.
+QUIET = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
 
 
 def run(cmd, cwd=None, env=None, check=True, stdin=None, timeout=600):
@@ -292,11 +310,30 @@ def tap_runs(log, words):
 
 def claude_env(home, first=(), who=None):
     """A session's whole environment: the scratch HOME, the PATH, and the caller's Claude sign-in."""
-    env = small_env(home, first)
+    first, security = list(first), shutil.which("security")
+    if security:
+        helper = home / "sign-in" / "security"
+        helper.parent.mkdir(parents=True, exist_ok=True)
+        helper.write_text(SIGN_IN.format(home=shlex.quote(str(Path.home())), security=shlex.quote(security)))
+        helper.chmod(0o755)
+        first.append(helper.parent)
+    env = dict(small_env(home, first), **QUIET)
     for key, value in os.environ.items():
-        if key == "CLAUDE_CONFIG_DIR" or key.startswith("ANTHROPIC_"):
+        if key == "CLAUDE_CODE_OAUTH_TOKEN" or key.startswith("ANTHROPIC_"):
             env[key] = value
+    # Named only when it is not the scratch home's own: the name of a keychain entry depends on whether this is set.
+    if claude_folder(home) != home / ".claude":
+        env["CLAUDE_CONFIG_DIR"] = str(claude_folder(home))
     return as_person(env, who) if who else env
+
+
+def claude_folder(home):
+    """The folder in which Claude Code keeps the records of a session in this scratch home, and, where the sign-in
+    is a file, that file."""
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        return Path(os.environ["CLAUDE_CONFIG_DIR"])
+    own = Path.home() / ".claude"
+    return own if (own / ".credentials.json").exists() and not shutil.which("security") else home / ".claude"
 
 
 def session(prompt, cwd, env, record, *, allowed, budget, turns=None, resume=None, system=None, keep=False,
@@ -418,9 +455,9 @@ class Talk:
         return reading
 
 
-def forget(session_id):
+def forget(home, session_id):
     """Removes Claude Code's own record of a kept session, which holds nothing its stream record does not."""
-    record = transcript_of(session_id) if session_id else None
+    record = transcript_of(home, session_id) if session_id else None
     if record is None:
         return
     shutil.rmtree(record.with_suffix(""), ignore_errors=True)
@@ -458,8 +495,13 @@ def learn_conversation(first, home, folder, turn, most):
     return readings
 
 
-def transcript_of(session_id):
+def loaded_plugins(init):
+    """The plugins a session loaded. Claude Code lists those built into it beside them, each with "builtin" for its
+    path."""
+    return [p["name"] for p in init.get("plugins") or [] if p.get("path") != "builtin"]
+
+
+def transcript_of(home, session_id):
     """Claude Code's own record of a session that was kept."""
-    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    found = sorted((root / "projects").glob(f"*/{session_id}.jsonl"))
+    found = sorted((claude_folder(home) / "projects").glob(f"*/{session_id}.jsonl"))
     return found[0] if found else None

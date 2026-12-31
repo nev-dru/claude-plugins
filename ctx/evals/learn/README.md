@@ -20,7 +20,7 @@ Everything here is invented. No session reads a real project, and nothing leaves
 
 ## Run it
 
-The self-test starts no session. It makes every task's reference answer, checks that it counts as solved and the answer that misses the lesson does not, tries the readings and the rule on worked examples, and puts three hand-written notes through the real `ctx learn` commands into a practice hub.
+The self-test starts no session. It makes every task's reference answer, checks that it counts as solved and the answer that misses the lesson does not, tries the readings, the rule and the way to your sign-in on worked examples with a stand-in keychain, and puts three hand-written notes through the real `ctx learn` commands into a practice hub.
 
 ```
 python3 ctx/evals/learn/eval.py selftest --hub
@@ -60,7 +60,9 @@ A session that ends at a cap is read like any other. `--model` picks the model, 
 
 ## How a session is kept apart
 
-Each session gets a scratch home, a fresh copy of `saltmarsh` and a practice hub that is a bare repository on your disk. It runs with the plugin of this working copy and nothing else of your setup: no user settings, no other plugin, no MCP server. Its environment holds a short list of variables (the scratch `HOME`, `PATH`, the language, and what Claude Code needs to find your sign-in), so nothing else of your shell reaches it.
+Each session gets a scratch home, a fresh copy of `saltmarsh` and a practice hub that is a bare repository on your disk. It runs with the plugin of this working copy and nothing else of your setup: no user settings, no other plugin you installed, no MCP server, no connected account, no memory folder. Its environment holds a short list of variables (the scratch `HOME`, `PATH`, the language, and what Claude Code needs to find your sign-in), so nothing else of your shell reaches it.
+
+A session uses your own Claude sign-in. On macOS, Claude Code keeps it in your login keychain and reads it with the `security` command, which looks for the keychain in the home folder and would find none in a scratch one. So a small `security` command stands on the session's `PATH`: it gives the real one your home folder for Claude Code's own entries, and leaves every other call to the scratch home. It guards against slips and is no wall: a session runs as you, like any Claude Code session. Elsewhere the sign-in is a file, and the session is told which folder holds it. `CLAUDE_CODE_OAUTH_TOKEN` and the `ANTHROPIC_` variables are passed on where you set them.
 
 A small wrapper around `python3` comes first on the session's `PATH` and keeps the exit status of each run. That is how the eval knows which checks a session ran. A session that runs a check through another Python is read as not having run it.
 

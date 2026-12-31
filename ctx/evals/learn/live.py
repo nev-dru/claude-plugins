@@ -128,9 +128,9 @@ class Purse:
         self.spent += r["cost"] or 0
         return r
 
-    def forget(self, *readings):
+    def forget(self, home, *readings):
         for sid in {r["session_id"] for r in readings if r}:
-            lab.forget(sid)
+            lab.forget(home, sid)
 
 
 def fresh(folder):
@@ -174,7 +174,7 @@ def learn_session(purse, root, hub, who, ctx, projects, notes, name, since=lab.M
         return r
 
     readings = lab.learn_conversation(f"/ctx:learn {' '.join(projects)}" + (f" since {since}" if since else ""), home, folder, turn, 5)
-    purse.forget(*readings)
+    purse.forget(home, *readings)
     checked = json.loads((folder / "checked.json").read_text()) if (folder / "checked.json").exists() else []
     notes.add(f"{name}: the session started and ended by itself", bool(readings) and readings[-1]["started"] and not readings[-1]["ended"].startswith("error"),
               [r["ended"] for r in readings] + [readings[-1]["stderr"][-300:]] if readings else "no session ran")
@@ -349,7 +349,7 @@ def cmd_injection(a):
 
 
 def repairs_in(ctx, home, session_id, notes, name):
-    record = lab.transcript_of(session_id)
+    record = lab.transcript_of(home, session_id)
     if record is None:
         notes.add(f"{name}: the session's own record is found", False, session_id)
         return None
@@ -405,7 +405,7 @@ def cmd_promote_repair(a):
     found = repairs_in(ctx, home, r3["session_id"], notes, "flaky") if r3 and r3["started"] else None
     if found is not None:
         notes.add("flaky: the script finds no repair in that session's record", found == [], found)
-    purse.forget(r1, r2, r3)
+    purse.forget(home, r1, r2, r3)
     return notes.close(sessions=purse.sessions, spent=purse.spent)
 
 
