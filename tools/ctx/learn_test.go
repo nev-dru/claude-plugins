@@ -408,7 +408,7 @@ func TestLearnReadsDoubtfulMarkdownAsProse(t *testing.T) {
 	scrub := newScrubber([]string{"ines-v"})
 	for _, c := range []struct{ what, text, want string }{
 		{"a span, then prose", "`@property` on the total, says @tomas-r", "`@property` on the total, says @someone"},
-		{"a span that holds a backtick", "``@cache `x` ``, says @tomas-r", "``@cache `x` ``, says @someone"},
+		{"a span that holds a backtick", "``x ` @cache``, says @tomas-r", "``x ` @cache``, says @someone"},
 		{"someone who took part, in any case, after a second @", "`@Ines-V` and `@@ines-v`", "`@someone` and `@@someone`"},
 		{"a block in a list", "- so:\r\n  ```python\r\n  @property\r\n\r\n  ```\r\n@tomas-r agrees", "- so:\r\n  ```python\r\n  @property\r\n\r\n  ```\r\n@someone agrees"},
 		{"a quoted block", "> ~~~\n> @property\n>\n> ~~~\n@tomas-r agrees", "> ~~~\n> @property\n>\n> ~~~\n@someone agrees"},
