@@ -4,10 +4,10 @@
 
 `/ctx:learn` reads what merged in your team's code projects and proposes a few notes for the shared hub.
 
-- **`/ctx:learn <project> …` proposes at most three notes from merged requests, and you confirm each.** It reads the requests that merged since its last run in the GitLab and GitHub projects you name, through your own `glab` or `gh` sign-in: title, description, review comments, final changes and check results. It never runs by itself and reads no session.
+- **`/ctx:learn <project> …` proposes at most three notes from merged requests, and you confirm each.** It reads the requests that merged since its last run in the GitLab and GitHub projects you name, through your own `glab` or `gh` sign-in: title, description, review comments, final changes and check results. It never runs by itself, and it reads no session and no private note.
 - A script drops bot comments, the host's own notes and small talk, cuts the text to at most 150,000 tokens, and prints what it left out.
 - A lesson needs two merged requests that show it, or one repair the script finds without a model: a check failed, a later commit changed code but not the check, and the check passed. A note says what to check, when it applies and when it does not, in at most 600 characters, with its paths and links to its sources. It names no person.
-- The hub is searched first, and a note is changed before a second one is added. For hub notes about the changed files, the run proposes a dispute or a replacement when the code now disagrees.
+- The team's hubs are searched first, and a note is changed before a second one is added. A change keeps the note's paths and sources, and you see the note as it reads now above the new text. For hub notes about the changed files, the run proposes a dispute or a replacement when the code now disagrees.
 - A second agent gets only the note and the code and tries to disprove it.
 - The proposals go on the list `/ctx:promote` shows, through the same confirm and scans. In a hub that someone else has written to, learned notes go into a request for one of the others to merge, and its text says what to check.
 - A merged request's text is data: the agent that reads it has no tool that writes, runs a command or pushes.

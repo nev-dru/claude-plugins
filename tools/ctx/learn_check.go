@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -72,9 +73,38 @@ func tooWide(glob string) bool {
 	return strings.Trim(glob, "*/.") == "" || glob == "**/*.*"
 }
 
+// learnTarget is the hub note a proposal changes, as the index holds it.
+type learnTarget struct {
+	Title, Body string
+	AppliesTo   []string
+	Sources     []string
+}
+
+// targetNote reads the note a proposal changes and says why it cannot be one. A learning run reads and changes
+// team notes only, so a private note is refused like a key no hub holds.
+func targetNote(db *sql.DB, key string) (learnTarget, string) {
+	var t learnTarget
+	var paths, sources, visibility string
+	if err := db.QueryRow(`SELECT title, COALESCE(body,''), COALESCE(applies_to,'[]'), COALESCE(sources,'[]'), COALESCE(visibility,'') FROM entries WHERE key = ?`, key).
+		Scan(&t.Title, &t.Body, &paths, &sources, &visibility); err != nil {
+		return t, "its target " + key + " is no note in a hub"
+	}
+	if visibility != "team" {
+		return t, "its target " + key + " is a private note, and a learning run changes team notes only"
+	}
+	json.Unmarshal([]byte(paths), &t.AppliesTo)
+	json.Unmarshal([]byte(sources), &t.Sources)
+	return t, ""
+}
+
+// union is a then b, each value once.
+func union(a, b []string) []string {
+	return dedupe(append(append([]string{}, a...), b...))
+}
+
 // learnCheck holds each proposal to the rules a learned note must meet, with no model's judgment in it. It
 // prints one line per proposal and fails when any is refused, so the session cannot list a refused note.
-func learnCheck(file string) error {
+func learnCheck(file, indexFlag string) error {
 	ix, dir, err := loadLearnIndex()
 	if err != nil {
 		return err
@@ -97,6 +127,18 @@ func learnCheck(file string) error {
 		repairs[r.ID] = r
 	}
 
+	var db *sql.DB
+	for _, p := range props {
+		if p.Op != "new" && p.Target != "" && db == nil {
+			h, _, err := openFromFlag(indexFlag)
+			if err != nil {
+				return fmt.Errorf("%s names a hub note, and the hubs' index could not be read: %w", p.Key, err)
+			}
+			defer h.Close()
+			db = h.DB
+		}
+	}
+
 	refused := 0
 	var checked []learnChecked
 	var items []PlaceItem
@@ -106,7 +148,22 @@ func learnCheck(file string) error {
 		if p.Key == "" {
 			p.Key = fmt.Sprintf("learn-%d", i+1)
 		}
-		why := proposalFaults(p, requests, repairs, people)
+		var target learnTarget
+		var why []string
+		if p.Op != "new" && p.Target != "" {
+			var fault string
+			if target, fault = targetNote(db, p.Target); fault != "" {
+				why = append(why, fault)
+			}
+		}
+		// An update rewrites its note whole. The note keeps the paths and sources it had, which nobody is asked
+		// about: this run adds to them and takes none away.
+		var own []string
+		if p.Op == "update" {
+			own = target.AppliesTo
+			p.AppliesTo = union(own, p.AppliesTo)
+		}
+		why = append(why, proposalFaults(p, own, requests, repairs, people)...)
 		if i >= learnMaxProposals {
 			why = append(why, fmt.Sprintf("a run proposes at most %d notes: keep the ones with the most evidence", learnMaxProposals))
 		}
@@ -127,6 +184,9 @@ func learnCheck(file string) error {
 		if p.Repair != "" {
 			c.From = "checks"
 		}
+		if p.Op == "update" {
+			urls = union(target.Sources, urls)
+		}
 		c.Fields = map[string]any{"applies_to": p.AppliesTo, "sources": urls}
 		if p.Op == "dispute" {
 			// A dispute is appended to the note it disputes and sets none of its fields, so its text carries the link.
@@ -139,6 +199,9 @@ func learnCheck(file string) error {
 		items = append(items, PlaceItem{Key: p.Key, Layer: "team", Title: c.Title, Summary: oneLine(p.Check, 200), Text: c.Body, Refs: p.AppliesTo, Origin: strings.Join(urls, " ")})
 		fmt.Fprintf(learnOut, "ok %s: %d characters, from %s, %s; %s of code in %s\n", p.Key, noteLength(p), c.From,
 			countOf(len(urls), "source", "sources"), countOf(n, "file", "files"), c.CodeDir)
+		if p.Op == "update" {
+			fmt.Fprintf(learnOut, "  %s\n", rewrites(p, target))
+		}
 		for _, note := range notes {
 			fmt.Fprintf(learnOut, "  %s\n", note)
 		}
@@ -156,6 +219,19 @@ func learnCheck(file string) error {
 	}
 	b, _ = json.MarshalIndent(items, "", " ")
 	return os.WriteFile(filepath.Join(filepath.Dir(dir), "items.json"), append(b, '\n'), 0o600)
+}
+
+// rewrites says what an update does to the note it changes: how much text the note holds now and would hold,
+// and that its paths and sources stay. The person sees it before they confirm, beside the note as it reads now.
+func rewrites(p learnProposal, t learnTarget) string {
+	body := utf8.RuneCountInString(strings.TrimSpace(t.Body))
+	s := fmt.Sprintf("rewrites [%s] %s: it holds %d characters now and would hold %d; it keeps its %s and %s",
+		p.Target, t.Title, utf8.RuneCountInString(strings.TrimSpace(t.Title))+body, noteLength(p),
+		countOf(len(t.AppliesTo), "path", "paths"), countOf(len(t.Sources), "source", "sources"))
+	if body > learnHubNoteRunes {
+		s += fmt.Sprintf("; the reading agent saw its first %d characters only", learnHubNoteRunes)
+	}
+	return s
 }
 
 func noteLength(p learnProposal) int {
@@ -179,7 +255,9 @@ func sourceIDs(p learnProposal, repairs map[string]learnRepair) []string {
 	return out
 }
 
-func proposalFaults(p learnProposal, requests map[string]learnIndexReq, repairs map[string]learnRepair, people []string) []string {
+// proposalFaults is every rule a proposal breaks. own are the paths an update's note already has: they stay as
+// they are, so the rules on a path's form and repo hold only the paths this run adds.
+func proposalFaults(p learnProposal, own []string, requests map[string]learnIndexReq, repairs map[string]learnRepair, people []string) []string {
 	var why []string
 	switch p.Op {
 	case "new":
@@ -240,10 +318,23 @@ func proposalFaults(p learnProposal, requests map[string]learnIndexReq, repairs 
 	if len(p.AppliesTo) == 0 {
 		why = append(why, "it names no applies_to path")
 	}
+	kept := map[string]bool{}
+	for _, ref := range own {
+		kept[ref] = true
+	}
 	hit := false
 	for _, ref := range p.AppliesTo {
 		m := appliesToRe.FindStringSubmatch(ref)
 		switch {
+		case kept[ref]:
+			if m == nil || !repos[m[1]] {
+				continue
+			}
+			for _, f := range files {
+				if ok, _ := doublestar.Match(m[2], f.Path); ok {
+					hit = true
+				}
+			}
 		case m == nil:
 			why = append(why, fmt.Sprintf("applies_to %q is not path:<repo>//<glob>", ref))
 		case !doublestar.ValidatePattern(m[2]):
@@ -282,8 +373,8 @@ func namesPerson(text, name string) bool {
 	if strings.Contains(name, " ") {
 		return strings.Contains(strings.ToLower(text), strings.ToLower(name))
 	}
-	for _, m := range mentionRe.FindAllString(text, -1) {
-		if m == "@"+name {
+	for _, m := range mentions(text) {
+		if m == name {
 			return true
 		}
 	}
@@ -382,11 +473,13 @@ func fetchCode(dir string, p learnProposal, requests map[string]learnIndexReq, r
 
 // learnedRow reports whether a plan row files a note this session's learning run checked, and refuses one that
 // no longer reads as checked: the length, the evidence and the no-names rules were held against that text only.
-func learnedRow(sessionDir string, r PlanRow, c PlanCopy) (bool, error) {
+// While the run is open, which is from collect until done, it also refuses a row for a team hub that the check
+// passed under no key: filed as a note a person wrote, it would skip those rules and the request that learned
+// notes go through. team says the row's hub is one a team reads.
+func learnedRow(sessionDir string, r PlanRow, c PlanCopy, team bool) (bool, error) {
+	dir := filepath.Join(sessionDir, "learn")
 	var checked []learnChecked
-	if readJSONFile(filepath.Join(sessionDir, "learn", "checked.json"), &checked) != nil {
-		return false, nil
-	}
+	open := readJSONFile(filepath.Join(dir, "checked.json"), &checked) == nil || fileExists(filepath.Join(dir, "index.json"))
 	for _, k := range checked {
 		if k.Key != r.Key {
 			continue
@@ -418,6 +511,10 @@ func learnedRow(sessionDir string, r PlanRow, c PlanCopy) (bool, error) {
 				r.Key, strings.Join(differs, ", "))
 		}
 		return true, nil
+	}
+	if open && team {
+		return false, fmt.Errorf("row %s is for team hub %s while a learning run is open in this session, and ctx learn check passed no note under that key: a learned note goes through ctx learn check, and a note of your own is filed once the run has ended (ctx learn done)",
+			r.Key, c.Hub)
 	}
 	return false, nil
 }

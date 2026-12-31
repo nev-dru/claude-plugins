@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -30,6 +31,8 @@ const (
 	learnFirstRunDays = 30
 	// learnMaxRequests is the most merged requests one run reads from one project; the rest wait for the next run.
 	learnMaxRequests = 40
+	// learnHubNoteRunes is how much of one hub note's text the reading agent is handed.
+	learnHubNoteRunes = 1500
 )
 
 // learnTokens is an upper estimate of s in model tokens: three bytes a token, where code and prose run nearer
@@ -257,7 +260,7 @@ func learnCommand(args []string, indexFlag string) error {
 		if len(args) > 1 {
 			file = args[1]
 		}
-		return learnCheck(file)
+		return learnCheck(file, indexFlag)
 	case "projects":
 		return learnProjects()
 	case "notes":
@@ -594,9 +597,10 @@ the target. When a merged request shows that one is wrong, propose a dispute or 
 target.
 `
 
-// learnNotes finds the hub's notes about the files the collected requests changed. It prints one line for each
-// and writes their text beside the requests, inside the same token limit, so the reading agent can hold them
-// against what merged: a note is changed before one is added, and one the code contradicts is disputed.
+// learnNotes finds the team hubs' notes about the files the collected requests changed. It prints one line for
+// each and writes their text beside the requests, inside the same token limit, so the reading agent can hold
+// them against what merged: a note is changed before one is added, and one the code contradicts is disputed.
+// A private note is never read: what the reading agent is handed can come back in a note the team sees.
 func learnNotes(indexFlag string) error {
 	ix, dir, err := loadLearnIndex()
 	if err != nil {
@@ -607,7 +611,12 @@ func learnNotes(indexFlag string) error {
 		return err
 	}
 	defer h.Close()
-	rows, err := h.DB.Query(`SELECT key, title, COALESCE(applies_to,'[]'), COALESCE(body,'') FROM entries WHERE status='active' AND hidden='' ORDER BY title`)
+	flags, err := teamHubFlags(h.DB)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(learnOut, "search team hubs only:"+flags)
+	rows, err := h.DB.Query(`SELECT key, title, COALESCE(applies_to,'[]'), COALESCE(body,'') FROM entries WHERE status='active' AND hidden='' AND visibility='team' ORDER BY title`)
 	if err != nil {
 		return err
 	}
@@ -631,7 +640,7 @@ func learnNotes(indexFlag string) error {
 		if len(in) == 0 {
 			continue
 		}
-		body, _ = cutRunes(strings.TrimSpace(body), 1500)
+		body, _ = cutRunes(strings.TrimSpace(body), learnHubNoteRunes)
 		part := fmt.Sprintf("\n## [%s] %s\n\napplies to: %s\nfiles changed in: %s\n\n%s\n", key, title, strings.Join(refs, ", "), strings.Join(in, ", "), body)
 		if n >= 12 || used+learnTokens(part) > ix.Limit {
 			more++
@@ -651,6 +660,28 @@ func learnNotes(indexFlag string) error {
 	}
 	fmt.Fprintf(learnOut, "bundle with these notes: about %d of %d tokens\n", used, ix.Limit)
 	return os.WriteFile(file, []byte(text), 0o600)
+}
+
+// teamHubFlags is the --hub flag of each hub a team reads, for the session's own searches: it looks for a note
+// that already holds a lesson, and a search without them would read private notes too.
+func teamHubFlags(db *sql.DB) (string, error) {
+	rows, err := db.Query(`SELECT name FROM hubs WHERE visibility='team' ORDER BY name`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	flags := ""
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return "", err
+		}
+		flags += " --hub " + name
+	}
+	if flags == "" {
+		flags = " none is set up"
+	}
+	return flags, rows.Err()
 }
 
 // noteAbout reports whether one of a note's path: refs names a file the request changed, in the request's repo.

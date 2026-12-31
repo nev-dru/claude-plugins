@@ -214,10 +214,11 @@ func (a *applier) row(r PlanRow) (rowPlan, error) {
 			r.Key, len(r.Copies), strings.Join(named, ", "))
 	}
 	c := r.Copies[0]
-	if _, ok := a.byName[c.Hub]; !ok {
+	h, ok := a.byName[c.Hub]
+	if !ok {
 		return p, fmt.Errorf("no hub named %s", c.Hub)
 	}
-	learned, err := learnedRow(a.env.PendingDir, r, c)
+	learned, err := learnedRow(a.env.PendingDir, r, c, h.Visibility == "team")
 	if err != nil {
 		return p, err
 	}

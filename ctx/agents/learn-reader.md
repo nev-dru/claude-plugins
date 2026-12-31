@@ -43,7 +43,7 @@ One request with one comment is not enough, however good the comment is. A style
 - `sources`: the `M<n>` of each request that shows it. `repair`: the `R<n>` it rests on, when it rests on one.
 - Name no person: no name, no sign-in name, no "@", no "a reviewer said".
 - `op` is `new`, unless `HUB-NOTES.md` holds a note about the same thing:
-  - `update`, with `target` its key, when the lesson belongs in that note. Your `title`, `check`, `applies` and `not` are then the whole note as it should read afterwards: keep what still holds.
+  - `update`, with `target` its key, when the lesson belongs in that note. Your `title`, `check`, `applies` and `not` are then the whole note as it should read afterwards: keep what still holds. Give in `applies_to` only the paths this lesson adds: the note keeps its own.
   - `dispute`, with `target` its key, when a merged request shows the note is wrong. Give only `key`, `op`, `target`, `check` (one or two sentences on what the code shows now), `applies_to` and `sources`. One request is enough for a dispute.
   - `supersede`, with `target` its key, when you can also say what is right now: a whole new note that replaces it.
 

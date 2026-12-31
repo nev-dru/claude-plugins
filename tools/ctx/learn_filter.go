@@ -17,7 +17,10 @@ People are named by role only. One file per request:
 `
 
 var (
-	mentionRe = regexp.MustCompile(`@[A-Za-z0-9][A-Za-z0-9._-]*(\[bot\])?`)
+	// A mention starts a word and ends on a letter or digit, as the hosts read one: the @ inside package@latest,
+	// actions/checkout@v4 or an address names no person, and the full stop after a mention is not part of the name.
+	// The first group is the character before the @, which every replacement puts back.
+	mentionRe = regexp.MustCompile(`(^|[^A-Za-z0-9_])@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[bot\])?)`)
 	// A comment is small talk when it is short and opens with one of these and says nothing about code.
 	smallTalkRe = regexp.MustCompile(`(?i)^(lgtm|sgtm|looks (good|great|fine)|ship it|thanks?( you)?|thx|ty|nice|great|awesome|good (catch|point|call)|done|fixed|ack|ok(ay)?|sure|yep|yes|no problem|np|\+1|approved?|will do|agreed?|same|cool|perfect|ping|bump|merging|rebased?)\b`)
 	codeLikeRe  = regexp.MustCompile("`|[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+|[A-Za-z_][A-Za-z0-9_]*\\(|\\.[a-z]{1,5}\\b|\\d")
@@ -67,8 +70,8 @@ func requestPeople(r *learnRequest) []string {
 		add(n)
 	}
 	for _, text := range append([]string{r.Description, r.Title}, commentBodies(r.Comments)...) {
-		for _, m := range mentionRe.FindAllString(text, -1) {
-			add(strings.TrimPrefix(m, "@"))
+		for _, name := range mentions(text) {
+			add(name)
 		}
 	}
 	out := make([]string, 0, len(set))
@@ -76,6 +79,15 @@ func requestPeople(r *learnRequest) []string {
 		out = append(out, n)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// mentions are the names a text mentions, each without its @.
+func mentions(text string) []string {
+	var out []string
+	for _, m := range mentionRe.FindAllStringSubmatch(text, -1) {
+		out = append(out, m[2])
+	}
 	return out
 }
 
@@ -103,7 +115,7 @@ func scrubber(people []string) func(string) string {
 		nameRe = regexp.MustCompile(`(?i)` + strings.Join(full, "|"))
 	}
 	return func(s string) string {
-		s = mentionRe.ReplaceAllString(s, "@someone")
+		s = mentionRe.ReplaceAllString(s, "${1}@someone")
 		if nameRe != nil {
 			s = nameRe.ReplaceAllString(s, "someone")
 		}

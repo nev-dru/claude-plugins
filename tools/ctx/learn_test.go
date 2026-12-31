@@ -18,10 +18,18 @@ import (
 const learnEvals = "../../ctx/evals/learn"
 
 type learnFx struct {
-	t    *testing.T
-	home string
-	out  *bytes.Buffer
-	log  string
+	t     *testing.T
+	home  string
+	out   *bytes.Buffer
+	log   string
+	index string // the hubs' index the check reads a target note from; none when a test proposes no change to one
+}
+
+// teamHub is a hub a team reads, as a hub added by its git address is.
+func teamHub(name string, notes ...Note) hubState {
+	h := privateHub(name, notes...)
+	h.Hub.Visibility = "team"
+	return h
 }
 
 // learnWorld puts the stand-in programs first on the PATH and gives ctx a scratch home and a fixed clock.
@@ -122,7 +130,7 @@ func (fx *learnFx) propose(props ...learnProposal) (string, error) {
 		fx.t.Fatal(err)
 	}
 	fx.out.Reset()
-	err := learnCommand([]string{"check"}, "")
+	err := learnCommand([]string{"check"}, fx.index)
 	return fx.out.String(), err
 }
 
@@ -329,6 +337,50 @@ func TestLearnCollectNamesNoPerson(t *testing.T) {
 	}
 }
 
+// Point 3, name no person, and nothing else: an @ is a mention only where it starts a word, as the hosts read
+// one. The @ in a pinned package, a pinned action, an address or a git remote names nobody, so the word after it
+// is neither hidden from the reading agent nor taken for a person when a note holds it.
+func TestLearnTakesAnAtSignForAMentionOnlyWhereItStartsAWord(t *testing.T) {
+	r := learnRequest{Title: "Pin the tools the build fetches", Author: "carol",
+		Description: "Thanks @bram. (@ines-v found it.)",
+		Comments: []learnComment{{Who: "ines-v", Body: "`npm install left-pad@latest` broke the build twice, so pin it. The workflow has `uses: actions/checkout@v4`, " +
+			"the report goes to ops@harbor.example.test and the remote is git@gitlab.example.test:harbor/saltmarsh.git."}}}
+	people := requestPeople(&r)
+	if got := strings.Join(people, " "); got != "bram carol ines-v" {
+		t.Errorf("the people of this request are %q", got)
+	}
+	text, _ := renderRequest("M1", r, nil, 4000)
+	for _, want := range []string{"Thanks @someone. (@someone found it.)", "left-pad@latest", "actions/checkout@v4", "ops@harbor.example.test", "git@gitlab.example.test:harbor/saltmarsh.git"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the reading agent's copy lacks %q:\n%s", want, text)
+		}
+	}
+	note := "Pin left-pad to a version, never to latest, and keep actions/checkout at v4."
+	for _, name := range people {
+		if namesPerson(note, name) {
+			t.Errorf("a note that names nobody is said to name %q", name)
+		}
+	}
+	if !namesPerson("Ask @bram. Then push.", "bram") {
+		t.Error("a mention that ends a sentence is not found in a note")
+	}
+}
+
+// Point 3, name no person: a full name written out in a comment is hidden from the reading agent like a mention,
+// and found in a note that holds it.
+func TestLearnHidesAFullNameWrittenInAComment(t *testing.T) {
+	r := learnRequest{Title: "Round fares once", Author: "carol", Comments: []learnComment{
+		{Who: "ines-v", Name: "Ines Varga", Body: "The audit found fares rounded twice in saltmarsh/fares.py."},
+		{Who: "carol", Body: "Ines Varga saw the same rounding on the kiosk build, so this fixes both."}}}
+	text, _ := renderRequest("M1", r, nil, 4000)
+	if strings.Contains(text, "Varga") || !strings.Contains(text, "- author: someone saw the same rounding on the kiosk build, so this fixes both.") {
+		t.Errorf("the reading agent's copy reads:\n%s", text)
+	}
+	if !namesPerson("Round once, as Ines Varga asked.", "Ines Varga") {
+		t.Error("a full name is not found in a note")
+	}
+}
+
 // Point 3: the script finds a repair with no model, on both hosts, and passes over a flaky check and a pass
 // that came with an edited test.
 func TestLearnCollectFindsRepairsOnBothHosts(t *testing.T) {
@@ -428,6 +480,13 @@ var (
 		Not: "You reword one language's text.", AppliesTo: []string{"path:saltmarsh//saltmarsh/messages/*.json"}, Sources: []string{"M3", "M8"}}
 )
 
+// The team's note about fares, written before saltmarsh !47 moved them to whole cents, and a note about the
+// same file that one person keeps for themselves.
+var (
+	floatsNote  = Note{ID: "fares-are-floats", Kind: "note", Title: "Fares are floats", AppliesTo: []string{"path:saltmarsh//saltmarsh/fares.py"}, Body: "Fares are decimal euros."}
+	scratchNote = Note{ID: "fares-scratch", Kind: "note", Title: "Fares scratch", AppliesTo: []string{"path:saltmarsh//saltmarsh/fares.py"}, Body: "Ask about the rounding before the audit."}
+)
+
 // saltmarsh !47 moved fares to whole cents; a hub note that still says decimal euros is disputed with it.
 var faresDispute = learnProposal{Key: "learn-fares", Op: "dispute", Target: "orbit/fares-are-floats",
 	Check: "saltmarsh/fares.py holds every fare in whole cents; the note says decimal euros.", AppliesTo: []string{"path:saltmarsh//saltmarsh/fares.py"}, Sources: []string{"M4"}}
@@ -443,6 +502,7 @@ func with(p learnProposal, change func(*learnProposal)) learnProposal {
 func TestLearnCheckRefusesWhatALearnedNoteMayNotBe(t *testing.T) {
 	fx := learnWorld(t, "")
 	fx.collected()
+	fx.index, _ = buildFixture(t, teamHub("orbit", floatsNote), privateHub("mine", scratchNote))
 	long := strings.Repeat("Run the catalog check before every push. ", 14) // 574 characters, over 600 with the rest
 	cases := []struct {
 		name string
@@ -461,6 +521,8 @@ func TestLearnCheckRefusesWhatALearnedNoteMayNotBe(t *testing.T) {
 		{"a reviewer's sign-in name", with(catalogNote, func(p *learnProposal) { p.Applies = "bram asks for it on notice changes." }), "it names a person: bram"},
 		{"a reviewer's full name", with(catalogNote, func(p *learnProposal) { p.Not = "Ines Varga says otherwise." }), "it names a person: Ines Varga"},
 		{"an update with no note to update", with(catalogNote, func(p *learnProposal) { p.Op = "update" }), "update needs target, the hub note's key"},
+		{"a note no hub holds", with(faresDispute, func(p *learnProposal) { p.Target = "orbit/fares-are-cents" }), "its target orbit/fares-are-cents is no note in a hub"},
+		{"a private note", with(faresDispute, func(p *learnProposal) { p.Target = "mine/fares-scratch" }), "its target mine/fares-scratch is a private note, and a learning run changes team notes only"},
 		{"a dispute with no merged request", with(faresDispute, func(p *learnProposal) { p.Sources = nil }), "a dispute names the merged request whose code disagrees"},
 		{"a key a session review could use", with(catalogNote, func(p *learnProposal) { p.Key = "2" }), "its key must be learn- and a few lower-case words"},
 	}
@@ -484,6 +546,7 @@ func TestLearnCheckRefusesWhatALearnedNoteMayNotBe(t *testing.T) {
 func TestLearnCheckPassesANoteWithItsPathsAndSources(t *testing.T) {
 	fx := learnWorld(t, "")
 	fx.collected()
+	fx.index, _ = buildFixture(t, teamHub("orbit", floatsNote))
 	out, err := fx.propose(schemaNote, catalogNote)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -533,6 +596,38 @@ func TestLearnCheckPassesANoteWithItsPathsAndSources(t *testing.T) {
 	}
 }
 
+// The team's note about the notice catalogs as a teammate wrote it: long, about two projects, with a source.
+var catalogsHubNote = Note{ID: "notice-catalogs", Kind: "note", Title: "Notice catalogs",
+	AppliesTo: []string{"path:saltmarsh//saltmarsh/messages/*.json", "path:kiosk//theme/strings/*.json"},
+	Sources:   []string{"https://gitlab.example.test/harbor/saltmarsh/-/merge_requests/12"},
+	Body:      strings.Repeat("Every notice has the same keys in English, French and German. ", 26)}
+
+// Point 5, change a note before adding one, without taking from it unseen: an update rewrites its note from at
+// most 600 characters. The check says how much text the note holds now and would hold, and the note keeps the
+// paths and the sources it had, also a path in a project this run did not read.
+func TestLearnCheckSaysWhatAnUpdateDoesToItsNote(t *testing.T) {
+	fx := learnWorld(t, "")
+	fx.collected()
+	fx.index, _ = buildFixture(t, teamHub("orbit", catalogsHubNote))
+	out, err := fx.propose(with(catalogNote, func(p *learnProposal) { p.Op, p.Target = "update", "orbit/notice-catalogs" }))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	// The note's text is 26 sentences of 62 characters less the last space, 1611, and its title 15. The update
+	// is the 253 characters of the catalogs note.
+	if want := "  rewrites [orbit/notice-catalogs] Notice catalogs: it holds 1626 characters now and would hold 253; it keeps its 2 paths and 1 source; the reading agent saw its first 1500 characters only\n"; !strings.Contains(out, want) {
+		t.Errorf("the check does not say what the update does to its note:\n%s", out)
+	}
+	var checked []learnChecked
+	if err := readJSONFile(filepath.Join(fx.dir(), "checked.json"), &checked); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(checked[0].Fields)
+	if string(b) != `{"applies_to":["path:saltmarsh//saltmarsh/messages/*.json","path:kiosk//theme/strings/*.json"],"sources":["https://gitlab.example.test/harbor/saltmarsh/-/merge_requests/12","https://gitlab.example.test/harbor/saltmarsh/-/merge_requests/44","https://gitlab.example.test/harbor/saltmarsh/-/merge_requests/52"]}` {
+		t.Errorf("the updated note would hold the fields %s", b)
+	}
+}
+
 // Points 4 and 8: what reaches the hub is the note the check passed, word for word, and its commit is marked
 // as learned, which is what makes its request list the three things to check.
 func TestApplyHoldsALearnedRowToTheNoteTheCheckPassed(t *testing.T) {
@@ -541,7 +636,6 @@ func TestApplyHoldsALearnedRowToTheNoteTheCheckPassed(t *testing.T) {
 	fields := map[string]any{"applies_to": []any{"path:saltmarsh//saltmarsh/messages/*.json"},
 		"sources": []any{"https://gitlab.example.test/harbor/saltmarsh/-/merge_requests/44", "https://gitlab.example.test/harbor/saltmarsh/-/merge_requests/52"}}
 	checked, _ := json.Marshal([]learnChecked{{Key: "learn-catalogs", Op: "new", Title: "Change every notice catalog together", Body: body, Fields: fields}})
-	writeFile(t, filepath.Join(fx.env.PendingDir, "learn", "checked.json"), string(checked))
 	row := func(change func(*PlanCopy)) PlanRow {
 		c := PlanCopy{Hub: "orbit", Kind: "decision", Title: "Change every notice catalog together", Body: body,
 			Fields: map[string]any{"status": "active", "applies_to": fields["applies_to"], "sources": fields["sources"]}}
@@ -551,6 +645,27 @@ func TestApplyHoldsALearnedRowToTheNoteTheCheckPassed(t *testing.T) {
 	trailers := func() string {
 		b, _ := os.ReadFile(filepath.Join(fx.env.PendingDir, "orbit.trailers"))
 		return string(b)
+	}
+	own := func(key, title string) PlanRow {
+		return PlanRow{Key: key, Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy(title, "Full jitter, capped at 90 s.")}}
+	}
+
+	res := fx.apply(t, own("3", "Retry budget is 7 attempts"))
+	if len(res.Refused) != 0 || strings.Contains(trailers(), learnedTrailer) {
+		t.Fatalf("with no learning run open, a row a person wrote: %+v, trailers %q", res, trailers())
+	}
+
+	// A learning run is open from collect on. Whatever the session files for a team hub then is a note the check
+	// passed: under another key it would reach the hub as a note a person wrote, by none of the rules.
+	writeFile(t, filepath.Join(fx.env.PendingDir, "learn", "index.json"), "{}")
+	res = fx.apply(t, own("4", "Retry budget is 9 attempts"))
+	if len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "row 4 is for team hub orbit while a learning run is open in this session, and ctx learn check passed no note under that key") || len(res.Written) != 0 {
+		t.Fatalf("before any note was checked, a row for the team hub: %+v", res)
+	}
+	writeFile(t, filepath.Join(fx.env.PendingDir, "learn", "checked.json"), string(checked))
+	res = fx.apply(t, own("catalogs", "Change every notice catalog together"))
+	if len(res.Refused) != 1 || !strings.Contains(res.Refused[0].Reason, "ctx learn check passed no note under that key") || len(res.Written) != 0 {
+		t.Fatalf("a row under a key the check did not pass: %+v", res)
 	}
 
 	for what, change := range map[string]func(*PlanCopy){
@@ -566,14 +681,10 @@ func TestApplyHoldsALearnedRowToTheNoteTheCheckPassed(t *testing.T) {
 			t.Errorf("a learned row with another %s: %+v", what, res)
 		}
 	}
-	if got := trailers(); got != "" {
+	if got := trailers(); strings.Contains(got, learnedTrailer) {
 		t.Fatalf("a refused row left the trailer %q", got)
 	}
 
-	res := fx.apply(t, PlanRow{Key: "3", Op: "new", Picked: true, Copies: []PlanCopy{orbitCopy("Retry budget is 7 attempts", "Full jitter, capped at 90 s.")}})
-	if len(res.Refused) != 0 || strings.Contains(trailers(), learnedTrailer) {
-		t.Fatalf("a row a person wrote was marked as learned: %+v %q", res, trailers())
-	}
 	res = fx.apply(t, row(func(*PlanCopy) {}))
 	if len(res.Refused) != 0 || !strings.Contains(trailers(), "Learned-From: merged requests\n") {
 		t.Fatalf("the checked row: %+v, trailers %q", res, trailers())
@@ -624,11 +735,10 @@ func TestLearnCheckFetchesOnlyCodeForTheSecondAgent(t *testing.T) {
 	}
 }
 
-// Points 5 and 7: the hub's notes about the files the requests changed are handed to the reading agent, so a
-// note is changed before one is added and one the code contradicts is disputed.
+// Points 5 and 7: the team hub's notes about the files the requests changed are handed to the reading agent, so
+// a note is changed before one is added and one the code contradicts is disputed.
 func TestLearnNotesHandsOverHubNotesAboutChangedFiles(t *testing.T) {
-	hub := privateHub("orbit",
-		Note{ID: "fares-are-floats", Kind: "note", Title: "Fares are floats", AppliesTo: []string{"path:saltmarsh//saltmarsh/fares.py"}, Body: "Fares are decimal euros."},
+	hub := teamHub("orbit", floatsNote,
 		Note{ID: "kiosk-colours", Kind: "note", Title: "Kiosk colours", AppliesTo: []string{"path:pierside//kiosk/theme/**"}, Body: "Use the harbour palette."},
 		Note{ID: "tidewater-fares", Kind: "note", Title: "Fares of another project", AppliesTo: []string{"path:tidewater//saltmarsh/fares.py"}, Body: "Fares are in pence."})
 	index, _ := buildFixture(t, hub)
@@ -652,6 +762,29 @@ func TestLearnNotesHandsOverHubNotesAboutChangedFiles(t *testing.T) {
 	}
 	if strings.Contains(handed, "harbour palette") || strings.Contains(handed, "pence") {
 		t.Errorf("a note about no changed file was handed over:\n%s", handed)
+	}
+}
+
+// The approved plan's words, "It reads no sessions and no private notes": a note in a private hub is not handed
+// to the reading agent, also when it is about a file the requests changed.
+func TestLearnNotesReadsNoPrivateNote(t *testing.T) {
+	index, _ := buildFixture(t, teamHub("orbit", floatsNote), privateHub("mine", scratchNote))
+	fx := learnWorld(t, "")
+	fx.collected()
+	fx.out.Reset()
+	if err := learnCommand([]string{"notes"}, index); err != nil {
+		t.Fatal(err)
+	}
+	out, handed := fx.out.String(), fx.bundle()["HUB-NOTES"]
+	if !strings.Contains(out, "[orbit/fares-are-floats] Fares are floats  (files changed in M4)\n") || !strings.Contains(handed, "Fares are decimal euros.") {
+		t.Fatalf("the team's note about the same file was not handed over:\n%s\n%s", out, handed)
+	}
+	if strings.Contains(out, "Fares scratch") || strings.Contains(handed, "fares-scratch") || strings.Contains(handed, "rounding before the audit") {
+		t.Errorf("a private note was read:\n%s\n%s", out, handed)
+	}
+	// The session looks for a note that already holds a lesson with these flags: the fixture's two team hubs.
+	if !strings.Contains(out, "search team hubs only: --hub orbit --hub team\n") {
+		t.Errorf("the session's own searches are not kept to the team's hubs:\n%s", out)
 	}
 }
 
@@ -727,6 +860,8 @@ func TestLearnCollectReadsAPipelineThatRanInAFork(t *testing.T) {
 	}
 }
 
+// Point 1, the person names code projects: by host and path, by a web address, by a clone address, or with the
+// kind in front where the host's name does not say which of the two it is. What names no project is refused.
 func TestParseProject(t *testing.T) {
 	for in, want := range map[string]learnProject{
 		"gitlab.example.test/harbor/saltmarsh":                                {"gitlab", "gitlab.example.test", "harbor/saltmarsh"},
@@ -738,7 +873,7 @@ func TestParseProject(t *testing.T) {
 			t.Errorf("parseProject(%q) = %+v, %v; want %+v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"saltmarsh", "code.example.test/harbor/saltmarsh", "github.com/harbor"} {
+	for _, in := range []string{"saltmarsh", "code.example.test/harbor/saltmarsh", "github.com/harbor", "gitlab.example.test/saltmarsh"} {
 		if got, err := parseProject(in); err == nil {
 			t.Errorf("parseProject(%q) = %+v, want a refusal", in, got)
 		}
@@ -796,9 +931,13 @@ func TestLearnedNotesGoByRequestWhenOthersWriteToTheHub(t *testing.T) {
 		}
 		return strings.TrimSpace(out.String())
 	}
+	// gitOrigin's first commit carries the test identity, which is not Carol's: someone else has written here.
+	// The hub's newest commit is Carol's own, as it is the day after she shared a note.
+	writeAndCommitAs(t, work, "Carol Reyes", "carol.reyes@example.com", "promote: Kiosk colours", map[string]string{"notes/kiosk.md": "---\ntitle: Kiosk colours\n---\n"})
+	gitIn(t, work, "push", "-q", "origin", "HEAD:main")
+	gitIn(t, work, "fetch", "-q", "origin")
 	writeAndCommitAs(t, work, "Carol Reyes", "carol.reyes@example.com", "learn: Change every notice catalog together\n\n"+learnedTrailer,
 		map[string]string{"notes/catalogs.md": "---\ntitle: Change every notice catalog together\n---\n"})
-	// gitOrigin's first commit carries the test identity, which is not Carol's: someone else has written here.
 	if got := rule(); got != "request" {
 		t.Fatalf("learned notes for a hub someone else wrote to: rule %q, want request", got)
 	}
