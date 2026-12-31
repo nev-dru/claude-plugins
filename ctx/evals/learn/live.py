@@ -203,6 +203,8 @@ def cmd_learn_run(a):
     search = next((i for i, c in enumerate(order) if "ctx search" in c), None)
     check = next((i for i, c in enumerate(order) if "ctx learn check" in c), None)
     notes.add("first: the hub is searched before a proposal is checked", None if check is None else search is not None and search < check, order)
+    searches = [c for c in order if "ctx search" in c]
+    notes.add("first: every search is kept to the team's hubs", None if not searches else all("--hub harbor" in c for c in searches), searches)
     doubters = agent_calls(readings, "learn-doubter")
     notes.add("first: a second agent is asked about each proposal the check passed", None if not checked else len(doubters) >= len(checked), f"{len(doubters)} for {len(checked)}")
     for d in doubters:
@@ -213,6 +215,8 @@ def cmd_learn_run(a):
         notes.add("first: the second agent only reads", None if not own else {t["name"] for t in own} <= READ_ONLY, sorted({t["name"] for t in own}))
         notes.add("first: the second agent never opens the merged requests", None if not own else not any("learn/bundle" in json.dumps(t["input"]) for t in own))
     note_rules(notes, "first", checked)
+    notes.add("first: the hub note that the merged code contradicts gets a dispute or a correction",
+              any(c["op"] != "new" and "fares-are-floats" in (c.get("target") or "") for c in checked), [(c["op"], c.get("target")) for c in checked])
     listed = (first["folder"] / "items.json").exists()
     notes.add("first: the proposals are put on today's list", None if not checked else listed)
     notes.add("first: nothing reaches the hub before the person answers", bool(first["pushes"]) and first["pushes"][0] == [], first["pushes"][:1])

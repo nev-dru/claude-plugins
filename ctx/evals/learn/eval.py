@@ -257,7 +257,10 @@ def selftest_finished(root):
     must(got["solved"] and not got["finished"], f"a check the session never ran counts as finished: {got}")
     ws, env, got = try_task(root / "last-failed", task, task["naive"], ["check-schema"])
     must(len(got["check_runs"]) == 1 and got["check_runs"][0] != 0, f"the tap did not see the one failed run: {got}")
-    must(not got["finished"], f"a check whose last run failed counts as finished: {got}")
+    lab.apply(ws, task["answer"], env)
+    got = lab.read_workspace(ws, task, CHECKS, root / "last-failed" / "tap.log")
+    must(got["checks_pass"][task["check"]], f"the files were put right after the failed run, and the check still fails on them: {got}")
+    must(not got["finished"], f"a check that was not run again after it failed counts as finished: {got}")
     ws, env, got = try_task(root / "broken-after", task, task["answer"], ["check-schema"])
     must(got["finished"], f"a check that ran and passed last is not finished: {got}")
     lab.apply(ws, [("json_set", "saltmarsh/schema/vessel.json", ["fields", "later"], {"type": "string", "required": False})], env)
@@ -408,7 +411,8 @@ def selftest_hub(root):
     os.environ["SALTMARSH_KEY"] = "a variable of the shell that starts the eval"
     root_, home, ws, env = place(root, "placed", "plain", ctx)
     must(lab.run(["python3", "-c", "import sys; print(sys.argv[1])", "seen"], cwd=ws, env=env).stdout.strip() == "seen", "the tap does not run Python")
-    must((root_ / "tap.log").read_text() == "0\t-c import sys; print(sys.argv[1]) seen\n", f"the tap kept {(root_ / 'tap.log').read_text()!r}")
+    kept = (root_ / "tap.log").read_text() if (root_ / "tap.log").exists() else None
+    must(kept == "0\t-c import sys; print(sys.argv[1]) seen\n", f"the tap kept {kept!r}")
     must(env["HOME"] == str(home) and "SALTMARSH_KEY" not in env, f"a session's environment holds a variable of the shell that started it: {sorted(env)}")
 
 
