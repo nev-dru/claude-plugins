@@ -18,6 +18,7 @@ from explain_this.arealesson import AreaError, find_area
 from explain_this.changemap.lessons import area_key
 from explain_this.changemap.model import Area, ChangeMap
 from explain_this.cli import main
+from explain_this.llm import Ask
 from explain_this.paths import project_id
 from explain_this.pipeline.concepts import change_units
 from tests.area_fakes import (
@@ -26,10 +27,11 @@ from tests.area_fakes import (
     learn,
     lesson_data,
     lesson_folder,
+    lesson_route,
     two_areas,
 )
 from tests.map_fakes import map_shop, page_data, page_folder, settings
-from tests.model_fakes import CALL_USD
+from tests.model_fakes import CALL_USD, answered_by
 from tests.pipeline_fakes import CALL_TOTAL, RAISE
 
 PRICE = re.compile(
@@ -118,6 +120,39 @@ def test_after_a_stop_at_the_limit_the_price_is_what_is_left(
     assert [a.stage for a in asks] == ["concept_map", "write_step", "review", "novice"]
     learn(repo, conn, "a1")
     assert price(capsys)[0] == 5
+
+
+def test_a_lesson_never_makes_more_calls_than_its_price_named(
+    tmp_path: Path, _explain_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The five calls of the ending are named, and three more if answers fail their checks. This glossary
+    cites no code, so its review is not asked for; each of the other four is unreadable twice before it is
+    right, which takes twelve. Trying again goes on from there, each time within the calls it names, until
+    the lesson is made."""
+    repo, conn = two_areas(tmp_path)
+    settings(_explain_home, f"[pipeline]\nmax_cost_usd = {4 * CALL_USD}\nconcurrency = 1\n")
+    learn(repo, conn, "a1", "--yes")
+    settings(_explain_home, "[pipeline]\nconcurrency = 1\n")
+    capsys.readouterr()
+    answer = lesson_route(conn)
+
+    def third_time_right(ask: Ask) -> str:
+        return answer(ask) if "(attempt 2 of 3)" in ask.user else "{}"
+
+    made: list[tuple[int, int]] = []  # calls made, and the most named
+    code = 1
+    while code and len(made) < 5:
+        with answered_by(third_time_right) as asks:
+            code = main(
+                ["run", "--repo", str(repo), "--no-open", "--map-slug", "shop", "--area", "a1", "--yes"]
+            )
+        out, err = capsys.readouterr()
+        named = PRICE.search(out)
+        assert named is not None
+        made.append((len(asks), int(named[1]) + int(named[2])))
+        assert code == 0 or f"stopped at the most model calls it was shown to take, {made[-1][1]}" in err
+    assert code == 0 and made[0] == (8, 8)
+    assert sum(calls for calls, _ in made) == 12 and all(calls <= most for calls, most in made)
 
 
 def test_a_second_run_costs_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

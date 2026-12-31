@@ -72,13 +72,14 @@ test("the footer says what the run that drew the page cost", () => {
 // Intent: "It shows the number of calls and highest cost first", so while a
 // lesson is made the page says how far it is and what it has cost.
 test("a lesson being made says its calls so far, of how many, and their cost", () => {
-  const job = { calls: 3, expected: 14, cost_usd: 0.214 };
+  const job = { calls: 3, expected: 14, most: 29, cost_usd: 0.214 };
   assert.equal(L.progressLine(job), "Making the lesson: 3 of up to 14 model calls made, $0.21 so far at list prices.");
 });
 
-test("once answers are asked for again, the calls may pass the number expected, which is then left out", () => {
-  const job = { calls: 15, expected: 14, cost_usd: 1 };
-  assert.equal(L.progressLine(job), "Making the lesson: 15 model calls made, $1.00 so far at list prices.");
+// Intent, a reported flaw: a lesson shown as up to 15 calls made 21, and its page no longer said out of how many.
+test("once answers are asked for again, the calls may pass the number expected, and the most there can be is named", () => {
+  const job = { calls: 21, expected: 15, most: 31, cost_usd: 1 };
+  assert.equal(L.progressLine(job), "Making the lesson: 21 of up to 31 model calls made, $1.00 so far at list prices.");
 });
 
 // Intent: "line comments return to the session".

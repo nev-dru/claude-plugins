@@ -166,7 +166,7 @@ def make_lesson(
     stop: threading.Event | None = None,
 ) -> Path:
     """Spends model calls: only after the reader has seen `ready.price` and said yes."""
-    folder = run_lesson(ready.intake, ready.scope, caller, cfg, out, ready.focus, stop)
+    folder = run_lesson(ready.intake, ready.scope, caller, cfg, out, ready.focus, stop, ready.price.most())
     shelf = Shelf.of(ready.intake.repo)
     shelf.save_record(_record(shelf, ready, folder))
     return folder

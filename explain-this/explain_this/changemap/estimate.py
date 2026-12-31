@@ -12,7 +12,7 @@ from explain_this.changemap.prepare import Prepared, area_jobs
 from explain_this.changemap.write import STAGE as AREA
 from explain_this.changemap.write import UnwrittenError, write_area
 from explain_this.config import PipelineConfig
-from explain_this.cost import Cost, ask_cost, price_line
+from explain_this.cost import Cost, Shown, ask_cost, price_line
 from explain_this.llm import Caller, NotCachedError
 from explain_this.tokens import estimate
 
@@ -24,11 +24,15 @@ _AREA_OUTPUT = 1_500  # tokens of one area's answer when it is the usual length
 
 @dataclass(frozen=True)
 class Estimate:
-    calls: int  # still to make, not counting the second ask of an answer that fails its checks
+    calls: int  # still to make when no answer has to be asked for again
+    more: int  # the most there can be besides, if answers fail their checks
     cached: int  # answers a rerun already has
     areas_known: bool  # False before the files are sorted: `calls` then counts the most areas allowed
     cost: Cost  # USD at list prices
     limit_usd: float
+
+    def most(self) -> Shown:
+        return Shown(self.calls + self.more, self.cost.highest)
 
     def line(self) -> str:
         if self.calls == 0:
@@ -37,23 +41,27 @@ class Estimate:
         left = f" ({self.cached} more already cached)" if self.cached else ""
         calls = (
             f"Change map: {some}{self.calls} model call{'' if self.calls == 1 else 's'}{left}, "
-            f"and up to {self.calls} more if answers fail their checks."
+            f"and up to {self.more} more if answers fail their checks."
         )
         stopped = "the run stops and the map names any area left unfinished"
         return price_line(calls, self.cost, self.limit_usd, stopped)
 
 
-def _unsorted(p: Prepared, pipeline: PipelineConfig) -> tuple[int, Cost]:
-    """Before the files are sorted: one call to sort them, then at most `limit` areas sharing every
-    changed unit between them."""
+def _unsorted(p: Prepared, pipeline: PipelineConfig) -> tuple[int, int, Cost]:
+    """(calls, calls more, cost) before the files are sorted: one call to sort them, then at most `limit`
+    areas sharing every changed unit between them. Files that both sortings leave out make one area more."""
     files = len(p.changed.rows)
     cost = ask_cost(pipeline, GROUP, estimate(p.group_request), _GROUP_OUTPUT + _PER_FILE_OUTPUT * files)
     shared = (
         min(p.material.shown_at_most(), p.limit * p.material.per_area_at_most()) + _PER_FILE_INPUT * files
     )
+    area = ask_cost(pipeline, AREA, shared // p.limit + p.material.carried(), _AREA_OUTPUT)
     for _ in range(p.limit):
-        cost += ask_cost(pipeline, AREA, shared // p.limit + p.material.carried(), _AREA_OUTPUT)
-    return 1 + p.limit, cost
+        cost += area
+    calls = 1 + p.limit
+    if files <= p.limit:  # every area holds a file, so none is left for one more
+        return calls, calls, cost
+    return calls, calls + 2, cost + Cost(0.0, area.highest)
 
 
 def _sorted(
@@ -80,7 +88,7 @@ def estimate_map(conn: sqlite3.Connection, p: Prepared, caller: Caller) -> Estim
     try:
         grouped = group_files(peek, p.group_request, p.changed.paths(), p.limit)
     except NotCachedError:
-        calls, cost = _unsorted(p, pipeline)
-        return Estimate(calls, 0, False, cost, pipeline.max_cost_usd)
+        calls, more, cost = _unsorted(p, pipeline)
+        return Estimate(calls, more, 0, False, cost, pipeline.max_cost_usd)
     calls, cached, cost = _sorted(conn, p, peek, pipeline, grouped)
-    return Estimate(calls, cached, True, cost, pipeline.max_cost_usd)
+    return Estimate(calls, calls, cached, True, cost, pipeline.max_cost_usd)

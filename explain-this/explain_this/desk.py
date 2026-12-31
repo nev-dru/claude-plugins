@@ -110,6 +110,7 @@ class _Job:
             "stopping": self.stopping and self.state == "making",
             "calls": spent.calls - spent.cached,
             "expected": ready.price.calls,
+            "most": ready.price.most().calls,
             "cost_usd": spent.cost_usd,
             "message": self.message,
         }

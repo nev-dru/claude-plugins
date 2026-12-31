@@ -6,11 +6,16 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any, Self
 
+from explain_this.cost import Shown
 from explain_this.llm import Answer, Ask, Caller
 
 
 class BudgetSpentError(RuntimeError):
     """The run has spent its limit, so this call was not made."""
+
+
+class ShownSpentError(BudgetSpentError):
+    """The run has taken the most its reader was shown, so this call was not made."""
 
 
 class RunStopped(BaseException):
@@ -19,11 +24,20 @@ class RunStopped(BaseException):
 
 
 class Run:
-    """No call starts once `limit_usd` is spent, `stop` is set or a job has failed. Calls already made are
-    waited for, so their answers are cached; up to `at_once` of them can end above the limit."""
+    """No call starts once `limit_usd` or what was `shown` is spent, `stop` is set or a job has failed. Calls
+    already made are waited for, so their answers are cached; up to `at_once` of them can end above either
+    amount, but there are never more calls than `shown`."""
 
-    def __init__(self, limit_usd: float, at_once: int, stop: threading.Event | None = None) -> None:
+    def __init__(
+        self,
+        limit_usd: float,
+        at_once: int,
+        stop: threading.Event | None = None,
+        shown: Shown | None = None,
+    ) -> None:
         self._limit = limit_usd
+        self._shown = shown
+        self._asked = 0
         self._spent = 0.0
         self._stop = stop or threading.Event()
         self._failed = threading.Event()
@@ -45,8 +59,9 @@ class Run:
 
         def ask(question: Ask) -> Answer:
             self._check_going()
-            if self._spent >= self._limit:
-                raise BudgetSpentError(f"${self._spent:.2f} spent of ${self._limit:.2f}")
+            with self._lock:
+                self._check_affordable()
+                self._asked += 1  # before the call: others are made beside it
             answer = inner(question)
             with self._lock:
                 self._spent += answer.cost_usd
@@ -72,6 +87,18 @@ class Run:
     def _check_going(self) -> None:
         if self._stop.is_set() or self._failed.is_set():
             raise RunStopped
+
+    def _check_affordable(self) -> None:
+        if self._spent >= self._limit:
+            raise BudgetSpentError("stopped at the cost limit, max_cost_usd")
+        if self._shown is None:
+            return
+        if self._asked >= self._shown.calls:
+            raise ShownSpentError(
+                f"stopped at the most model calls it was shown to take, {self._shown.calls}"
+            )
+        if self._spent >= self._shown.usd:
+            raise ShownSpentError(f"stopped at the highest cost it was shown to have, ${self._shown.usd:.2f}")
 
     def _job[T, R](self, work: Callable[[T], R], task: T) -> R:
         self._check_going()

@@ -8,7 +8,7 @@ from contextlib import closing
 from dataclasses import dataclass, replace
 
 from explain_this.config import PipelineConfig
-from explain_this.cost import Cost, ask_cost, price_line
+from explain_this.cost import Cost, Shown, ask_cost, price_line
 from explain_this.llm import ModelError, NotCachedError
 from explain_this.models import ConceptMap
 from explain_this.pipeline.big_picture import overview_job, write_big_picture
@@ -54,6 +54,9 @@ class LessonPrice:
     more: int  # and as many again if answers fail their checks
     cost: Cost  # USD at list prices
     limit_usd: float
+
+    def most(self) -> Shown:
+        return Shown(self.calls + self.more, self.cost.highest)
 
     def line(self) -> str:
         if self.calls == 0:
