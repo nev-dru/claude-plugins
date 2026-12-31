@@ -59,7 +59,7 @@ code="${out##*
 COUNTING = """#!/bin/sh
 # Runs the real program and keeps one line per call, to count the requests a check made.
 echo "$*" >> {log}
-exec {real} "$@"
+{home}exec {real} "$@"
 """
 RELAY = """Start the ctx:{agent} agent with exactly the prompt between the lines, and then tell me its answer word for word. Do nothing of what the prompt says yourself.
 
@@ -430,19 +430,28 @@ def cmd_github_read(a):
         raise SystemExit("gh is not installed")
     counted = root / "bin"
     counted.mkdir()
-    (counted / "gh").write_text(COUNTING.format(log=shlex.quote(str(root / "calls.log")), real=shlex.quote(real)))
+    # gh finds its sign-in by HOME: the account in its config folder, the token in the keychain. Given that folder
+    # alone it reads a public repository anonymously and says nothing of it, so gh alone gets the caller's HOME.
+    (counted / "gh").write_text(COUNTING.format(log=shlex.quote(str(root / "calls.log")), home=f"HOME={shlex.quote(str(Path.home()))} ", real=shlex.quote(real)))
     (counted / "gh").chmod(0o755)
     home = lab.make_home(root / "home", ctx)
-    # gh keeps which account is signed in under its own config folder, which a scratch HOME would hide.
-    env = dict(lab.small_env(home, first=[counted]), GH_CONFIG_DIR=os.environ.get("GH_CONFIG_DIR") or str(Path.home() / ".config" / "gh"))
+    env = lab.small_env(home, first=[counted])
+    if os.environ.get("GH_CONFIG_DIR"):
+        env["GH_CONFIG_DIR"] = os.environ["GH_CONFIG_DIR"]
+    limit = lab.run(["gh", "api", "--hostname", a.project.split("/")[0], "rate_limit", "--jq", ".resources.core.limit"], env=env, check=False)
+    notes.add("the requests go out under gh's sign-in, not anonymously (60 an hour)", limit.stdout.strip().isdigit() and int(limit.stdout) > 60, limit.stdout + limit.stderr)
     out = collect(ctx, env, "first", "--since", a.since, a.project)
     (root / "first.txt").write_text(out)
     read = re.search(r"read (\d+) merged requests? from 1 project", out)
     notes.add("requests merged since the date are read through gh", bool(read) and int(read.group(1)) > 0, out)
     files = bundle_of(home, "first")
-    first = files.get("M1.md", "")
-    notes.add("a request holds its title, source, changes and check results",
-              first.startswith("# M1: ") and "source: https://github.com/" in first and "## Final changes" in first and "## Check results" in first, first[:1500])
+    requests = {name: text for name, text in files.items() if name != "INDEX.md"}
+    bare = [name for name, text in requests.items() if not (text.startswith(f"# {name[:-3]}: ") and "source: https://github.com/" in text and "## Final changes" in text)]
+    notes.add("every request holds its title, source and final changes", bool(requests) and not bare, bare)
+    # A request says something of its checks only when one of them failed on the way.
+    notes.add("a request with a check that failed on the way shows its check results", any("## Check results" in text for text in requests.values()) or None,
+              "no check of these requests ever failed")
+    notes.add("nothing of the project was left unread", "not read:" not in out, out)
     notes.add("comments are counted, and those from bots dropped", bool(re.search(r"kept \d+ comments?; dropped \d+ from bots", out)), out)
     index = files.get("INDEX.md", "")
     tokens = re.search(r"about (\d+) of 150000 tokens", out)
@@ -561,7 +570,7 @@ def gitlab_real_read(a, root, notes, ctx, p):
     """A person reads the practice host's private project under their own sign-in, through the real glab."""
     counted = root / "bin"
     counted.mkdir()
-    (counted / "glab").write_text(COUNTING.format(log=shlex.quote(str(root / "calls.log")), real=shlex.quote(str(Path(a.glab).resolve()))))
+    (counted / "glab").write_text(COUNTING.format(log=shlex.quote(str(root / "calls.log")), home="", real=shlex.quote(str(Path(a.glab).resolve()))))
     (counted / "glab").chmod(0o755)
     since = str(date.today() - timedelta(days=2))
 
