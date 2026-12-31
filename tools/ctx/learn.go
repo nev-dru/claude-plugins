@@ -328,7 +328,6 @@ func learnCollect(names []string, sinceFlag string, limit int, checkPaths []stri
 	state := loadLearnState()
 	now := learnNow().UTC()
 	ix := learnIndex{Created: now.Format(time.RFC3339), Limit: limit, LeftOut: map[string]int{}, Marks: map[string]learnMark{}}
-	people := map[string]bool{}
 	var all []*learnRequest
 	for _, p := range projects {
 		host := hostFor(p.Kind)
@@ -379,6 +378,13 @@ func learnCollect(names []string, sinceFlag string, limit int, checkPaths []stri
 	// The index file is handed to the model too: its head and its closing account of what was left out are
 	// set aside first, and each request is counted with its own line there.
 	used := learnTokens(learnBundleHead) + learnIndexTail
+	var people []string
+	for _, r := range all {
+		people = append(people, requestPeople(r)...)
+	}
+	people = dedupe(people)
+	sort.Strings(people)
+	scrub := newScrubber(people)
 	stopped := map[string]bool{}
 	var listing []string
 	for _, r := range all {
@@ -389,9 +395,6 @@ func learnCollect(names []string, sinceFlag string, limit int, checkPaths []stri
 			continue
 		}
 		id := fmt.Sprintf("M%d", len(ix.Requests)+1)
-		for _, n := range requestPeople(r) {
-			people[n] = true
-		}
 		var repair *learnRepair
 		if rep, notes := findRepair(*r, func(from, to string) ([]learnFile, error) {
 			return hostFor(r.Project.Kind).changed(r.Project, from, to)
@@ -404,7 +407,7 @@ func learnCollect(names []string, sinceFlag string, limit int, checkPaths []stri
 				ix.Notes = append(ix.Notes, id+": "+n)
 			}
 		}
-		text, cut := renderRequest(id, *r, repair, per)
+		text, cut := renderRequest(id, *r, repair, scrub, per)
 		line := fmt.Sprintf("- %s: %s (%s), %s changed%s\n", id, name, r.URL, countOf(len(r.Files), "file", "files"), repairWords(repair))
 		if used+learnTokens(text)+learnTokens(line) > limit {
 			// Oldest first: this one and every newer one of its project wait for the next run, whose mark stops here.
@@ -457,12 +460,7 @@ func learnCollect(names []string, sinceFlag string, limit int, checkPaths []stri
 	if err := os.WriteFile(filepath.Join(dir, "bundle", "INDEX.md"), []byte(head), 0o600); err != nil {
 		return err
 	}
-	names2 := make([]string, 0, len(people))
-	for n := range people {
-		names2 = append(names2, n)
-	}
-	sort.Strings(names2)
-	b, _ := json.MarshalIndent(names2, "", " ")
+	b, _ := json.MarshalIndent(people, "", " ")
 	if err := os.WriteFile(filepath.Join(dir, "private", "names.json"), b, 0o600); err != nil {
 		return err
 	}

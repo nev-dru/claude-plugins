@@ -41,7 +41,7 @@ One request with one comment is not enough, however good the comment is. A style
 - The title and those three parts together hold at most 600 characters. Shorter is better.
 - `applies_to`: `path:<repo>//<glob>`. The repo is the last part of the project's path, which each request gives in its `project:` line. The glob names the files where the lesson applies and must match a file its sources changed. Never `**`.
 - `sources`: the `M<n>` of each request that shows it. `repair`: the `R<n>` it rests on, when it rests on one.
-- Name no person: no name, no sign-in name, no "@", no "a reviewer said".
+- Name no person: no name, no sign-in name, no "a reviewer said". `@someone` stands where a person was mentioned. Code reads as it was written, so an @ there may be an annotation, a decorator or a package, which a note may name, or a person in a list of code owners or a TODO, whom it may not.
 - `op` is `new`, unless `HUB-NOTES.md` holds a note about the same thing:
   - `update`, with `target` its key, when the lesson belongs in that note. Your `title`, `check`, `applies` and `not` are then the whole note as it should read afterwards: keep what still holds. Give in `applies_to` only the paths this lesson adds: the note keeps its own.
   - `dispute`, with `target` its key, when a merged request shows the note is wrong. Give only `key`, `op`, `target`, `check` (one or two sentences on what the code shows now), `applies_to` and `sources`. One request is enough for a dispute.

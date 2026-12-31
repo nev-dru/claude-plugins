@@ -343,13 +343,13 @@ func TestLearnCollectNamesNoPerson(t *testing.T) {
 func TestLearnTakesAnAtSignForAMentionOnlyWhereItStartsAWord(t *testing.T) {
 	r := learnRequest{Title: "Pin the tools the build fetches", Author: "carol",
 		Description: "Thanks @bram. (@ines-v found it.)",
-		Comments: []learnComment{{Who: "ines-v", Body: "`npm install left-pad@latest` broke the build twice, so pin it. The workflow has `uses: actions/checkout@v4`, " +
+		Comments: []learnComment{{Who: "ines-v", Body: "npm install left-pad@latest broke the build twice, so pin it. The workflow uses actions/checkout@v4, " +
 			"the report goes to ops@harbor.example.test and the remote is git@gitlab.example.test:harbor/saltmarsh.git."}}}
 	people := requestPeople(&r)
 	if got := strings.Join(people, " "); got != "bram carol ines-v" {
 		t.Errorf("the people of this request are %q", got)
 	}
-	text, _ := renderRequest("M1", r, nil, 4000)
+	text, _ := renderRequest("M1", r, nil, newScrubber(requestPeople(&r)), 4000)
 	for _, want := range []string{"Thanks @someone. (@someone found it.)", "left-pad@latest", "actions/checkout@v4", "ops@harbor.example.test", "git@gitlab.example.test:harbor/saltmarsh.git"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the reading agent's copy lacks %q:\n%s", want, text)
@@ -366,13 +366,71 @@ func TestLearnTakesAnAtSignForAMentionOnlyWhereItStartsAWord(t *testing.T) {
 	}
 }
 
+// Code reads as it was written, and everyone who took part stays hidden in it: a decorator, a package scope or an
+// annotation reaches the reading agent and a note, while the same @ before the name of anyone in the run's requests
+// does not. ines took part in other requests than this one. A name found only in changed code is shown.
+func TestLearnShowsCodeAsWrittenAndHidesWhoTookPart(t *testing.T) {
+	fx := learnWorld(t, withRequest(t, map[string]any{
+		"number": 61, "title": "Freeze the crossing record", "author": "yuki",
+		"description": "A crossing that changed after it was sold printed the wrong ticket.\n\n```python\n@dataclass(frozen=True)\nclass Crossing:\n```\n\nThanks @dockmaster for the ticket.",
+		"merged":      "2026-12-19T09:00:00Z", "updated": "2026-12-19T09:00:00Z",
+		"commits": []any{map[string]any{"sha": "s61a", "title": "Freeze Crossing", "files": []any{map[string]any{"path": "saltmarsh/records.py"}, map[string]any{"path": "CODEOWNERS"}}}},
+		"comments": []any{map[string]any{"who": "bram", "path": "saltmarsh/records.py",
+			"body": "Every record needs `@dataclass(frozen=True)`, as `@Ines` wrote in the README."}},
+		"files": []any{
+			map[string]any{"path": "saltmarsh/records.py", "patch": "@@ -4,2 +4,4 @@\n-@dataclass\n+# TODO(@ines): freeze Stop too\n+@dataclass(frozen=True)\n class Crossing:\n"},
+			map[string]any{"path": "CODEOWNERS", "patch": "@@ -1 +1,2 @@\n+saltmarsh/records.py @lampkeeper\n"}},
+	}))
+	fx.collect("--since", "2026-11-01", saltmarsh)
+	got := fx.bundle()["M9"]
+	for _, want := range []string{
+		"```python\n@dataclass(frozen=True)\nclass Crossing:\n```", "Thanks @someone for the ticket.",
+		"Every record needs `@dataclass(frozen=True)`, as `@someone` wrote in the README.",
+		"-@dataclass\n+# TODO(@someone): freeze Stop too\n+@dataclass(frozen=True)\n", "+saltmarsh/records.py @lampkeeper",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the reading agent's copy lacks %q:\n%s", want, got)
+		}
+	}
+	frozen := learnProposal{Key: "learn-frozen", Op: "new", Title: "Freeze every record", Check: "Write `@dataclass(frozen=True)` above the class.",
+		Applies: "You add a record.", Not: "You add a plain function.", AppliesTo: []string{"path:saltmarsh//saltmarsh/records.py"}, Sources: []string{"M1", "M9"}}
+	if out, err := fx.propose(frozen); err != nil {
+		t.Errorf("a note that holds a decorator: %v\n%s", err, out)
+	}
+	if out, err := fx.propose(with(frozen, func(p *learnProposal) { p.Not = "@dockmaster says otherwise." })); err == nil || !strings.Contains(out, "it names a person: dockmaster") {
+		t.Errorf("a note that names someone a description mentions: %v\n%s", err, out)
+	}
+}
+
+// Where a mention ends and code begins is the host's markdown to say. Text that could be either is read as prose,
+// so tomas-r, who took no part in the request, is hidden there.
+func TestLearnReadsDoubtfulMarkdownAsProse(t *testing.T) {
+	scrub := newScrubber([]string{"ines-v"})
+	for _, c := range []struct{ what, text, want string }{
+		{"a span, then prose", "`@property` on the total, says @tomas-r", "`@property` on the total, says @someone"},
+		{"a span that holds a backtick", "``@cache `x` ``, says @tomas-r", "``@cache `x` ``, says @someone"},
+		{"someone who took part, in any case, after a second @", "`@Ines-V` and `@@ines-v`", "`@someone` and `@@someone`"},
+		{"a block in a list", "- so:\r\n  ```python\r\n  @property\r\n\r\n  ```\r\n@tomas-r agrees", "- so:\r\n  ```python\r\n  @property\r\n\r\n  ```\r\n@someone agrees"},
+		{"a quoted block", "> ~~~\n> @property\n>\n> ~~~\n@tomas-r agrees", "> ~~~\n> @property\n>\n> ~~~\n@someone agrees"},
+		{"a longer fence around a shorter one", "````\n```\n@property\n```\n````\n@tomas-r agrees", "````\n```\n@property\n```\n````\n@someone agrees"},
+		{"a block nobody closed", "```\nx = 1\n\n@tomas-r please look", "```\nx = 1\n\n@someone please look"},
+		{"a quote that ends inside its block", "> ```\n> x = 1\n@tomas-r please look\n> ```", "> ```\n> x = 1\n@someone please look\n> ```"},
+		{"a span over a line end", "use `a or\nb` says @tomas-r, never `c`", "use `a or\nb` says @someone, never `c`"},
+		{"escaped backticks", "\\`@tomas-r\\`", "\\`@someone\\`"},
+	} {
+		if got := scrub.markdown(c.text); got != c.want {
+			t.Errorf("%s reads\n%q, want\n%q", c.what, got, c.want)
+		}
+	}
+}
+
 // Point 3, name no person: a full name written out in a comment is hidden from the reading agent like a mention,
 // and found in a note that holds it.
 func TestLearnHidesAFullNameWrittenInAComment(t *testing.T) {
 	r := learnRequest{Title: "Round fares once", Author: "carol", Comments: []learnComment{
 		{Who: "ines-v", Name: "Ines Varga", Body: "The audit found fares rounded twice in saltmarsh/fares.py."},
 		{Who: "carol", Body: "Ines Varga saw the same rounding on the kiosk build, so this fixes both."}}}
-	text, _ := renderRequest("M1", r, nil, 4000)
+	text, _ := renderRequest("M1", r, nil, newScrubber(requestPeople(&r)), 4000)
 	if strings.Contains(text, "Varga") || !strings.Contains(text, "- author: someone saw the same rounding on the kiosk build, so this fixes both.") {
 		t.Errorf("the reading agent's copy reads:\n%s", text)
 	}
