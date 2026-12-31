@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -135,7 +136,7 @@ func (fx *learnFx) propose(props ...learnProposal) (string, error) {
 }
 
 // withRequest copies the committed projects and adds one merged request to the first, as a later day would.
-func withRequest(t *testing.T, request map[string]any) string {
+func withRequest(t *testing.T, requests ...any) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(learnEvals, "merged", "projects.json"))
 	if err != nil {
@@ -149,7 +150,7 @@ func withRequest(t *testing.T, request map[string]any) string {
 	}
 	first := world.Projects[0]
 	first["tree"], _ = filepath.Abs(filepath.Join(learnEvals, "saltmarsh"))
-	first["requests"] = append(first["requests"].([]any), request)
+	first["requests"] = append(first["requests"].([]any), requests...)
 	out := filepath.Join(t.TempDir(), "projects.json")
 	b, _ = json.Marshal(world)
 	if err := os.WriteFile(out, b, 0o600); err != nil {
@@ -399,6 +400,71 @@ func TestLearnShowsCodeAsWrittenAndHidesWhoTookPart(t *testing.T) {
 	}
 	if out, err := fx.propose(with(frozen, func(p *learnProposal) { p.Not = "@dockmaster says otherwise." })); err == nil || !strings.Contains(out, "it names a person: dockmaster") {
 		t.Errorf("a note that names someone a description mentions: %v\n%s", err, out)
+	}
+}
+
+// A bug: one "Bump @types/node" in a title made types a person, which hid the scope in the code of every request and
+// refused any note that held the word. ines wrote a comment, so ines stays hidden in the same code, and dockmaster,
+// whom a comment mentions, stays a person: a TODO is no annotation.
+func TestLearnTakesNoScopeAndNoAnnotationForAPerson(t *testing.T) {
+	request := func(number int, title, author string, comments []any, files ...any) map[string]any {
+		return map[string]any{"number": number, "title": title, "author": author, "description": "",
+			"merged": fmt.Sprintf("2026-12-19T0%d:00:00Z", number-60), "updated": fmt.Sprintf("2026-12-19T0%d:00:00Z", number-60),
+			"commits": []any{map[string]any{"sha": fmt.Sprintf("s%da", number), "title": title, "files": files}}, "comments": comments, "files": files}
+	}
+	fx := learnWorld(t, withRequest(t,
+		request(61, "Bump @types/node from 20 to 22", "yuki", nil,
+			map[string]any{"path": "kiosk/package.json", "patch": "@@ -8 +8 @@\n-    \"@types/node\": \"20.4.1\",\n+    \"@types/node\": \"22.1.0\",\n"}),
+		request(62, "Close the ledger with the day", "bram",
+			[]any{map[string]any{"who": "ines", "path": "ledger/Ledger.java", "body": "This needs @Transactional, or a failed close leaves half a day. @dockmaster saw it happen."}},
+			map[string]any{"path": "ledger/Ledger.java", "patch": "@@ -20 +20,2 @@\n+    // The close and the report belong together.\n     void closeDay() {\n"}),
+		request(63, "Refund a crossing in one step", "yuki", nil,
+			map[string]any{"path": "ledger/Refunds.java", "patch": "@@ -11 +11,3 @@\n+    // TODO(@dockmaster): the limit is a guess, ask @ines\n+    @Transactional\n     void refund(Crossing c) {\n"},
+			map[string]any{"path": "kiosk/package.json", "patch": "@@ -8,2 +8,3 @@\n     \"@types/node\": \"22.1.0\",\n+    \"@types/ws\": \"8.5.0\",\n"}),
+	))
+	fx.collect("--since", "2026-11-01", saltmarsh)
+	got := fx.bundle()["M11"]
+	for _, want := range []string{
+		"     \"@types/node\": \"22.1.0\",\n+    \"@types/ws\": \"8.5.0\",\n",
+		"+    // TODO(@someone): the limit is a guess, ask @someone\n+    @Transactional\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the reading agent's copy lacks %q:\n%s", want, got)
+		}
+	}
+	note := learnProposal{Key: "learn-one-step", Op: "new", Title: "Change the ledger in one step", Check: "Put @Transactional on a method that writes twice.",
+		Applies: "You write to the ledger.", Not: "You only read it.", AppliesTo: []string{"path:saltmarsh//ledger/*.java"}, Sources: []string{"M10", "M11"}}
+	for _, check := range []string{note.Check, "Raise @types/node and node together.", "Check that the types still build."} {
+		if out, err := fx.propose(with(note, func(p *learnProposal) { p.Check = check })); err != nil {
+			t.Errorf("a note that says %q: %v\n%s", check, err, out)
+		}
+	}
+	if out, err := fx.propose(with(note, func(p *learnProposal) { p.Not = "@dockmaster says otherwise." })); err == nil || !strings.Contains(out, "it names a person: dockmaster") {
+		t.Errorf("a note that names someone a comment mentions: %v\n%s", err, out)
+	}
+}
+
+// The other side of that bug's fix: only a use as a scope or an annotation makes a mentioned name nobody's, and never
+// the name of someone who took part, as ines did in another request.
+func TestLearnKeepsAMentionedNameThatMayBeAPersons(t *testing.T) {
+	code := func(path, patch string) []learnFile { return []learnFile{{Path: path, Patch: patch}} }
+	for _, c := range []struct {
+		what, title string
+		files       []learnFile
+		want        string
+	}{
+		{"a scope only a title uses", "Bump @types/node from 20 to 22", nil, "ines"},
+		{"a scope named alone, used in the changes", "Move everything under @angular to 19", code("package.json", "+    \"@angular/core\": \"19.0.0\",\n"), "ines"},
+		{"an annotation in another case", "Close the ledger as @transactional", code("ledger/Ledger.java", "+    @Transactional\n"), "ines"},
+		{"a writer's page on a site", "Round once, see https://blog.example.test/@lampwright/rounding", nil, "ines lampwright"},
+		{"a line of a document", "Name @lampwright as keeper", code("docs/keepers.md", "+@lampwright keeps the tide tables.\n"), "ines lampwright"},
+		{"a file with no extension", "Name @lampwright as keeper", code("AUTHORS", "+@lampwright\n"), "ines lampwright"},
+		{"someone who took part, first on a line", "Close the ledger, as @Ines asked", code("ledger/close.py", "+\"\"\"\n+@ines wrote the first version.\n"), "Ines ines"},
+	} {
+		other := learnRequest{Title: "Round fares once", Author: "ines"}
+		if got := strings.Join(requestPeople(&learnRequest{Title: c.title, Files: c.files}, &other), " "); got != c.want {
+			t.Errorf("%s: the people are %q, want %q", c.what, got, c.want)
+		}
 	}
 }
 

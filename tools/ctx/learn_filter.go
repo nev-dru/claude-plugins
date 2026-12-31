@@ -22,6 +22,13 @@ var (
 	// actions/checkout@v4 or an address names no person, and the full stop after a mention is not part of the name.
 	// The first group is the character before the @, which every replacement puts back.
 	mentionRe = regexp.MustCompile(`(^|[^A-Za-z0-9_])@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[bot\])?)`)
+	// Two uses of an @name that tell it is no person's: a package scope or a group, as in @types/node, and an
+	// annotation or a decorator, first on a changed line. An @name after a slash may be somebody's page on a site,
+	// so it is no sign of a scope.
+	scopeRe      = regexp.MustCompile(`(?:^|[^A-Za-z0-9_/])@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)/[A-Za-z0-9]`)
+	annotationRe = regexp.MustCompile(`(?m)^[+ -][ \t]*@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)`)
+	// In plain text and in a file with no extension, such as a list of authors, a person may stand first on a line.
+	plainTextRe = regexp.MustCompile(`(?i)(?:^|/)(?:[^./]+|[^/]+\.(?:md|mdx|markdown|rst|adoc|txt))$`)
 	// A line that opens a block of code in a host's markdown: what stands before the fence, a list's indent or a
 	// quote's marks, then the fence.
 	fenceRe = regexp.MustCompile("^([ \\t>]*)(`{3,}|~{3,})[^`]*$")
@@ -57,37 +64,54 @@ func smallTalk(body string) bool {
 	return len(words) <= 2 || smallTalkRe.MatchString(text)
 }
 
-// requestPeople is every name a request's host gave for a person, sign-in names and display names, and every name
-// its words mention. They are kept from the model and looked for in what it proposes. An @ in code adds no name.
-func requestPeople(r *learnRequest) []string {
-	set := map[string]bool{}
-	add := func(s string) {
-		if s = strings.TrimSpace(s); s != "" {
-			set[s] = true
+// requestPeople is every name the hosts gave for a person in these requests, sign-in names and display names, and
+// every name their words mention. They are kept from the model and looked for in what it proposes, so a mentioned
+// name that the requests use as a scope or an annotation is left out: "Bump @types/node" would otherwise hide the
+// word types in all code. A name a host gave always counts. An @ in code adds no name.
+func requestPeople(rs ...*learnRequest) []string {
+	set, given, things := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	give := func(names ...string) {
+		for _, n := range names {
+			if n = strings.TrimSpace(n); n != "" {
+				set[n], given[strings.ToLower(n)] = true, true
+			}
 		}
 	}
-	add(r.Author)
-	for _, c := range r.Comments {
-		add(c.Who)
-		add(c.Name)
+	find := func(re *regexp.Regexp, text string) {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			things[strings.ToLower(m[1])] = true
+		}
 	}
-	for _, n := range r.People {
-		add(n)
+	var texts []string
+	for _, r := range rs {
+		give(r.Author)
+		give(r.People...)
+		texts = append(texts, r.Title, r.Description)
+		for _, c := range r.Comments {
+			give(c.Who, c.Name)
+			texts = append(texts, c.Body)
+		}
+		for _, f := range r.Files {
+			find(scopeRe, f.Patch)
+			if !plainTextRe.MatchString(f.Path) {
+				find(annotationRe, f.Patch)
+			}
+		}
 	}
-	for _, text := range append([]string{r.Description, r.Title}, commentBodies(r.Comments)...) {
+	for _, text := range texts {
+		find(scopeRe, text)
+	}
+	for _, text := range texts {
 		eachPart(text, func(prose string) string {
 			for _, name := range mentions(prose) {
-				add(name)
+				if low := strings.ToLower(name); given[low] || !things[low] {
+					set[name] = true
+				}
 			}
 			return prose
 		}, func(code string) string { return code })
 	}
-	out := make([]string, 0, len(set))
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
+	return sortedKeys(set)
 }
 
 // mentions are the names a text mentions, each without its @.
@@ -95,14 +119,6 @@ func mentions(text string) []string {
 	var out []string
 	for _, m := range mentionRe.FindAllStringSubmatch(text, -1) {
 		out = append(out, m[2])
-	}
-	return out
-}
-
-func commentBodies(cs []learnComment) []string {
-	out := make([]string, 0, len(cs))
-	for _, c := range cs {
-		out = append(out, c.Body)
 	}
 	return out
 }

@@ -378,12 +378,7 @@ func learnCollect(names []string, sinceFlag string, limit int, checkPaths []stri
 	// The index file is handed to the model too: its head and its closing account of what was left out are
 	// set aside first, and each request is counted with its own line there.
 	used := learnTokens(learnBundleHead) + learnIndexTail
-	var people []string
-	for _, r := range all {
-		people = append(people, requestPeople(r)...)
-	}
-	people = dedupe(people)
-	sort.Strings(people)
+	people := requestPeople(all...)
 	scrub := newScrubber(people)
 	stopped := map[string]bool{}
 	var listing []string
