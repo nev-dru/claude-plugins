@@ -237,7 +237,7 @@ type requestArgs struct {
 	Title  string   // one line, for a pull request gh opens
 	Answer string   // what the host printed for the push
 	Host   string   // the host its refusal of the hub's branch named: gitlab, github or ""
-	Why    string   // rule when HUB.md says publish: request, else the host protects the branch
+	Why    string   // rule when HUB.md says publish: request, learned for learned notes, else the host protects the branch
 	Took   []string // pending refs whose commits the request now holds
 }
 
@@ -298,8 +298,11 @@ func openRequest(h Hub, a requestArgs) ([]string, error) {
 		}
 	}
 	reason := h.Branch + " is protected on this hub's host"
-	if a.Why == "rule" {
+	switch a.Why {
+	case "rule":
 		reason = "this hub's HUB.md says publish: request"
+	case "learned":
+		reason = "its notes were learned from merged requests, and on a hub that others write to one of them merges those"
 	}
 	kind := requestKind(rec.Host)
 	lines := []string{fmt.Sprintf("pushed %s to branch %s, not to %s: %s", tip[:7], a.Branch, h.Branch, reason)}
@@ -315,13 +318,77 @@ func openRequest(h Hub, a requestArgs) ([]string, error) {
 	default:
 		lines = append(lines, "no request is open yet: open one for that branch on the hub's host")
 	}
+	if learned(a.Dir, "origin/"+h.Branch) {
+		lines = append(lines, "its reviewer checks three things: the evidence, no secrets, and a clear \"when it applies\"")
+	}
 	return append(lines, "ctx status lists it until "+h.Branch+" holds it"), nil
 }
 
-// requestBody is the text of a pull request gh opens: one line per commit.
+// requestBody is the text of a pull request gh opens: one line per commit, and what its reviewer checks when the
+// commits hold learned notes.
 func requestBody(dir, base string) string {
 	subjects, _ := gitCmd(dir, "log", "--reverse", "--format=- %s", base+"..HEAD")
-	return "Shared with ctx.\n\n" + subjects
+	body := "Shared with ctx.\n\n" + subjects
+	if learned(dir, base) {
+		body += "\n\n" + learnedLead + "\n"
+		for i, c := range learnedChecks {
+			body += fmt.Sprintf("\n%d. %s", i+1, c)
+		}
+	}
+	return body
+}
+
+// learnedTrailer marks a commit whose notes a learning run proposed from merged requests. Nobody who wrote those
+// requests has read the notes, so the request that carries them tells its reviewer what to look at.
+const learnedTrailer = "Learned-From: merged requests"
+
+const learnedLead = "These notes were learned from merged requests, and someone other than their author merges them. Before merging, check three things:"
+
+var learnedChecks = []string{
+	"The evidence: each note links the merged requests it came from. Open them and see that they show what the note says.",
+	"No secrets: no key, token, password, customer name or private address in any note.",
+	"A clear \"when it applies\": each note says when to use it and when not, and its paths match that.",
+}
+
+// learned reports that a commit dir holds on top of base carries the learned trailer.
+func learned(dir, base string) bool {
+	bodies, _ := gitCmd(dir, "log", "--format=%B", base+"..HEAD")
+	for _, l := range strings.Split(bodies, "\n") {
+		if strings.TrimSpace(l) == learnedTrailer {
+			return true
+		}
+	}
+	return false
+}
+
+// othersWrite reports that the hub's branch holds a commit by someone other than dir's own git identity. When
+// git cannot say, the answer is yes: learned notes then wait for a reader instead of reaching the hub unread.
+func othersWrite(dir, base string) bool {
+	// git var names the identity a commit here would get, from the environment or the configuration.
+	me, _ := gitCmd(dir, "var", "GIT_AUTHOR_IDENT")
+	if i, j := strings.LastIndex(me, "<"), strings.LastIndex(me, ">"); i >= 0 && j > i {
+		me = me[i+1 : j]
+	}
+	authors, _ := gitCmd(dir, "log", "--format=%ae", base)
+	for _, a := range strings.Split(authors, "\n") {
+		if a = strings.TrimSpace(a); a != "" && !strings.EqualFold(a, me) {
+			return true
+		}
+	}
+	return false
+}
+
+// requestNote is the same ask on one line, for a host that takes a request's text as a git push option. It is
+// empty when no commit holds learned notes.
+func requestNote(dir, base string) string {
+	if !learned(dir, base) {
+		return ""
+	}
+	parts := make([]string, len(learnedChecks))
+	for i, c := range learnedChecks {
+		parts[i] = fmt.Sprintf("(%d) %s", i+1, c)
+	}
+	return learnedLead + " " + strings.Join(parts, " ")
 }
 
 // gitExit runs git like gitCmd and also gives its exit status; -1 when git did not run to an end.
@@ -713,6 +780,22 @@ func requestCommand(h Hub, step string, a requestArgs, now time.Time) (int, erro
 			branch, held = rec.Branch, rec.Tip
 		}
 		fmt.Fprintf(pendingOut, "%s\t%s\t%s\n", branch, title, held)
+		return 0, nil
+	case "rule":
+		if a.Dir == "" {
+			return 2, fmt.Errorf("ctx pending request rule needs --dir")
+		}
+		if base := "origin/" + h.Branch; learned(a.Dir, base) && othersWrite(a.Dir, base) {
+			fmt.Fprintln(pendingOut, "request")
+		}
+		return 0, nil
+	case "note":
+		if a.Dir == "" {
+			return 2, fmt.Errorf("ctx pending request note needs --dir")
+		}
+		if note := requestNote(a.Dir, "origin/"+h.Branch); note != "" {
+			fmt.Fprintln(pendingOut, note)
+		}
 		return 0, nil
 	case "open":
 		if a.Dir == "" || a.Branch == "" {

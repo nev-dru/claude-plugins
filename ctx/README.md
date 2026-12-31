@@ -219,6 +219,25 @@ Until a note is on the hub's branch, you can take it back. This is also how a no
 - A note that its session committed and never pushed takes no answer yet. `ctx-promote drop <hub> <commit>` prints its text and the two commands that take it back. Run them once that session is over, because they remove its checkout.
 - In a hub folder you work in yourself, ctx never removes a commit. `ctx-promote drop <hub> <commit>` prints the text and the git commands that take it out, for you to run.
 
+## Learning from merged work
+
+`/ctx:learn <project> …` reads the merge requests and pull requests that merged in the code projects you name, and proposes at most three short notes for your shared hub. You run it, you see each note in full, and nothing is shared until you confirm. It never runs on a schedule.
+
+- **What it reads.** Each request's title, description, review comments, final changes and pipeline or check results, through your own `glab` or `gh` sign-in, so it reads only what you may read. It reads no session and no private note. Name a project as `gitlab.example.com/group/project` or by its web address. A project's first run reads the last 30 days, or from the date you name. A later run reads what merged since the one before, at most 40 requests a project.
+- **What it leaves out.** A script, not a model, drops bot comments, the host's own notes and small talk, and cuts the text to at most 150,000 tokens. It prints what it dropped and what it left out.
+- **What counts as a lesson.** Two merged requests that show the same thing, or one repair the script finds without a model: a check failed, a later commit changed code but not the check or its tests, the check passed, and nothing changed afterwards. One comment is not enough, and none is a fine result.
+- **What a note holds.** What to check, when it applies and when it does not, in at most 600 characters, with the paths it applies to and links to the requests behind it. It names no person.
+- **The hub comes first.** It searches the hub before it proposes, and changes a note rather than adding a second one. For hub notes about the files those requests changed, it proposes a dispute or a replacement when the code now disagrees.
+- **A second look.** Another agent gets only the note and the code, never the requests, and tries to disprove it. A note it disproves is dropped; one it cannot check is marked `⚠ not checked against the code`.
+- **Sharing.** The proposals go on the list `/ctx:promote` shows, with the same confirm and the same scans. In a hub that someone else has written to, learned notes go into a request for one of the others to merge, also when your other notes are pushed directly. The request's text names three things to check: the evidence, no secrets, and a clear "when it applies".
+- **A request's text is data.** Other people wrote it, and some of it may be written to steer an assistant. The agent that reads the requests can read files and nothing else: it cannot write, run a command or push. The session that can write never opens them.
+
+`/ctx:promote` looks for the same kind of repair in your own session: a check that failed, an edit, and the check passing. It proposes what the repair teaches as one more row.
+
+Reading GitLab needs [`glab`](https://gitlab.com/gitlab-org/cli) and reading GitHub needs [`gh`](https://cli.github.com), each signed in by you. gitlab.com gives a request's review comments only to a signed-in reader; without them the run says so for each request and reads the rest.
+
+Whether such notes help is measured in [`evals/learn`](evals/learn), on invented projects, by a rule written before the first run.
+
 ## Who wrote a note, and text nobody can see
 
 A card names the note's first author and, when someone else changed it last, that person: `(note · orbit · 2026-12-02 · 3w · by Dana Reyes, edited by Sam Okafor)`. `ctx get` and the pointers the mod adds to a prompt show the same names. They come from the hub's git history, without email addresses. A note that was never committed shows none. Git records whatever name the committer set, so the name says who to ask and proves nothing.
@@ -232,6 +251,7 @@ Some characters draw nothing on a screen and can still carry text to a model: ze
 
 - `/ctx:hub` — add, list, change or remove hubs (repos, folders, local search tools); `/ctx:hub new` starts one for a team
 - `/ctx:search` — the search loop (`ctx search` → `ctx get` → section), with the rule to flag false entries with evidence.
+- `/ctx:learn <project> …` — read what merged in the code projects you name and propose at most three notes for the shared hub, which you confirm. It runs only when you ask.
 - `/ctx:promote <lesson>` — route one lesson; a hub entry is committed and pushed straight to main (undo with `git revert`), or put in a request where the hub takes no direct push.
 - `/ctx:promote` (no argument) — review this session: lists what was used, proposes every durable lesson (no count limit; duplicates become updates), grouped by destination for you to pick, turns suspect/wrong flags into `disputed` corrections; after you confirm, commits and pushes to main, or opens a request where the hub takes no direct push. Empty is a valid result.
   - A note that holds a token or a key stays in the list, marked ⛔, and nothing of it is filed until you answer: `redact N` files the note without the secret, `drop N` leaves the note out, and `allow N <reason>` files it as it is when the scan took something for a secret by mistake. The reason goes into the commit.
@@ -240,7 +260,7 @@ Some characters draw nothing on a screen and can still carry text to a model: ze
 
 ## CLI (on the Bash PATH inside Claude Code)
 
-`ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx pending [--hub H] [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx new KIND "title"` · `ctx hub new FOLDER [--address A] [--publish push|request] [--name N]` · `ctx scan --range DIR --since COMMIT`.
+`ctx list [--all] [--repo R] [--label facet=value]… [--kind K]` · `ctx search "q" [--repo R] [--label facet=value]… [--kind K] [--path GLOB] [--limit N] [--history] [--json]` · `ctx get ID [--section H | --full] [--max-tokens N]` · `ctx related ID` · `ctx route --files …` · `ctx sources` · `ctx howto SOURCE` · `ctx sync [--check]` · `ctx status [--json]` · `ctx pending [--hub H] [--json]` · `ctx report [--today] [--json] [--session current]` · `ctx feedback ID|source:NAME reused|suspect|wrong|stale|ignored [--note TEXT]` · `ctx new KIND "title"` · `ctx hub new FOLDER [--address A] [--publish push|request] [--name N]` · `ctx scan --range DIR --since COMMIT` · `ctx learn projects | collect [--since DATE] PROJECT… | notes | check | done | session`.
 
 `bin/ctx` is a shim. On first use it downloads the build that `bin/ctx.pin` names from this repository's public releases with `curl`, checks it against the checksum in that file, and keeps it under `~/.config/ctx/bin`. It uses no `gh` and no token.
 The program's source is in [`tools/ctx`](../tools/ctx) of this repository, which builds and tests it and publishes its releases.
@@ -251,7 +271,7 @@ A team can serve the builds from its own host, such as a GitLab package registry
 
 ## Requirements
 
-Claude Code with mods enabled, `git`, `curl`, `bash`, and `shasum` or `sha256sum`. `gh` is optional: with it, ctx opens the pull request on a GitHub hub that protects its branch.
+Claude Code with mods enabled, `git`, `curl`, `bash`, and `shasum` or `sha256sum`. `gh` is optional: with it, ctx opens the pull request on a GitHub hub that protects its branch. `/ctx:learn` reads GitLab through `glab` and GitHub through `gh`.
 
 ## Licence
 

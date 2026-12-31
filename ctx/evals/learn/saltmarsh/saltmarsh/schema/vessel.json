@@ -1,0 +1,8 @@
+{
+  "kind": "vessel",
+  "fields": {
+    "name": {"type": "string", "required": true},
+    "seats": {"type": "integer", "required": true},
+    "car_deck": {"type": "boolean", "required": false}
+  }
+}

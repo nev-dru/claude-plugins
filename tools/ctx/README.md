@@ -18,7 +18,7 @@ build/ctx version
 `ctx hub new` writes a check that names a release, which a build cannot know about itself: the plugin's shim hands it over in `CTX_PIN`.
 To run it from a build of your own, set `CTX_PIN=../../ctx/bin/ctx.pin`. The files it writes are in `newhub/`.
 
-The tests create their own git repositories and home folders in temporary directories and need only `git` on the PATH.
+The tests create their own git repositories and home folders in temporary directories. They need `git` on the PATH, and `python3` for the stand-in GitLab and GitHub that the `ctx learn` tests read: commands in [`ctx/evals/learn/standin`](../../ctx/evals/learn/standin) that answer from a file of invented merged requests.
 
 ## Releases
 

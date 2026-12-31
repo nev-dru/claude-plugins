@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for the GitHub command line program: see host.py.
+exec python3 -I "$(dirname "$0")/host.py" github "$@"

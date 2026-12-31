@@ -1,0 +1,6 @@
+{
+  "boarding": "Boarding for {route} starts at {time}.",
+  "cancelled": "The {time} crossing on {route} is cancelled.",
+  "delayed": "The {time} crossing on {route} is delayed by {minutes} minutes.",
+  "full": "The {time} crossing on {route} is full."
+}

@@ -217,13 +217,19 @@ func (a *applier) row(r PlanRow) (rowPlan, error) {
 	if _, ok := a.byName[c.Hub]; !ok {
 		return p, fmt.Errorf("no hub named %s", c.Hub)
 	}
+	learned, err := learnedRow(a.env.PendingDir, r, c)
+	if err != nil {
+		return p, err
+	}
+	if learned {
+		p.trailers[c.Hub] = appendUnique(p.trailers[c.Hub], learnedTrailer)
+	}
 	allowed := map[string]string{}
 	for _, al := range r.Allows {
 		allowed[al.Fingerprint] = al.Reason
 	}
 	var target noteRef
 	if r.Op != "new" {
-		var err error
 		if target, err = a.lookup(r.Target); err != nil {
 			return p, err
 		}

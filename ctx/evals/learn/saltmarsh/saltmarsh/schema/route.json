@@ -1,0 +1,10 @@
+{
+  "kind": "route",
+  "fields": {
+    "code": {"type": "string", "required": true},
+    "from_stop": {"type": "string", "required": true},
+    "to_stop": {"type": "string", "required": true},
+    "distance_km": {"type": "integer", "required": true},
+    "seasonal": {"type": "boolean", "required": false}
+  }
+}
