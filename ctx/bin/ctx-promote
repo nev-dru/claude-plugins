@@ -62,8 +62,13 @@ rule() { # rule <hub>: how its HUB.md says a commit reaches the hub. RULE is pus
 learned_rule() { # learned_rule <hub> <dir>: after rule. Notes learned from merged requests reach a hub that others
   # write to only through a request, so that one of them reads the notes first: RULE becomes request and LEARNED
   # yes. Status 1, WHY holding the words, when ctx cannot tell: such notes are then not pushed either.
-  local out; LEARNED=""
+  local out bodies; LEARNED=""
   [ "$RULE" != request ] || return 0
+  # Only a commit of a learning run carries this trailer, which ctx place apply writes. A push without one asks
+  # ctx nothing more and goes as it always went; when git cannot list the commits, ctx is asked.
+  if bodies="$(git -C "$2" log --format=%B "origin/$(field "$1" branch)..HEAD" 2> /dev/null)"; then
+    printf '%s\n' "$bodies" | grep -q '^Learned-From: ' || return 0
+  fi
   out="$(ctx pending request rule --hub "$1" --dir "$2" 2>&1)" || { WHY="could not tell whether others write to this hub (${out#ctx: })"; return 1; }
   [ "$out" != request ] || RULE=request LEARNED=yes
 }
