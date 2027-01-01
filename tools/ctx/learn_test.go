@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1111,18 +1112,27 @@ func transcript(t *testing.T, steps ...[3]string) string {
 }
 
 // transcriptAt is the record of a session that stands in dir and starts a step each minute, of half a minute each.
+// "Bash@/other" is a command that leaves the session in /other, and a third part is the folder on the call's own line.
 func transcriptAt(t *testing.T, dir string, start time.Time, steps ...[3]string) string {
 	t.Helper()
 	var lines []string
 	for i, s := range steps {
 		id := "toolu_" + string(rune('a'+i))
+		tool := strings.Split(s[0], "@")
 		input := map[string]any{"command": s[1]}
-		if s[0] != "Bash" {
+		if tool[0] != "Bash" {
 			input = map[string]any{"file_path": s[1]}
 		}
+		own := dir
+		if len(tool) > 1 {
+			dir = tool[1]
+		}
+		if len(tool) > 2 {
+			own = tool[2]
+		}
 		began := start.Add(time.Duration(i) * time.Minute)
-		use, _ := json.Marshal(map[string]any{"type": "assistant", "isSidechain": false, "sessionId": "s1", "cwd": dir, "timestamp": began.UTC().Format("2006-01-02T15:04:05.000Z"),
-			"message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "tool_use", "id": id, "name": s[0], "input": input}}}})
+		use, _ := json.Marshal(map[string]any{"type": "assistant", "isSidechain": false, "sessionId": "s1", "cwd": own, "timestamp": began.UTC().Format("2006-01-02T15:04:05.000Z"),
+			"message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "tool_use", "id": id, "name": tool[0], "input": input}}}})
 		result, _ := json.Marshal(map[string]any{"type": "user", "isSidechain": false, "sessionId": "s1", "cwd": dir, "timestamp": began.Add(30 * time.Second).UTC().Format("2006-01-02T15:04:05.000Z"),
 			"message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "is_error": strings.HasPrefix(s[2], "Exit code"), "content": s[2]}}}})
 		lines = append(lines, string(use), string(result))
@@ -1157,13 +1167,30 @@ func TestLearnSessionFindsARepairInThePersonsOwnSession(t *testing.T) {
 			{"Bash", "cat notes.txt", "Exit code 1\ncat: notes.txt: No such file or directory"}, {"Write", "/work/notes.txt", "ok"}, {"Bash", "cat notes.txt", "hello"}}, ""},
 		{"never failed", [][3]string{
 			{"Edit", "/work/saltmarsh/passes.py", "ok"}, {"Bash", "make check-units", passed}}, ""},
+		{"edited, then the same words passed in another folder", [][3]string{
+			{"Bash", "make check-units", failed}, {"Edit", "/work/saltmarsh/passes.py", "ok"}, {"Bash", "cd ../tides && make check-units", passed}}, ""},
+		{"the same, in a folder named by a variable", [][3]string{
+			{"Bash", "make check-units", failed}, {"Edit", "/work/saltmarsh/passes.py", "ok"}, {"Bash@/tides", `cd "$TIDES" && make check-units`, passed}}, ""},
+		{"the same, after an earlier command moved there", [][3]string{
+			{"Bash", "make check-units", failed}, {"Edit", "/work/saltmarsh/passes.py", "ok"}, {"Bash@/tides", "cd ../tides && ls", "Makefile"}, {"Bash", "make check-units", passed}}, ""},
+		{"passed in another folder first, then repaired in its own", [][3]string{
+			{"Bash", "make check-units", failed}, {"Bash@/tides", "cd ../tides && make check-units", passed}, {"Edit", "/work/saltmarsh/passes.py", "ok"},
+			{"Bash@/work", "cd '/work' && make check-units", passed}}, "/work/saltmarsh/passes.py"},
+		// A command that fails leaves the session where it stood, and the same command that passes moves it.
+		{"both runs move to the folder first", [][3]string{
+			{"Bash", "cd api && make check-units", failed}, {"Edit", "/work/saltmarsh/passes.py", "ok"}, {"Bash@/work/api", "cd api && make check-units", passed}}, "/work/saltmarsh/passes.py"},
+		// As in a real record, where a call sent together with others named the folder that one of them moved to.
+		{"the failing call's own line names a later folder", [][3]string{
+			{"Bash", "git status --short", ""}, {"Bash@/work@/work/api", "cd api && make check-units", failed}, {"Edit", "/work/saltmarsh/passes.py", "ok"},
+			{"Bash@/work/api", "cd api && make check-units", passed}}, "/work/saltmarsh/passes.py"},
 	}
 	for _, c := range cases {
 		repairs := sessionRepairs(t, transcript(t, c.steps...))
+		first := slices.IndexFunc(c.steps, func(s [3]string) bool { return strings.HasPrefix(s[2], "Exit code") })
 		switch {
 		case c.want == "" && len(repairs) != 0:
 			t.Errorf("%s: found %+v", c.name, repairs)
-		case c.want != "" && (len(repairs) != 1 || repairs[0].Check != c.steps[0][1] || strings.Join(repairs[0].Files, ",") != c.want ||
+		case c.want != "" && (len(repairs) != 1 || repairs[0].Check != c.steps[first][1] || strings.Join(repairs[0].Files, ",") != c.want ||
 			!strings.HasPrefix(repairs[0].Failed, "Exit code 2\nsaltmarsh/passes.py:19: true division")):
 			t.Errorf("%s: got %+v", c.name, repairs)
 		}
@@ -1227,6 +1254,7 @@ func TestLearnSessionSeesWhatTheShellChanged(t *testing.T) {
 	fail := [3]string{"Bash", check, "Exit code 2\npython3 tools/check_catalog.py\nfr.json has no notice full\nmake: *** [check-catalog] Error 1"}
 	pass := [3]string{"Bash", check, "python3 tools/check_catalog.py\ncatalog: 3 languages hold the same 4 notices"}
 	shell := [3]string{"Bash", restore, ""}
+	const inRoot = `cd "$ROOT" && ` + check
 	edit := [3]string{"Edit", fr, "ok"}
 	cases := []struct {
 		name   string
@@ -1246,6 +1274,7 @@ func TestLearnSessionSeesWhatTheShellChanged(t *testing.T) {
 		{"only the failing check wrote a file", [][3]string{fail, pass}, map[string]string{fr: "11:58:10"}, false, false},
 		{"only the passing check wrote a file", [][3]string{fail, pass}, map[string]string{fr: "11:59:10"}, false, false},
 		{"promote's own file, in a home folder that is a repository", [][3]string{fail, edit, pass}, map[string]string{fr: "11:59:10", ".config/ctx/pending/s1/items.json": "12:00:40"}, false, true},
+		{"the check runs in a folder named by a variable", [][3]string{{"Bash", inRoot, fail[2]}, shell, {"Bash", inRoot, pass[2]}}, map[string]string{fr: "11:59:10"}, false, true},
 		{"failed again, and the same file was written again", [][3]string{fail, shell, pass, fail, shell, pass}, map[string]string{fr: "12:02:10"}, false, true},
 	}
 	for _, c := range cases {
@@ -1278,7 +1307,7 @@ func TestLearnSessionSeesWhatTheShellChanged(t *testing.T) {
 		switch {
 		case !c.found && len(repairs) != 0:
 			t.Errorf("%s: found %+v", c.name, repairs)
-		case c.found && (len(repairs) != 1 || repairs[0].Check != check || len(repairs[0].Files) != 1 || !strings.HasSuffix(repairs[0].Files[0], "/"+fr)):
+		case c.found && (len(repairs) != 1 || repairs[0].Check != c.steps[0][1] || len(repairs[0].Files) != 1 || !strings.HasSuffix(repairs[0].Files[0], "/"+fr)):
 			t.Errorf("%s: got %+v, want one repair of %s", c.name, repairs, fr)
 		}
 	}

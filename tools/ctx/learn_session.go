@@ -23,7 +23,7 @@ type sessionEvent struct {
 	Command      string // a command that ended, or
 	Failed       bool
 	Output       string
-	Dir          string    // where the session stood when it ended
+	Dir          string    // where its last part ran
 	Began, Ended time.Time // zero in a record that holds no times
 	Edit         string    // a file an edit tool changed
 }
@@ -37,6 +37,9 @@ type treeFile struct {
 // checkCommandRe picks the commands that are checks: a build, a test run, a linter. A listing that fails until
 // a file exists is no check.
 var checkCommandRe = regexp.MustCompile(`(?i)(^|[^a-z0-9])(test|tests|check|lint|build|vet|verify|typecheck|compile|tsc|pytest|jest|vitest|rspec|mypy|ruff|eslint|clippy|golangci-lint|make)([^a-z0-9]|$)`)
+
+// movesRe finds the folder that a part of a command moves to, quoted or not.
+var movesRe = regexp.MustCompile(`(?:^|&&|;|\n)[ \t]*(?:cd|pushd)[ \t]+((?:"[^"]*"|'[^']*'|\\.|[^\s;&|<>()"'\\])+)`)
 
 // failedRunRe is how a session's record opens the result of a command that ended with a failure.
 var failedRunRe = regexp.MustCompile(`^(Error: )?Exit code [1-9]\d*\b`)
@@ -88,17 +91,23 @@ func readSessionEvents(file string) ([]sessionEvent, error) {
 		} `json:"message"`
 	}
 	type call struct {
-		command, edit string
-		began         time.Time
+		command, dir, edit string
+		began              time.Time
 	}
 	pending := map[string]call{} // by tool use id
 	var events []sessionEvent
+	stood := ""
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
 		var l line
 		if json.Unmarshal(sc.Bytes(), &l) != nil || l.Sidechain || (l.Type != "assistant" && l.Type != "user") {
 			continue
+		}
+		// A call's own line can come late and name the folder that a call sent with it moved to, so a call starts
+		// from where the last answer left the session.
+		if l.Type == "user" || stood == "" {
+			stood = l.Cwd
 		}
 		var blocks []block
 		if json.Unmarshal(l.Message.Content, &blocks) != nil {
@@ -110,7 +119,7 @@ func readSessionEvents(file string) ([]sessionEvent, error) {
 			case "tool_use":
 				if b.Name == "Bash" {
 					command, _ := b.Input["command"].(string)
-					pending[b.ID] = call{command: strings.TrimSpace(command), began: at}
+					pending[b.ID] = call{command: strings.TrimSpace(command), dir: ranIn(stood, command), began: at}
 				} else if editTools[b.Name] {
 					file, _ := b.Input["file_path"].(string)
 					if file == "" {
@@ -130,12 +139,27 @@ func readSessionEvents(file string) ([]sessionEvent, error) {
 				}
 				if what.command != "" {
 					events = append(events, sessionEvent{Command: what.command, Failed: b.IsError || failedRunRe.MatchString(text), Output: text,
-						Dir: l.Cwd, Began: what.began, Ended: at})
+						Dir: what.dir, Began: what.began, Ended: at})
 				}
 			}
 		}
 	}
 	return events, sc.Err()
+}
+
+// ranIn is the folder that the last part of command ran in, for a session that stood in dir. The folder a record
+// gives at the command's end is another one where the command failed, or moved out of the project: the session
+// then stays where it stood. A folder named by a variable is kept as written, so that two runs of one command
+// still agree and no other command is taken for it.
+func ranIn(dir, command string) string {
+	for _, m := range movesRe.FindAllStringSubmatch(command, -1) {
+		to := strings.NewReplacer(`"`, "", "'", "", `\`, "").Replace(m[1])
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(dir, to)
+		}
+		dir = to
+	}
+	return realPath(dir)
 }
 
 // resultText is a tool result's text, whether the record holds it as one string or as parts.
@@ -162,6 +186,10 @@ func resultText(raw json.RawMessage) string {
 func changedSince(dir string, since time.Time) []treeFile {
 	if dir == "" || since.IsZero() {
 		return nil
+	}
+	// A folder named by a variable, or removed since, is not there: the nearest one above it is asked.
+	for !dirExists(dir) && dir != filepath.Dir(dir) {
+		dir = filepath.Dir(dir)
 	}
 	root := git(dir, "rev-parse", "--show-toplevel")
 	if root == "" {
@@ -196,10 +224,11 @@ func realPath(file string) string {
 	return file
 }
 
-// findSessionRepair applies the merged-request rule to a session: the same check command failed, files were
-// changed, it passed, and nothing was changed after. A pass with no change since the failure is a flaky check and
-// never counts, and neither does a pass after the check's own definition or tests were changed. Where several
-// checks qualify, the one that passed last is taken. Files under ctx's own folder are ctx's bookkeeping.
+// findSessionRepair applies the merged-request rule to a session: a check command failed, files were changed, the
+// same command passed in the same folder, and nothing was changed after. A pass with no change since the failure
+// is a flaky check and never counts, and neither does a pass after the check's own definition or tests were
+// changed. Where several checks qualify, the one that passed last is taken. Files under ctx's own folder are
+// ctx's bookkeeping.
 func findSessionRepair(events []sessionEvent, extra []string) *sessionRepair {
 	own := localCtxDir() + string(filepath.Separator)
 	type state struct {
@@ -211,7 +240,8 @@ func findSessionRepair(events []sessionEvent, extra []string) *sessionRepair {
 		passed             time.Time
 		tree               []treeFile
 	}
-	checks := map[string]*state{}
+	type check struct{ dir, command string }
+	checks := map[check]*state{}
 	lastEdit := -1
 	var edits []struct {
 		at   int
@@ -232,16 +262,17 @@ func findSessionRepair(events []sessionEvent, extra []string) *sessionRepair {
 			continue
 		}
 		if e.Failed {
-			s := checks[e.Command]
+			name := check{e.Dir, e.Command}
+			s := checks[name]
 			if s == nil {
 				s = &state{passedAt: -1}
-				checks[e.Command] = s
+				checks[name] = s
 			}
 			s.failedAt, s.output, s.ok = i, e.Output, false
 			continue
 		}
 		for name, s := range checks {
-			if !endsWith(e.Command, name) {
+			if e.Dir != name.dir || !endsWith(e.Command, name.command) {
 				continue
 			}
 			s.passedAt, s.passed = i, e.Ended
@@ -257,7 +288,7 @@ func findSessionRepair(events []sessionEvent, extra []string) *sessionRepair {
 			// What the check itself writes while it runs is no change to the code. Where the command did more
 			// than run the check, the time on a file cannot tell the two apart, and its change counts.
 			until, later := e.Ended, false
-			if name == e.Command {
+			if name.command == e.Command {
 				until = e.Began
 			}
 			s.tree = changedSince(e.Dir, events[s.failedAt].Ended)
@@ -274,8 +305,8 @@ func findSessionRepair(events []sessionEvent, extra []string) *sessionRepair {
 		}
 	}
 	var best *state
-	var name string
-	for cmd, s := range checks {
+	var command string
+	for name, s := range checks {
 		if !s.ok || s.flaky || s.passedAt < lastEdit {
 			continue
 		}
@@ -293,14 +324,14 @@ func findSessionRepair(events []sessionEvent, extra []string) *sessionRepair {
 			continue
 		}
 		if best == nil || s.passedAt > best.passedAt {
-			best, name = s, cmd
+			best, command = s, name.command
 		}
 	}
 	if best == nil {
 		return nil
 	}
 	out, _ := cutRunes(strings.TrimSpace(best.output), 400)
-	return &sessionRepair{Check: name, Failed: out, Files: dedupe(best.files)}
+	return &sessionRepair{Check: command, Failed: out, Files: dedupe(best.files)}
 }
 
 // learnSession prints the repair this session holds, for /ctx:promote to offer as a note.
