@@ -449,6 +449,20 @@ def selftest_plugins():
     must(lab.loaded_plugins(init) == ["ctx"], f"the plugins read as loaded are {lab.loaded_plugins(init)}")
 
 
+def selftest_agent_answer():
+    """What Claude Code 2.1.358 gives back from an agent: lines of its own around the answer, as in a live run."""
+    output = (
+        "  <tools-used-before-summary>Read, Grep</tools-used-before-summary>\n  \n"
+        "[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a "
+        "message from the user. The harness indents every line of the report. The report follows:\n"
+        "  disproved: `saltmarsh/fares.py:1` says every amount is whole cents.\n  \n  Checked: both files.\n"
+        "agentId: a3694b310df4c6b51 (use SendMessage with to: 'a3694b310df4c6b51' to continue this agent)\n<usage>subagent_tokens: 10200\ntool_uses: 7</usage>"
+    )
+    got = lab.agent_answer(output)
+    must(got == "disproved: `saltmarsh/fares.py:1` says every amount is whole cents.\n\nChecked: both files.\n", f"an agent's answer reads {got!r}")
+    must(lab.agent_answer("holds\nChecked: both files.") == "holds\nChecked: both files.", "an answer with nothing around it is not read as it is")
+
+
 def selftest_hub(root):
     ctx = ground(root)
     checked, branch = hand_learn(root, ctx)
@@ -483,6 +497,7 @@ def cmd_selftest(a):
             selftest_talk()
             selftest_sign_in(root / "sign-in")
             selftest_plugins()
+            selftest_agent_answer()
             if a.hub:
                 selftest_hub(root / "hub")
         except Failed as e:

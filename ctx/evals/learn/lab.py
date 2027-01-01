@@ -8,9 +8,11 @@ the shell that started the runner.
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
+import textwrap
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -85,6 +87,8 @@ exec {security} "$@"
 # goes on, so that an agent's answer stands in the record of its call.
 QUIET = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
          "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+# What Claude Code puts around an agent's answer, whose every line it indents by two spaces.
+HAND_BACK = re.compile(r"^\[Subagent hand-back\].* The report follows:\n((?:  .*(?:\n|$)|\n)+)", re.M)
 
 
 def run(cmd, cwd=None, env=None, check=True, stdin=None, timeout=600):
@@ -374,7 +378,8 @@ def session(prompt, cwd, env, record, *, allowed, budget, turns=None, resume=Non
 
 def read_stream(record):
     """What a session's stream says: how it started, each tool call, what it told the person, how it ended, and what
-    it cost. "text" is its last message, "said" every message of the main session."""
+    it cost. "text" is its last message, "said" every message of the main session. A call is "refused" when it came
+    back as an error, whether Claude Code never ran it or it failed."""
     init, result, tools, by_id, said = None, None, [], {}, []
     for line in Path(record).read_text(encoding="utf-8", errors="replace").splitlines():
         try:
@@ -393,14 +398,14 @@ def read_stream(record):
             if part.get("type") == "tool_use":
                 # "agent" is the call that started the agent this call was made by; the main session has none.
                 call = {"id": part.get("id"), "name": part.get("name"), "input": part.get("input") or {},
-                        "agent": event.get("parent_tool_use_id"), "output": ""}
+                        "agent": event.get("parent_tool_use_id"), "output": "", "refused": False}
                 tools.append(call)
                 by_id[part.get("id")] = call
             elif part.get("type") == "tool_result" and part.get("tool_use_id") in by_id:
                 answer = part.get("content")
                 if isinstance(answer, list):
                     answer = "\n".join(str(p.get("text", "")) for p in answer if isinstance(p, dict))
-                by_id[part["tool_use_id"]]["output"] = str(answer or "")
+                by_id[part["tool_use_id"]].update(output=str(answer or ""), refused=bool(part.get("is_error")))
             elif part.get("type") == "text" and kind == "assistant" and not event.get("parent_tool_use_id"):
                 said.append(str(part.get("text") or ""))
     reading = {"init": init, "tools": tools, "session_id": (result or init or {}).get("session_id"), "text": "", "said": "\n".join(said), "cost": None,
@@ -420,6 +425,12 @@ def read_stream(record):
     reading.update(text=str(result.get("result") or ""), cost=result.get("total_cost_usd"), turns=result.get("num_turns"),
                    ended=subtype or "unknown", started=capped or not result.get("is_error") or bool(tools))
     return reading
+
+
+def agent_answer(output):
+    """An agent's own answer, out of what the call that started it gave back."""
+    found = HAND_BACK.search(output)
+    return textwrap.dedent(found.group(1)) if found else output
 
 
 ONE_WORD = "Answer with the one word done."
