@@ -15,9 +15,16 @@ import (
 // parsed falls back to the plain reader with a warning, so the hub stays searchable.
 func readHub(h Hub) readResult {
 	res := readNotes(h)
-	if h.Format != "builtin:ctx-agent" && hasHistory(h) { // readAgentHub reads the history itself, for its dates
-		setAuthors(res.Notes, h.Root(), gitHistory(h.Root()))
+	// readAgentHub reads the history itself, and an undated repo doc stays undated: its card says so.
+	if h.Format == "builtin:ctx-agent" || h.Format == "builtin:repo-docs" {
+		return res
 	}
+	var history map[string]fileHistory
+	if hasHistory(h) {
+		history = gitHistory(h.Root())
+		setAuthors(res.Notes, h.Root(), history)
+	}
+	setUpdated(res.Notes, h.Root(), history)
 	return res
 }
 
@@ -217,7 +224,7 @@ func readPersonalHub(h Hub) readResult {
 			seen[str(fm["id"])] = true
 			n := Note{Hub: h.Name, ID: str(fm["id"]), Path: p, Body: body, Kind: str(fm["kind"]), Title: titleOf(fm, body, p),
 				Summary: summaryOf(fm, body), Status: "active", Scope: "personal", Date: dateOf(fm["date"]),
-				Updated: mtimeDate(p), ContentHash: hashBody(body), StaleDays: 365}
+				ContentHash: hashBody(body), StaleDays: 365}
 			if n.Kind == "" {
 				n.Kind = "note"
 			}

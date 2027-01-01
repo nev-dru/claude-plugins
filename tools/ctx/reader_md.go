@@ -214,9 +214,7 @@ func readMarkdownHub(h Hub, spec *HubSpec) readResult {
 			if n.Date == "" {
 				n.Date = datePrefixRe.FindString(filepath.Base(p))
 			}
-			if n.Updated = dateOf(fm["modified"]); n.Updated == "" {
-				n.Updated = mtimeDate(p)
-			}
+			n.Updated = dateOf(fm["modified"]) // "" when it has none: readHub dates the note
 			n.AppliesTo, n.Labels, n.Sources = stringList(fm["applies_to"]), labelsOf(fm["labels"]), stringList(fm["sources"])
 			n.ContentHash, n.StaleDays = hashBody(body), spec.staleDays(n.Kind)
 			if seen[n.Key()] {
