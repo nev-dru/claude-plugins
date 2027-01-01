@@ -261,6 +261,11 @@ func TestBothListsSayWhyTheyCannotListWhatWaits(t *testing.T) {
 			writeFile(t, filepath.Join(clone, ".git", "HEAD"), "no branch\n")
 			return "orbit: some commits may wait to be pushed\n" + unlisted("the commits", "main", anyWords)
 		},
+		"git cannot read the clone, and a session has a checkout of it": func(t *testing.T, clone string) string {
+			commitNote(t, clone, filepath.Join(localCtxDir(), "promote", "orbit-20260309-111500-512"), "Uploads resume")
+			writeFile(t, filepath.Join(clone, ".git", "HEAD"), "no branch\n")
+			return "orbit: some commits may wait to be pushed\n" + unlisted("the commits", "main", anyWords)
+		},
 		"the host renamed its branch, and a sync fetched it": func(t *testing.T, clone string) string {
 			sha := keep(t, clone, kept)
 			origin, _ := gitCmd(clone, "remote", "get-url", "origin")
@@ -431,14 +436,6 @@ func TestBothListsNameACommitItsSessionNeverPublished(t *testing.T) {
 				kept, _ := gitCmd(clone, "rev-parse", "refs/ctx/pending/orbit/20260309-091200-288")
 				return "orbit: 2 commits pending\n" + row(kept[:7], "Uploads resume", "not pushed yet", "ctx-promote push orbit") + row(sha, "Retry budget is 7 attempts", open, publish)
 			}},
-		"git cannot read another checkout": {
-			before: func(t *testing.T, clone, _ string) {
-				commitNote(t, clone, filepath.Join(localCtxDir(), "promote", "orbit-20260309-091200-288"), "Uploads resume")
-				writeFile(t, filepath.Join(clone, ".git", "worktrees", "orbit-20260309-091200-288", "HEAD"), strings.Repeat("a", 40)+"\n")
-			},
-			want: func(_ *testing.T, _, sha, publish string) string {
-				return "orbit: 1 commit pending\n" + row(sha, "Retry budget is 7 attempts", open, publish)
-			}},
 		"published": {before: func(t *testing.T, _, checkout string) { gitIn(t, checkout, "push", "-q", "origin", "HEAD:main") }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -463,6 +460,117 @@ func TestBothListsNameACommitItsSessionNeverPublished(t *testing.T) {
 			}
 			if got := statusList(t); got != status {
 				t.Errorf("ctx status reads:\n%s\nwant:\n%s", got, status)
+			}
+		})
+	}
+}
+
+// Requirement: when git cannot read the checkout in which a session wrote a note, ctx pending
+// and ctx status say that a note may wait there and why ctx cannot list it, and name what else waits as before. What they
+// say to do takes the line away. A folder that is no session's checkout of this hub gives no line.
+func TestBothListsSayWhenTheyCannotReadASessionsCheckout(t *testing.T) {
+	const id, other = "orbit-20260309-101500-411", "orbit-20260309-091200-288"
+	const anyWords = "(its own words)" // git's differ with its version and with what is wrong
+	record := func(clone, file string) string { return filepath.Join(clone, ".git", "worktrees", id, file) }
+	remove := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row := func(promote, why string) string {
+		return "  a note may wait where ctx cannot list it\n    waits: git cannot read a session's checkout (" + why + ")\n" +
+			"    clears: copy any note you still want out of " + filepath.Join(promote, id) + ", then delete that folder\n"
+	}
+	const head, gitSays, noRecord = "orbit: some commits may wait to be pushed\n", "git says fatal: " + anyWords, "the hub's clone has no record of " + id
+	for name, c := range map[string]struct {
+		damage func(t *testing.T, clone, promote string)
+		want   func(t *testing.T, clone, promote string) string // nil when nothing is listed
+	}{
+		"its commit is gone": {
+			damage: func(t *testing.T, clone, _ string) { writeFile(t, record(clone, "HEAD"), strings.Repeat("a", 40)+"\n") },
+			want:   func(_ *testing.T, _, promote string) string { return head + row(promote, gitSays) }},
+		"a crash left its HEAD empty": {
+			damage: func(t *testing.T, clone, _ string) { writeFile(t, record(clone, "HEAD"), "") },
+			want:   func(_ *testing.T, _, promote string) string { return head + row(promote, gitSays) }},
+		"a crash left git's record of its folder empty": {
+			damage: func(t *testing.T, clone, _ string) { writeFile(t, record(clone, "gitdir"), "") },
+			want:   func(_ *testing.T, _, promote string) string { return head + row(promote, noRecord) }},
+		"another session's cleanup pruned that record": {
+			damage: func(t *testing.T, clone, _ string) {
+				writeFile(t, record(clone, "gitdir"), "")
+				gitIn(t, clone, "worktree", "prune")
+			},
+			want: func(_ *testing.T, _, promote string) string { return head + row(promote, noRecord) }},
+		"git reads another checkout": {
+			damage: func(t *testing.T, clone, promote string) {
+				commitNote(t, clone, filepath.Join(promote, other), "Uploads resume")
+				writeFile(t, record(clone, "HEAD"), strings.Repeat("a", 40)+"\n")
+			},
+			want: func(_ *testing.T, _, promote string) string {
+				sha, _ := gitCmd(filepath.Join(promote, other), "rev-parse", "HEAD")
+				return "orbit: 1 commit pending\n  " + sha[:7] + " promote: Uploads resume\n" +
+					"    waits: the session that wrote it has not pushed it yet; if that session is still open, finish there\n" +
+					"    clears: ctx-promote publish orbit '" + filepath.Join(promote, other) + "' main\n" + row(promote, gitSays) +
+					"  no longer wanted, or its request was closed: ctx-promote drop orbit <commit>, which shows its text first\n"
+			}},
+		"the folder of the checkouts is no folder": {
+			damage: func(t *testing.T, _, promote string) {
+				remove(t, promote)
+				writeFile(t, promote, "")
+			},
+			want: func(_ *testing.T, _, promote string) string {
+				return head + "  a note may wait where ctx cannot list it\n    waits: ctx cannot look into the sessions' checkouts (" + anyWords + ")\n" +
+					"    clears: make " + filepath.Join(localCtxDir(), "promote") + " a folder you can read\n"
+			}},
+		"only folders of another hub and of a replay are left": {
+			damage: func(t *testing.T, clone, promote string) {
+				gitIn(t, clone, "worktree", "remove", "--force", filepath.Join(promote, id))
+				for _, d := range []string{"orbit-east-20260309-101500-411", "orbit-retry-20260309-101500-411"} {
+					writeFile(t, filepath.Join(promote, d, "timeline.md"), "# Timeline\n")
+				}
+			}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clone := orbitClone(t)
+			promote := filepath.Join(localCtxDir(), "promote")
+			commitNote(t, clone, filepath.Join(promote, id), "Retry budget is 7 attempts")
+			// git names the checkout by its real path, and a scratch folder on macOS is behind a symbolic link.
+			promote, err := filepath.EvalSymlinks(promote)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.damage(t, clone, promote)
+			pending, status := "nothing pending\n", ""
+			if c.want != nil {
+				status = c.want(t, clone, promote)
+				pending = status
+			}
+			words := regexp.MustCompile(`(git says fatal: |sessions' checkouts \()[^)]+\)\n`)
+			if got := words.ReplaceAllString(pendingList(t), "${1}"+anyWords+")\n"); got != pending {
+				t.Errorf("ctx pending reads:\n%s\nwant:\n%s", got, pending)
+			}
+			if got := words.ReplaceAllString(statusList(t), "${1}"+anyWords+")\n"); got != status {
+				t.Errorf("ctx status reads:\n%s\nwant:\n%s", got, status)
+			}
+			if c.want == nil {
+				return
+			}
+			var rows []waitingCommit
+			if err := json.Unmarshal([]byte(pendingList(t, "--json")), &rows); err != nil {
+				t.Fatal(err)
+			}
+			if last := rows[len(rows)-1]; last.Hub != "orbit" || last.Reason != "unreadable" || last.Commit != "" {
+				t.Errorf("ctx pending --json gives the checkout %+v", last)
+			}
+			if dirExists(promote) {
+				remove(t, filepath.Join(promote, id))
+				remove(t, filepath.Join(promote, other))
+			} else {
+				remove(t, promote)
+			}
+			if got, status := pendingList(t), statusList(t); got != "nothing pending\n" || status != "" {
+				t.Errorf("after the folder went, ctx pending reads:\n%s\nand ctx status:\n%s", got, status)
 			}
 		})
 	}

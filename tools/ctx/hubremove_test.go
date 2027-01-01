@@ -110,6 +110,14 @@ func TestHubRemoveRefusesWhileACheckoutHoldsAnUnpublishedNote(t *testing.T) {
 			want: func(_, _ string) string {
 				return "cannot tell which commits wait in its checkouts under " + filepath.Join(localCtxDir(), "promote") + ": git says fatal: "
 			}},
+		// git then leaves the checkout out of its list and says nothing.
+		"git's record of the checkout is damaged": {
+			before: func(t *testing.T, clone, _, _ string) {
+				writeFile(t, filepath.Join(clone, ".git", "worktrees", "orbit-"+id, "gitdir"), "")
+			},
+			want: func(_, _ string) string {
+				return "cannot tell which commits wait in its checkouts under " + filepath.Join(localCtxDir(), "promote") + ": the hub's clone has no record of orbit-" + id + "\n"
+			}},
 		"--force":   {flags: []string{"--force"}},
 		"published": {before: func(t *testing.T, _, checkout, _ string) { gitIn(t, checkout, "push", "-q", "origin", "HEAD:main") }},
 		"in a request": {before: func(t *testing.T, clone, _, sha string) {

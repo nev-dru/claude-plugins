@@ -213,9 +213,9 @@ func status(db *sql.DB, m *Manifest, now time.Time, cwd string) statusData {
 			// The mod runs this on every prompt, so the whole list is read only where these cheaper looks find something, or
 			// cannot tell.
 			if h.Path == "" {
-				unpublished, _ := unpublishedCommits(h)
+				unpublished, unread, lost := unpublishedCommits(h)
 				refs, err := pendingCount(h, h.Root())
-				if s.Hubs[i].Pending = refs + len(unpublished); s.Hubs[i].Pending == 0 && err == nil {
+				if s.Hubs[i].Pending = refs + len(unpublished); s.Hubs[i].Pending == 0 && len(unread) == 0 && lost == nil && err == nil {
 					continue
 				}
 			} else if h.Mode == "editable" {
