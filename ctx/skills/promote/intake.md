@@ -37,7 +37,7 @@ Prefer a second occurrence before promoting anything out of L6 or L7: one-off le
 - **Example:** `- Run make lint && make test before every commit; one test: uv run pytest path::name.`
 
 ### L2 — Triggered pointers (`.claude/rules/ctx-*.md`)
-- **Belongs:** pointer lines only, generated from hub entries' `applies_to: path:<repo>//<glob>`; they load when a matching file is read.
+- **Belongs:** pointer lines only, generated from hub entries' `applies_to: path:<repo>//<glob>`; they load when a matching file is read. A line marked `⚠ old` points to an entry past its age limit.
 - **Signals:** "when you touch `packages/hitl/**`, know that …".
 - **Never hand-written.** To add one, write (or edit) a hub entry with the path glob in `applies_to`; `ctx sync` writes the rule.
 

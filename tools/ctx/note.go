@@ -56,6 +56,19 @@ func ageDays(date string, now time.Time) int {
 	return int(time.Date(y, m, dd, 0, 0, 0, 0, time.Local).Sub(d).Hours()+12) / 24
 }
 
+// noteAge is a note's age in whole days, counted from its last change and else from its date, with that date,
+// and whether the age is past the note's limit. days is -1 when neither date can be read; such a note, and one
+// with no limit (staleDays 0), is never past it. Cards and the pointers ctx adds unasked all ask here, so a
+// pointer is marked exactly when the note's card is.
+func noteAge(updated, date string, staleDays int, now time.Time) (since string, days int, past bool) {
+	since = updated
+	if since == "" {
+		since = date
+	}
+	days = ageDays(since, now)
+	return since, days, staleDays > 0 && days > staleDays
+}
+
 // ageLabel is a short age for a card: 5d, 3w, 4mo, 2y.
 func ageLabel(days int) string {
 	switch {

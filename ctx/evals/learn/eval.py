@@ -137,7 +137,8 @@ def routed(home, ctx, ws, paths):
     if not paths:
         return []
     p = lab.run([ctx, "route", "--files", *paths], cwd=ws, env=lab.small_env(home), check=False)
-    # A line reads "[key] title  (by author) → ctx get key"; the author is left out here.
+    # A line reads "[key] title  (by author) → ctx get key", with the note's age before the author when it is
+    # past its limit; what stands in the parentheses is left out here.
     return re.findall(r"^\[([^\]]+)\] (.*?)(?:  \([^()]*\))? → ", p.stdout, flags=re.M)
 
 

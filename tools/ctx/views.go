@@ -15,7 +15,9 @@ import (
 // entry for the repo, grouped by scope, within viewBudget bytes) and .claude/rules/ctx-<scope>.md (pointer
 // rules that fire on the entries' path globs). Only team-visibility hubs contribute: these files are committed
 // and shared, so a private note never reaches them. A note that held hidden characters
-// stays out too: agents load these files unasked.
+// stays out too: agents load these files unasked. A note past its age limit stays in and is marked with the
+// date of its last change. These files wait, unchanged, for the next sync that writes them, and an age would
+// be wrong the day after; the date stays true. A note that passes its limit in that time has no mark yet.
 const viewBudget = 8000
 
 // reposOf names the repos an entry applies to: repo:<r> and path:<r>//<glob>.
@@ -45,6 +47,7 @@ func pathGlobs(applies []string, repo string) []string {
 
 type viewEntry struct {
 	key, title, summary, scope string
+	old                        string // "" while the note is within its age limit, else the mark its lines carry
 	applies                    []string
 }
 
@@ -59,17 +62,23 @@ func ruleSlug(s string) string {
 
 // generateViews returns the repo's view files (path relative to the repo → content) from the index.
 func generateViews(db *sql.DB, repo string) (map[string]string, error) {
-	rows, err := db.Query(`SELECT key, title, summary, scope, applies_to FROM entries WHERE status='active' AND visibility='team' AND hidden='' ORDER BY title`)
+	rows, err := db.Query(`SELECT key, title, summary, scope, applies_to, COALESCE(updated,''), COALESCE(date,''), COALESCE(stale_days,0)
+		FROM entries WHERE status='active' AND visibility='team' AND hidden='' ORDER BY title`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	now := cardNow()
 	groups := map[string][]viewEntry{}
 	for rows.Next() {
 		var e viewEntry
-		var at string
-		if err := rows.Scan(&e.key, &e.title, &e.summary, &e.scope, &at); err != nil {
+		var at, updated, date string
+		var staleDays int
+		if err := rows.Scan(&e.key, &e.title, &e.summary, &e.scope, &at, &updated, &date, &staleDays); err != nil {
 			return nil, err
+		}
+		if since, _, old := noteAge(updated, date, staleDays, now); old {
+			e.old = "  (⚠ old: last changed " + since + ")"
 		}
 		json.Unmarshal([]byte(at), &e.applies)
 		for _, r := range reposOf(e.applies) {
@@ -95,7 +104,7 @@ func generateViews(db *sql.DB, repo string) (map[string]string, error) {
 	for _, g := range names {
 		lines = append(lines, "## "+g)
 		for _, e := range groups[g] {
-			lines = append(lines, fmt.Sprintf("- [%s] %s — %s", e.key, e.title, e.summary))
+			lines = append(lines, fmt.Sprintf("- [%s] %s%s — %s", e.key, e.title, e.old, e.summary))
 		}
 		lines = append(lines, "")
 	}
@@ -121,7 +130,7 @@ func generateViews(db *sql.DB, repo string) (map[string]string, error) {
 				globSet[x] = true
 			}
 			if len(gl) > 0 {
-				ptrs = append(ptrs, fmt.Sprintf("- [%s] %s → ctx get %s", e.key, e.title, e.key))
+				ptrs = append(ptrs, fmt.Sprintf("- [%s] %s%s → ctx get %s", e.key, e.title, e.old, e.key))
 			}
 		}
 		if len(globSet) == 0 {

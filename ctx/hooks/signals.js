@@ -15,7 +15,8 @@ const UBIQUITOUS = new Set(['CLAUDE.md', 'AGENTS.md', 'README.md', 'MEMORY.md', 
 // Commands whose non-zero exit means "not found", not "failed": they never make an entry suspect.
 const READ_ONLY = new Set(['grep', 'rg', 'ag', 'ack', 'diff', 'cmp', 'test', '[', '[[', 'find', 'ls', 'cat', 'head', 'tail', 'which', 'type', 'stat', 'wc', 'file', 'tree', 'jq', 'awk', 'sed', 'sort', 'uniq'])
 
-// Cards as `ctx search` / `ctx get` / `ctx route` print them: `[key] title  (kind · scope · date · age · by author)` or `[key] title  (by author) → ctx get key`.
+// Cards as `ctx search` / `ctx get` / `ctx route` print them: `[key] title  (kind · scope · date · age · by author)` or
+// `[key] title  (by author) → ctx get key`, where a note past its age limit reads `(⚠ 22mo old · by author)`.
 export function parseCards(text) {
   const out = []
   for (const m of String(text ?? '').matchAll(CARD_RE)) out.push({ id: m[1], title: m[2].trim() })

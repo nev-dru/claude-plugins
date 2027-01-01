@@ -125,7 +125,7 @@ func appliesToPath(appliesJSON, rel string) bool {
 	return false
 }
 
-// cardNow is the clock for card ages; tests replace it.
+// cardNow is the clock for the ages on cards and pointers; tests replace it.
 var cardNow = time.Now
 
 // renderCard: `[key] title  (kind · scope · date · age · by author)` then the summary; ⚠ after the age when the
@@ -141,13 +141,9 @@ func renderCard(c Card) string {
 			meta = append(meta, m)
 		}
 	}
-	since := c.Updated
-	if since == "" {
-		since = c.Date
-	}
-	if d := ageDays(since, cardNow()); d >= 0 {
+	if _, d, old := noteAge(c.Updated, c.Date, c.StaleDays, cardNow()); d >= 0 {
 		a := ageLabel(d)
-		if c.StaleDays > 0 && d > c.StaleDays {
+		if old {
 			a += " ⚠"
 		}
 		meta = append(meta, a)

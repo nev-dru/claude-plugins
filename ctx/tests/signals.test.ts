@@ -16,6 +16,13 @@ test('parseCards reads a pointer that names its author', async () => {
   ])
 })
 
+// Ask: a pointer to a note past its age limit says so. The pane lists such a pointer by its title alone.
+test('parseCards reads a pointer that says its note is old', async () => {
+  expect(parseCards('[orbit:notes/upload-retries.md] Upload retries stop after 7 attempts  (⚠ 22mo old · by Dana Reyes) → ctx get orbit:notes/upload-retries.md')).toEqual([
+    { id: 'orbit:notes/upload-retries.md', title: 'Upload retries stop after 7 attempts' },
+  ])
+})
+
 test('distinctiveTerms keeps identifiers and drops common words', async () => {
   const terms = distinctiveTerms('Always pass Idempotency-Key. RUMBA_REPORT_MARKDOWN is read in docs/ci.md; the default version requires python:3.12 and build_prefix.')
   expect(terms).toContain('Idempotency-Key')
