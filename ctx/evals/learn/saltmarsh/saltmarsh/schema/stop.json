@@ -1,0 +1,8 @@
+{
+  "kind": "stop",
+  "fields": {
+    "code": {"type": "string", "required": true},
+    "name": {"type": "string", "required": true},
+    "step_free": {"type": "boolean", "required": false}
+  }
+}

@@ -22,6 +22,8 @@ func usage() {
   ctx route --files a.go b.py ...
   ctx sync [--check | --from DIR] [--hub H]... [--no-views] [--background]
   ctx place signals [items.json] | apply [plan.json] [--dir HUB=DIR]... | session | cleanup
+  ctx learn projects | collect [--since DATE] [--limit TOKENS] [--check-path GLOB]... PROJECT... | notes | check [proposals.json] | done
+  ctx learn session [--transcript FILE] [--check-path GLOB]...
   ctx scan --hub H (--range DIR | FILE...) [--text FILE]... [--plan P] [--manifest M]
   ctx scan --range DIR --since COMMIT
   ctx hub list | path NAME | show NAME [--json | --field F] | draft NAME [--accept | --commit DIR] | default NAME|none | remove NAME [--force] | set NAME key=value...
@@ -518,6 +520,8 @@ func main() {
 		os.Exit(code)
 	case "place":
 		err = placeCommand(args, indexFlag)
+	case "learn":
+		err = learnCommand(args, indexFlag)
 	case "hub":
 		err = hubCommand(args)
 	case "local":

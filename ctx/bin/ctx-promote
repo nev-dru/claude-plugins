@@ -21,6 +21,10 @@
 # holds it. `push` rebases a request that no longer merges, on ctx's own branch only and never over a commit
 # someone else added to it.
 #
+# Notes that /ctx:learn learned from merged requests go the same way on every hub that someone else has written
+# to, also one that takes direct pushes: nobody but the person who ran it has read them yet. Their request tells
+# its reader what to check.
+#
 # A person can take back a commit that waits: `drop` prints its text and the answers, and drops nothing without one.
 # Only the answer `host` changes the host. It deletes ctx's own branch, which closes the request, or takes the commit
 # out of a branch that holds others, and like `push` it never touches a commit someone else added.
@@ -53,6 +57,20 @@ managed() { [ "$(field "$1" managed)" = true ]; }
 rule() { # rule <hub>: how its HUB.md says a commit reaches the hub. RULE is push or request; status 1, WHY holding
   # ctx's words, when it says neither: a hub that asks for requests must not get a push for a slip in its file.
   RULE="$(field "$1" publish 2> /dev/null)" || { WHY="$(field "$1" publish 2>&1 || true)"; WHY="${WHY#ctx: }"; return 1; }
+}
+
+learned_rule() { # learned_rule <hub> <dir>: after rule. Notes learned from merged requests reach a hub that others
+  # write to only through a request, so that one of them reads the notes first: RULE becomes request and LEARNED
+  # yes. Status 1, WHY holding the words, when ctx cannot tell: such notes are then not pushed either.
+  local out bodies; LEARNED=""
+  [ "$RULE" != request ] || return 0
+  # Only a commit of a learning run carries this trailer, which ctx place apply writes. A push without one asks
+  # ctx nothing more and goes as it always went; when git cannot list the commits, ctx is asked.
+  if bodies="$(git -C "$2" log --format=%B "origin/$(field "$1" branch)..HEAD" 2> /dev/null)"; then
+    printf '%s\n' "$bodies" | grep -q '^Learned-From: ' || return 0
+  fi
+  out="$(ctx pending request rule --hub "$1" --dir "$2" 2>&1)" || { WHY="could not tell whether others write to this hub (${out#ctx: })"; return 1; }
+  [ "$out" != request ] || RULE=request LEARNED=yes
 }
 
 LOCK=""
@@ -169,7 +187,8 @@ push_once() { # push_once <checkout> <branch>: one push, never forced. PUSHED is
 branch_push() { # branch_push <checkout> <branch> <target> <title> [<held> [<from>]]: push HEAD, or <from>, to a branch
   # of the writer's own; an empty <from> deletes the branch.
   # A title asks GitLab, through git push options, to open the merge request with the push; a host that takes no
-  # push options ends the push before it reports on the branch, and gets the same push without them. <held> is
+  # push options ends the push before it reports on the branch, and gets the same push without them. NOTE, when
+  # the caller set it, becomes that merge request's text: what its reviewer checks in learned notes. <held> is
   # the commit the branch holds on the host as ctx left it: the push then replaces that commit and no other
   # (--force-with-lease), so a commit someone else put on the branch is never overwritten. BPUSH is ok, changed
   # (the branch is not as ctx left it), refused or unreachable. WHY holds the words, ANSWER all the host printed.
@@ -179,6 +198,7 @@ branch_push() { # branch_push <checkout> <branch> <target> <title> [<held> [<fro
   [ -z "$held" ] || lease=("--force-with-lease=refs/heads/$b:$held")
   if [ -n "$title" ] && [ "$HOST" != github ]; then
     opts=(-o merge_request.create -o "merge_request.target=$target" -o "merge_request.title=$title" -o merge_request.remove_source_branch)
+    [ -z "${NOTE:-}" ] || opts+=(-o "merge_request.description=$NOTE")
   fi
   ANSWER="$(git -C "$co" push --porcelain ${lease[@]+"${lease[@]}"} ${opts[@]+"${opts[@]}"} origin "$from:refs/heads/$b" 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ] && [ -n "$title" ] && [ "$HOST" != github ] && ! printf '%s\n' "$ANSWER" | grep -q $'^!\t'; then
@@ -263,6 +283,7 @@ land() { # land <hub> <worktree> <tip>…: put the tips' commits on the hub's br
     [ "$(git -C "$wt" rev-parse HEAD)" != "$base" ] || { LANDED=nothing; return 0; }
     scan "$hub" "$wt" --range "$wt" || { LANDED=scan; return 1; }
     rule "$hub" || { LANDED=rule; return 1; }
+    learned_rule "$hub" "$wt" || { LANDED=error; return 1; }
     [ "$RULE" != request ] || { LANDED=ready; return 0; }
     push_once "$wt" "$br"
     case "$PUSHED" in
@@ -278,13 +299,15 @@ land() { # land <hub> <worktree> <tip>…: put the tips' commits on the hub's br
 }
 
 request() { # request <hub> <worktree> <why> [<pending refs>]: the hub takes no direct push (<why> is rule for its
-  # HUB.md, protected for its host). Push the worktree's commits to a new branch of the writer's own, open a
-  # request for it and say what happened; the request then holds what the pending refs held. REQUESTED is yes,
-  # or no with LANDED and WHY saying why, as land leaves them.
+  # HUB.md, protected for its host; learned notes on a hub others write to make it learned). Push the worktree's
+  # commits to a new branch of the writer's own, open a request for it and say what happened; the request then
+  # holds what the pending refs held. REQUESTED is yes, or no with LANDED and WHY saying why, as land leaves them.
   local hub="$1" wt="$2" reason="$3" took="${4:-}" name branch title
   REQUESTED=no
+  [ "${LEARNED:-}" != yes ] || reason=learned
   name="$(ctx pending request name --hub "$hub" --dir "$wt")" || { LANDED=error; WHY="could not name a branch for the request"; return 0; }
   IFS=$'\t' read -r branch title _ <<< "$name"
+  NOTE="$(ctx pending request note --hub "$hub" --dir "$wt" 2> /dev/null || true)"
   branch_push "$wt" "$branch" "$(field "$hub" branch)" "$title"
   case "$BPUSH" in
     ok) ;;
@@ -324,6 +347,7 @@ own_request() { # own_request <hub> <checkout> <why>: the hub takes no direct pu
   git -C "$co" fetch -q origin "$br" 2> /dev/null && ctx pending request sweep --hub "$hub" || true
   name="$(ctx pending request name --hub "$hub" --dir "$co" --id own)" || die "nothing was pushed for $hub"
   IFS=$'\t' read -r branch title held <<< "$name"
+  NOTE="$(ctx pending request note --hub "$hub" --dir "$co" 2> /dev/null || true)"
   branch_push "$co" "$branch" "$br" "$title" "$held"
   if [ "$BPUSH" = changed ] && [ -n "$held" ]; then
     if gone "$co" "$branch"; then # as after its request was merged or closed: start anew
@@ -353,6 +377,8 @@ own_push() { # own_push <hub> <checkout>: push the user's own checkout as it is 
     || die "hub $hub was never pushed from here, and the first push is yours; the commit stays in $co (ctx pending --hub $hub prints the command)"
   scan "$hub" "$co" --range "$co" || die "the scan found problems (above); nothing was pushed"
   rule "$hub" || { why "$hub" --reason rule --detail "$WHY"; die "nothing was pushed ($WHY); the commit stays in $co: correct HUB.md, then run ctx-promote push $hub"; }
+  learned_rule "$hub" "$co" || die "nothing was pushed ($WHY); the commit stays in $co"
+  [ "$LEARNED" != yes ] || reason=learned
   if [ "$RULE" != request ]; then
     push_once "$co" "$br"
     case "$PUSHED" in

@@ -14,3 +14,9 @@ claude plugin eval ctx --case 'anchor-*' --scaffold --allow-tools Write Edit --n
 Each run is a real Claude Code session on your own sign-in: three per case with the plugin and three without it. For a cheaper check, add `--runs 1 --ablation none`.
 
 `ctx/tests/test_evals.sh` starts no session. It checks that `rumbaw/` still holds the answers the graders expect, so run it after changing either.
+
+## The learning eval
+
+[`learn/`](learn) asks whether the notes `/ctx:learn` proposes help the next session finish the right check. It has its own runner, since it compares three hubs over 42 tasks and decides by a rule written before the first run: see [`learn/README.md`](learn/README.md). `claude plugin eval` does not run it.
+
+`ctx/tests/test_learn_eval.sh` starts no session. It checks the eval's tasks, readings and rule, and the practice hub its sessions read.

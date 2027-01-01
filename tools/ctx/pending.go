@@ -589,7 +589,7 @@ func pendingCommand(args []string) (int, error) {
 		return 0, nil
 	case "request":
 		if len(pos) != 1 {
-			return 2, fmt.Errorf("usage: ctx pending request sweep|name|open|list|refreshed|changed|landed|forget --hub H")
+			return 2, fmt.Errorf("usage: ctx pending request sweep|name|rule|note|open|list|refreshed|changed|landed|forget --hub H")
 		}
 		a := requestArgs{Dir: *dir, ID: *id, Branch: *branch, Title: *title, Why: *why, Took: strings.Fields(*took)}
 		if *host == "gitlab" || *host == "github" {

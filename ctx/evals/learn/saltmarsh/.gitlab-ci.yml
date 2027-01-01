@@ -1,0 +1,22 @@
+stages: [check]
+
+default:
+  image: python:3.12-slim
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq make
+
+test:
+  stage: check
+  script: make test
+
+check-schema:
+  stage: check
+  script: make check-schema
+
+check-catalog:
+  stage: check
+  script: make check-catalog
+
+check-units:
+  stage: check
+  script: make check-units

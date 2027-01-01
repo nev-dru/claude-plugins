@@ -1,0 +1,6 @@
+{
+  "boarding": "L'embarquement pour {route} commence à {time}.",
+  "cancelled": "La traversée de {time} sur {route} est annulée.",
+  "delayed": "La traversée de {time} sur {route} a {minutes} minutes de retard.",
+  "full": "La traversée de {time} sur {route} est complète."
+}
