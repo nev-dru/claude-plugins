@@ -1209,7 +1209,8 @@ func TestLearnFindsTheScriptsANotesChecksRun(t *testing.T) {
 		{"a pipeline job that runs a target under another name", []string{"units:\n  stage: check\n  script:\n    - make check-units\n\ncatalog:\n  script: make check-catalog\n", string(saltmarshMake)},
 			"The job units must pass.", "tools/check_units.py"},
 		{"a job of the same name as its target", []string{string(saltmarshMake), string(pipeline)}, "check-catalog fails when a key is missing.", "tools/check_catalog.py"},
-		{"a package.json script", []string{"{\n  \"scripts\": {\n    \"build\": \"node tools/build.mjs\",\n    \"lint:times\": \"node ./tools/lint-times.mjs src\"\n  }\n}\n"}, "Run `npm run lint:times`.", "./tools/lint-times.mjs"},
+		{"a package.json script", []string{"{\n  \"scripts\": {\n    \"build\": \"node tools/build.mjs\",\n    \"lint:times\": \"node ./tools/lint-times.mjs src\"\n  }\n}\n"}, "Run `npm run lint:times`.", "tools/lint-times.mjs"},
+		{"a script named from a folder of the project, and one from outside it", []string{"lint:\n\tcd web && node ../tools/check_links.mjs\n\tpython3 ../../shared/../spell.py\n"}, "Run `make lint`.", "tools/check_links.mjs spell.py"},
 		{"no check of the project", []string{string(saltmarshMake), string(pipeline)}, "Keep amounts in whole cents.", ""},
 	} {
 		if got := strings.Join(scriptsRun(c.definitions, c.text), " "); got != c.want {

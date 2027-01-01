@@ -404,9 +404,10 @@ var (
 	wordRe   = regexp.MustCompile(`[A-Za-z0-9_.:/-]+`)
 )
 
-// scriptsRun lists the files that the checks named in text run, by the project's own definitions of them: each
-// line that defines a name text holds, with the deeper lines under it. A pipeline job often runs a make target
-// the text does not name, so what was found names more the second time round.
+// scriptsRun lists the files that the checks named in text run, by their paths from the project's root. It reads
+// the project's own definitions of those checks: each line that defines a name text holds, with the deeper lines
+// under it. A pipeline job often runs a make target the text does not name, so what was found names more the
+// second time round.
 func scriptsRun(definitions []string, text string) []string {
 	var out []string
 	for range 2 {
@@ -426,7 +427,9 @@ func scriptsRun(definitions []string, text string) []string {
 					inside, depth = m != nil && names[m[1]+m[2]], indent
 				}
 				if inside {
-					out = append(out, scriptRe.FindAllString(line, -1)...)
+					for _, f := range scriptRe.FindAllString(line, -1) {
+						out = append(out, strings.TrimPrefix(path.Clean("/"+f), "/"))
+					}
 					text += "\n" + line
 				}
 			}
@@ -515,7 +518,7 @@ func fetchCode(dir string, p learnProposal, requests map[string]learnIndexReq, r
 	for _, id := range ids {
 		scripts := scriptsRun(definitions[requests[id].Project], strings.Join([]string{p.Title, p.Check, p.Applies, p.Not, repairs[p.Repair].Check}, "\n"))
 		for _, f := range scripts[:min(len(scripts), learnCodeFiles)] {
-			get(requests[id], path.Clean(f), true)
+			get(requests[id], f, true)
 		}
 	}
 	os.MkdirAll(dir, 0o700)
