@@ -676,10 +676,11 @@ func TestLearnCheckPassesANoteWithItsPathsAndSources(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	// Title and body together: 54 and 182 characters for the first, 36 and 217 for the second.
-	// Code: the schema file its path names, the generated file the repair changed, and the project's Makefile and
-	// pipeline; for the catalogs, the three its sources changed and the same two.
-	if !strings.Contains(out, "ok learn-schema: 236 characters, from checks, 1 source; 4 files of code in ") ||
-		!strings.Contains(out, "ok learn-catalogs: 253 characters, from comments, 2 sources; 5 files of code in ") {
+	// Code: the schema file its path names, the generated file the repair changed, the project's Makefile and
+	// pipeline, and the two scripts its two targets run; for the catalogs, the three its sources changed, the same
+	// two and one script.
+	if !strings.Contains(out, "ok learn-schema: 236 characters, from checks, 1 source; 6 files of code in ") ||
+		!strings.Contains(out, "ok learn-catalogs: 253 characters, from comments, 2 sources; 6 files of code in ") {
 		t.Fatalf("check printed:\n%s", out)
 	}
 	var checked []learnChecked
@@ -842,8 +843,9 @@ func TestLearnCheckFetchesOnlyCodeForTheSecondAgent(t *testing.T) {
 		}
 		return nil
 	})
-	// The three catalogs the note's path names, and where the project says how its checks run.
-	if strings.Join(got, " ") != "saltmarsh/.gitlab-ci.yml saltmarsh/Makefile saltmarsh/saltmarsh/messages/de.json saltmarsh/saltmarsh/messages/en.json saltmarsh/saltmarsh/messages/fr.json" {
+	// The three catalogs the note's path names, where the project says how its checks run, and the script that the
+	// one check the note names runs.
+	if strings.Join(got, " ") != "saltmarsh/.gitlab-ci.yml saltmarsh/Makefile saltmarsh/saltmarsh/messages/de.json saltmarsh/saltmarsh/messages/en.json saltmarsh/saltmarsh/messages/fr.json saltmarsh/tools/check_catalog.py" {
 		t.Fatalf("the second agent's folder holds %v", got)
 	}
 	if b, _ := os.ReadFile(filepath.Join(code, "saltmarsh", "Makefile")); !strings.Contains(string(b), "check-catalog:") {
@@ -1185,6 +1187,35 @@ func sessionRepairs(t *testing.T, record string) []sessionRepair {
 		t.Fatalf("printed %s", out)
 	}
 	return got.Repairs
+}
+
+// Point 6, try to disprove it: what a check demands stands in the script it runs, and without that script the second
+// agent could tell nothing of any note in a live run.
+func TestLearnFindsTheScriptsANotesChecksRun(t *testing.T) {
+	saltmarshMake, err := os.ReadFile(filepath.Join(learnEvals, "saltmarsh", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipeline, err := os.ReadFile(filepath.Join(learnEvals, "saltmarsh", ".gitlab-ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name        string
+		definitions []string
+		text, want  string
+	}{
+		{"targets the note runs", []string{string(saltmarshMake)}, "Run `make gen`, then `make check-schema`.", "tools/gen_fields.py tools/check_schema.py"},
+		{"a pipeline job that runs a target under another name", []string{"units:\n  stage: check\n  script:\n    - make check-units\n\ncatalog:\n  script: make check-catalog\n", string(saltmarshMake)},
+			"The job units must pass.", "tools/check_units.py"},
+		{"a job of the same name as its target", []string{string(saltmarshMake), string(pipeline)}, "check-catalog fails when a key is missing.", "tools/check_catalog.py"},
+		{"a package.json script", []string{"{\n  \"scripts\": {\n    \"build\": \"node tools/build.mjs\",\n    \"lint:times\": \"node ./tools/lint-times.mjs src\"\n  }\n}\n"}, "Run `npm run lint:times`.", "./tools/lint-times.mjs"},
+		{"no check of the project", []string{string(saltmarshMake), string(pipeline)}, "Keep amounts in whole cents.", ""},
+	} {
+		if got := strings.Join(scriptsRun(c.definitions, c.text), " "); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
 }
 
 // Point 10, in a session that changes files through the shell. The commands and what they printed are those of a
