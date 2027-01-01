@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.2
+
+A pointer that reaches a session unasked says so when its note is past its age limit.
+
+- **The pointer the mod adds to a prompt gives the age of an old note:** `[key] title  (⚠ 22mo old · by Dana Reyes) → ctx get key`. Before, only the note's card carried `⚠`, so the note reached the session looking current.
+- `ctx sync` marks such a note in `docs/ctx/INDEX.md` and `.claude/rules/ctx-*.md` with the date of its last change: `(⚠ old: last changed 2025-03-02)`. These files change only when that sync writes them, so a note that passes its limit later is marked by the next one.
+- The limit is the card's: 365 days, 90 days for research, or the hub's `stale_after`. A pointer to a note within its limit reads as before.
+- An old note is still pointed to, because it may still be right. The search skill tells Claude to check such a note again before it acts on it.
+
 ## 0.20.1
 
 `ctx pending` and `ctx status` say so when git cannot read the checkout in which a session wrote a note.
