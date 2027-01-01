@@ -1275,6 +1275,7 @@ func TestLearnSessionSeesWhatTheShellChanged(t *testing.T) {
 		{"only the passing check wrote a file", [][3]string{fail, pass}, map[string]string{fr: "11:59:10"}, false, false},
 		{"promote's own file, in a home folder that is a repository", [][3]string{fail, edit, pass}, map[string]string{fr: "11:59:10", ".config/ctx/pending/s1/items.json": "12:00:40"}, false, true},
 		{"the check runs in a folder named by a variable", [][3]string{{"Bash", inRoot, fail[2]}, shell, {"Bash", inRoot, pass[2]}}, map[string]string{fr: "11:59:10"}, false, true},
+		{"passed with no change, then broken and mended by an edit tool", [][3]string{fail, pass, edit, fail, edit, pass}, map[string]string{fr: "12:02:10"}, false, false},
 		{"failed again, and the same file was written again", [][3]string{fail, shell, pass, fail, shell, pass}, map[string]string{fr: "12:02:10"}, false, true},
 	}
 	for _, c := range cases {

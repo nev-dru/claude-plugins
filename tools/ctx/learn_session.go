@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -294,12 +295,15 @@ func findSessionRepair(events []sessionEvent, extra []string) *sessionRepair {
 			s.tree = changedSince(e.Dir, events[s.failedAt].Ended)
 			for _, f := range s.tree {
 				if f.At.After(e.Ended) {
-					later = true
+					later = later || !slices.ContainsFunc(events[i+1:], func(next sessionEvent) bool {
+						return next.Edit != "" && realPath(next.Edit) == f.Path
+					})
 				} else if !f.At.After(until) {
 					s.files = append(s.files, f.Path)
 				}
 			}
-			// A file written after the pass may have been written before it as well, so its check is not called flaky.
+			// A file written after the pass may have been written before it as well, so its check is not called flaky,
+			// unless an edit the record holds is what wrote it later.
 			s.ok, s.flaky = len(s.files) > 0, s.flaky || len(s.files) == 0 && !later
 			s.failedAt = -1
 		}
