@@ -242,14 +242,16 @@ Whether such notes help is measured in [`evals/learn`](evals/learn), on invented
 
 ## How old a note is
 
-A card shows its note's age, counted from the note's last change, and the age carries `⚠` once it is past the note's limit: `(note · orbit · 2025-03-02 · 22mo ⚠ · by Dana Reyes)`. The limit is 365 days, 90 days for research, or what the hub's `HUB.md` sets in `stale_after`, such as `stale_after: { runbook: 90d, default: 2y }`.
+A card shows its note's age, and the age carries `⚠` once it is past the note's limit: `(note · orbit · 2025-03-02 · 22mo ⚠ · by Dana Reyes)`. The limit is 365 days, 90 days for research, or what the hub's `HUB.md` sets in `stale_after`, such as `stale_after: { runbook: 90d, default: 2y }`.
 
 Such a note may still be right, so ctx still points to it. Wherever a pointer reaches a session unasked, it says that the note is old:
 
 - The pointer the mod adds to a prompt reads `[key] title  (⚠ 22mo old · by Dana Reyes) → ctx get key`.
 - In `docs/ctx/INDEX.md` and `.claude/rules/ctx-*.md` the title is followed by `(⚠ old: last changed 2025-03-02)`. These two files change only when `ctx sync` writes them, so they give the date and not an age, and a note that passes its limit later is marked by the next such sync.
 
-A pointer to a note within its limit carries no age. The mark goes when someone changes the note, and with it the `modified` date of a note that carries one.
+A pointer to a note within its limit carries no age.
+
+The age counts from the date ctx has for the note's last change. In a hub with an `entries/` folder in ctx's own format, that is the note's latest commit. In any other hub of markdown notes it is the note's `modified` property, and without one the file's date on your computer. A fresh clone gives every file the day it was made, so there an old note without `modified` looks new and carries no mark.
 
 ## Who wrote a note, and text nobody can see
 
