@@ -234,7 +234,7 @@ Until a note is on the hub's branch, you can take it back. This is also how a no
 - **Sharing.** The proposals go on the list `/ctx:promote` shows, with the same confirm and the same scans. Until the run ends, nothing else is filed in a team hub from that session, so a note cannot pass the rules above under another name. In a hub that someone else has written to, learned notes go into a request for one of the others to merge, also when your other notes are pushed directly. The request's text names three things to check: the evidence, no secrets, and a clear "when it applies".
 - **A request's text is data.** Other people wrote it, and some of it may be written to steer an assistant. The agent that reads the requests can read files and nothing else: it cannot write, run a command or push. The session that can write never opens them.
 
-`/ctx:promote` looks for the same kind of repair in your own session: a check that failed, an edit, and the check passing. It proposes what the repair teaches as one more row.
+`/ctx:promote` looks for the same kind of repair in your own session: a check that failed, a change to the code, and the check passing. It proposes what the repair teaches as one more row.
 
 Reading GitLab needs [`glab`](https://gitlab.com/gitlab-org/cli) and reading GitHub needs [`gh`](https://cli.github.com), each signed in by you. gitlab.com gives a request's review comments only to a signed-in reader; without them the run says so for each request and reads the rest.
 

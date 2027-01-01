@@ -12,7 +12,7 @@
 - Each new lesson goes through the intake guide `/ctx:promote` uses. One that belongs in a repo's own docs, its `AGENTS.md` or a hook is named to you with that home and stays off the hub.
 - The proposals go on the list `/ctx:promote` shows, through the same confirm and scans. In a hub that someone else has written to, learned notes go into a request for one of the others to merge, and its text says what to check.
 - A merged request's text is data: the agent that reads it has no tool that writes, runs a command or pushes.
-- `/ctx:promote` also proposes what a repair in your own session teaches: a check that failed, an edit, and the check passing.
+- `/ctx:promote` also proposes what a repair in your own session teaches: a check that failed, a change to the code by an edit tool or through the shell, and the check passing.
 - `evals/learn` holds an eval on invented projects that asks whether such notes help the next session, decided by a rule written before its first run.
 
 ## 0.19.6

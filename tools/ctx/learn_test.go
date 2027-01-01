@@ -1105,6 +1105,12 @@ func TestLearnedNotesGoDirectlyToAHubOnlyThePersonWrites(t *testing.T) {
 // tool_use blocks and their results as tool_result blocks in the next user line.
 func transcript(t *testing.T, steps ...[3]string) string {
 	t.Helper()
+	return transcriptAt(t, "/work", time.Date(2026, 12, 2, 11, 58, 0, 0, time.Local), steps...)
+}
+
+// transcriptAt is the record of a session that stands in dir and starts a step each minute, of half a minute each.
+func transcriptAt(t *testing.T, dir string, start time.Time, steps ...[3]string) string {
+	t.Helper()
 	var lines []string
 	for i, s := range steps {
 		id := "toolu_" + string(rune('a'+i))
@@ -1112,9 +1118,10 @@ func transcript(t *testing.T, steps ...[3]string) string {
 		if s[0] != "Bash" {
 			input = map[string]any{"file_path": s[1]}
 		}
-		use, _ := json.Marshal(map[string]any{"type": "assistant", "isSidechain": false, "sessionId": "s1",
+		began := start.Add(time.Duration(i) * time.Minute)
+		use, _ := json.Marshal(map[string]any{"type": "assistant", "isSidechain": false, "sessionId": "s1", "cwd": dir, "timestamp": began.UTC().Format("2006-01-02T15:04:05.000Z"),
 			"message": map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "tool_use", "id": id, "name": s[0], "input": input}}}})
-		result, _ := json.Marshal(map[string]any{"type": "user", "isSidechain": false, "sessionId": "s1",
+		result, _ := json.Marshal(map[string]any{"type": "user", "isSidechain": false, "sessionId": "s1", "cwd": dir, "timestamp": began.Add(30 * time.Second).UTC().Format("2006-01-02T15:04:05.000Z"),
 			"message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "is_error": strings.HasPrefix(s[2], "Exit code"), "content": s[2]}}}})
 		lines = append(lines, string(use), string(result))
 	}
@@ -1150,26 +1157,97 @@ func TestLearnSessionFindsARepairInThePersonsOwnSession(t *testing.T) {
 			{"Edit", "/work/saltmarsh/passes.py", "ok"}, {"Bash", "make check-units", passed}}, ""},
 	}
 	for _, c := range cases {
-		out := &bytes.Buffer{}
-		was := learnOut
-		learnOut = out
-		err := learnCommand([]string{"session", "--transcript", transcript(t, c.steps...)}, "")
-		learnOut = was
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		var got struct {
-			Repairs []sessionRepair `json:"repairs"`
-		}
-		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-			t.Fatalf("%s: printed %s", c.name, out)
-		}
+		repairs := sessionRepairs(t, transcript(t, c.steps...))
 		switch {
-		case c.want == "" && len(got.Repairs) != 0:
-			t.Errorf("%s: found %+v", c.name, got.Repairs)
-		case c.want != "" && (len(got.Repairs) != 1 || got.Repairs[0].Check != c.steps[0][1] || strings.Join(got.Repairs[0].Files, ",") != c.want ||
-			!strings.HasPrefix(got.Repairs[0].Failed, "Exit code 2\nsaltmarsh/passes.py:19: true division")):
-			t.Errorf("%s: got %+v", c.name, got.Repairs)
+		case c.want == "" && len(repairs) != 0:
+			t.Errorf("%s: found %+v", c.name, repairs)
+		case c.want != "" && (len(repairs) != 1 || repairs[0].Check != c.steps[0][1] || strings.Join(repairs[0].Files, ",") != c.want ||
+			!strings.HasPrefix(repairs[0].Failed, "Exit code 2\nsaltmarsh/passes.py:19: true division")):
+			t.Errorf("%s: got %+v", c.name, repairs)
+		}
+	}
+}
+
+// sessionRepairs is what ctx learn session prints for a session's record.
+func sessionRepairs(t *testing.T, record string) []sessionRepair {
+	t.Helper()
+	out := &bytes.Buffer{}
+	was := learnOut
+	learnOut = out
+	defer func() { learnOut = was }()
+	if err := learnCommand([]string{"session", "--transcript", record}, ""); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Repairs []sessionRepair `json:"repairs"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("printed %s", out)
+	}
+	return got.Repairs
+}
+
+// Point 10, in a session that changes files through the shell. The commands and what they printed are those of a
+// real session in the invented project, whose record named no file it had changed.
+func TestLearnSessionSeesWhatTheShellChanged(t *testing.T) {
+	const check, restore = "make check-catalog", "git show HEAD~1:saltmarsh/messages/fr.json > saltmarsh/messages/fr.json"
+	const fr, fares, tests = "saltmarsh/messages/fr.json", "saltmarsh/fares.py", "tests/test_notices.py"
+	fail := [3]string{"Bash", check, "Exit code 2\npython3 tools/check_catalog.py\nfr.json has no notice full\nmake: *** [check-catalog] Error 1"}
+	pass := [3]string{"Bash", check, "python3 tools/check_catalog.py\ncatalog: 3 languages hold the same 4 notices"}
+	shell := [3]string{"Bash", restore, ""}
+	edit := [3]string{"Edit", fr, "ok"}
+	cases := []struct {
+		name   string
+		steps  [][3]string       // one a minute from 11:58, each half a minute long
+		wrote  map[string]string // when each file was last written
+		commit bool              // the changes were committed at 12:00
+		found  bool              // a repair of fr.json
+	}{
+		{"written by a command between the two runs", [][3]string{fail, shell, pass}, map[string]string{fr: "11:59:10"}, false, true},
+		{"written between the two runs, then committed", [][3]string{fail, shell, pass}, map[string]string{fr: "11:59:10"}, true, true},
+		{"written by the command that then ran the check", [][3]string{fail, {"Bash", restore + " && " + check, pass[2]}}, map[string]string{fr: "11:59:10"}, false, true},
+		{"the command goes on after the check", [][3]string{fail, {"Bash", restore + " && " + check + "; git status --short", pass[2]}}, map[string]string{fr: "11:59:10"}, false, false},
+		{"written by an edit tool, so known twice", [][3]string{fail, edit, pass}, map[string]string{fr: "11:59:10"}, false, true},
+		{"the shell changed a test too", [][3]string{fail, edit, pass}, map[string]string{fr: "11:59:10", tests: "11:59:20"}, false, false},
+		{"the shell changed a file after the pass", [][3]string{fail, edit, pass}, map[string]string{fr: "11:59:10", fares: "12:00:40"}, false, false},
+		{"the check passed again after that change", [][3]string{fail, edit, pass, {"Bash", "sed -i '' s/450/475/ " + fares, ""}, pass}, map[string]string{fr: "11:59:10", fares: "12:01:10"}, false, true},
+		{"only the failing check wrote a file", [][3]string{fail, pass}, map[string]string{fr: "11:58:10"}, false, false},
+		{"only the passing check wrote a file", [][3]string{fail, pass}, map[string]string{fr: "11:59:10"}, false, false},
+		{"promote's own file, in a home folder that is a repository", [][3]string{fail, edit, pass}, map[string]string{fr: "11:59:10", ".config/ctx/pending/s1/items.json": "12:00:40"}, false, true},
+		{"failed again, and the same file was written again", [][3]string{fail, shell, pass, fail, shell, pass}, map[string]string{fr: "12:02:10"}, false, true},
+	}
+	for _, c := range cases {
+		dir := t.TempDir()
+		t.Setenv("HOME", dir)
+		for _, file := range []string{fr, fares, tests} {
+			writeFile(t, filepath.Join(dir, file), "before\n")
+		}
+		gitAt(t, dir, "2026-12-01", "init", "-q", "-b", "main")
+		gitAt(t, dir, "2026-12-01", "add", ".")
+		gitAt(t, dir, "2026-12-01", "commit", "-q", "-m", "saltmarsh")
+		for file, at := range c.wrote {
+			writeFile(t, filepath.Join(dir, file), "after\n")
+			when, err := time.ParseInLocation("2006-01-02 15:04:05", "2026-12-02 "+at, time.Local)
+			if err != nil || os.Chtimes(filepath.Join(dir, file), when, when) != nil {
+				t.Fatalf("%s: the time of %s was not set (%v)", c.name, file, err)
+			}
+		}
+		if c.commit {
+			gitAt(t, dir, "2026-12-02", "commit", "-q", "-a", "-m", "say it in French too")
+		}
+		var steps [][3]string
+		for _, s := range c.steps {
+			if s[0] == "Edit" {
+				s[1] = filepath.Join(dir, s[1])
+			}
+			steps = append(steps, s)
+		}
+		repairs := sessionRepairs(t, transcriptAt(t, dir, time.Date(2026, 12, 2, 11, 58, 0, 0, time.Local), steps...))
+		switch {
+		case !c.found && len(repairs) != 0:
+			t.Errorf("%s: found %+v", c.name, repairs)
+		case c.found && (len(repairs) != 1 || repairs[0].Check != check || len(repairs[0].Files) != 1 || !strings.HasSuffix(repairs[0].Files[0], "/"+fr)):
+			t.Errorf("%s: got %+v, want one repair of %s", c.name, repairs, fr)
 		}
 	}
 }
