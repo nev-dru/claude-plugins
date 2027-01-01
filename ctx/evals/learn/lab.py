@@ -346,7 +346,11 @@ def claude_folder(home):
 def session(prompt, cwd, env, record, *, allowed, budget, turns=None, resume=None, system=None, keep=False,
             add_dirs=(), no_tools=False, stdin=None, timeout=900, claude="claude", model=MODEL):
     """One `claude -p` run with the ctx plugin of this working copy and nothing else of the caller's setup: no
-    user or local settings, no CLAUDE.md, no MCP server. Its stream is kept in record and read back."""
+    user or local settings, no CLAUDE.md, no skill, no MCP server. Its stream is kept in record and read back."""
+    # Claude Code looks for skills and commands in the folders above the one it works in too, up to the root of a
+    # repository. Outside one, a run under the caller's home folder lists the caller's own from ~/.claude.
+    if not (Path(cwd) / ".git").exists():
+        run(["git", "init", "-q", cwd], env=env)
     cmd = [claude, "-p", prompt, "--model", model, "--output-format", "stream-json", "--verbose",
            "--max-budget-usd", f"{budget:.4f}", "--setting-sources", "project", "--strict-mcp-config",
            "--permission-mode", "acceptEdits", "--plugin-dir", str(PLUGIN)]

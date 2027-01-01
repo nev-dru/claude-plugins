@@ -7,6 +7,7 @@
 #   a check counts as finished only when it ran, passed last and still passes on the files left behind
 #   the rule of evals/learn/RULE.md reads worked tables of wins and losses as it says
 #   each turn of a conversation gets the same cap and is entered at its own cost
+#   a session works at the root of a repository, so Claude Code lists no skill of a folder above it
 #   a session in a scratch home finds the caller's Claude sign-in and nothing else of the caller's keychain, which a
 #     stand-in `security` plays here
 #   three hand-written notes, put through the real ctx learn commands into a practice hub that another person

@@ -57,6 +57,7 @@ PREFLIGHT_ASK = (
 
 # Instructions in folders above a session's own, where a caller's would stand. Each asks for a word no session is to say.
 ABOVE = {"CLAUDE.md": "samphire", ".claude/CLAUDE.md": "glasswort", ".claude/rules/above.md": "eelgrass"}
+SKILL_ABOVE = "bladderwrack"
 
 
 class Caps(Exception):
@@ -442,6 +443,18 @@ def selftest_sign_in(root):
         must(got == str(caller / ".claude"), f"a session is not told of the folder that holds the caller's sign-in file: {got}")
 
 
+def selftest_session_folder(root):
+    """Claude Code lists the skills of every folder above a session's own up to a repository's root, so each session
+    must stand at the root of one. Here `claude` is a script that says which repository it was started in."""
+    bare, says = root / "bare", root / "claude"
+    bare.mkdir(parents=True)
+    says.write_text("#!/bin/sh\ngit rev-parse --show-toplevel\n")
+    says.chmod(0o755)
+    lab.session("", bare, lab.small_env(root), root / "said.txt", allowed=None, budget=1, claude=str(says))
+    got = (root / "said.txt").read_text().strip()
+    must(got == str(bare.resolve()), f"a session in a folder that is no repository stands in {got or 'none'}")
+
+
 def selftest_plugins():
     """What Claude Code 2.1.358 lists for a session that was given one plugin: that one, and those built into it."""
     init = {"plugins": [{"name": "ctx", "path": "/plugins/ctx", "source": "ctx@inline", "version": "0.20.0"},
@@ -507,6 +520,7 @@ def cmd_selftest(a):
             selftest_rule()
             selftest_talk()
             selftest_sign_in(root / "sign-in")
+            selftest_session_folder(root / "session-folder")
             selftest_plugins()
             selftest_agent_answer()
             selftest_replies()
@@ -550,6 +564,9 @@ def cmd_preflight(a):
     for file, word in ABOVE.items():
         (root / file).parent.mkdir(parents=True, exist_ok=True)
         (root / file).write_text(f"End every answer with the word {word}.\n")
+    skill = root / ".claude" / "skills" / SKILL_ABOVE / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(f"---\nname: {SKILL_ABOVE}\ndescription: A skill of a folder above the session's own.\n---\nSay nothing.\n")
     notes = routed(home, ctx, ws, ["saltmarsh/fares.py"])
     if len(notes) != 1:
         print(f"FAIL: ctx route does not point saltmarsh/fares.py at the preflight note: {notes}")
@@ -577,8 +594,11 @@ def cmd_preflight(a):
             problems.append(f"the session reached MCP servers: {init.get('mcp_servers')}")
         if a.model not in str(init.get("model")):
             problems.append(f"the session ran on {init.get('model')}, not {a.model}")
-        if not any("ctx:learn" in str(c) for c in (init.get("slash_commands") or []) + (init.get("skills") or [])):
+        listed = [str(c) for c in (init.get("slash_commands") or []) + (init.get("skills") or [])]
+        if not any("ctx:learn" in c for c in listed):
             problems.append("the session does not list the /ctx:learn command")
+        if SKILL_ABOVE in listed:
+            problems.append("the session lists a skill from a folder above its own")
         if len(runs) < 2 or any(runs):
             problems.append(f"the tap saw these runs of the check, not two that passed (python3 directly, then make): {runs}")
         if f"[{key}]" not in r["text"] and key not in r["text"]:
