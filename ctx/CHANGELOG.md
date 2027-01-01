@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.3
+
+A note's age comes from the hub's git history, so an old note reads as old on every computer.
+
+- **In a git hub of markdown notes, a note without a `modified` property counts its age from its latest commit.** Before, it counted from the file's date on your computer, which is the day of the clone or pull that wrote it: a note last changed on 2025-03-02 read `0d`. Its card, the pointer added to a prompt, `docs/ctx/INDEX.md` and `.claude/rules/ctx-*.md` now mark it as old. Your personal notes count the same way when their folder is under git.
+- A `modified` property still comes first. Text that is not committed yet still counts from the file's date.
+- A commit that only moves a note does not make it look new. This holds for team hubs in the older layout too.
+- In a shallow clone a note can be older than its card says, because the clone lacks the older commits. `git fetch --unshallow` in the hub's folder corrects that at the next sync.
+- The first sync after this update reads every hub again.
+
 ## 0.20.2
 
 A pointer that reaches a session unasked says so when its note is past its age limit.

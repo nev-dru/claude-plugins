@@ -251,7 +251,14 @@ Such a note may still be right, so ctx still points to it. Wherever a pointer re
 
 A pointer to a note within its limit carries no age.
 
-The age counts from the date ctx has for the note's last change. In a team hub in the older layout, with `entries/` and `kinds.yaml`, that is the note's latest commit. In a hub of markdown notes, such as one `ctx hub new` makes, it is the note's `modified` property, and without one the file's date on your computer. A fresh clone gives every file the day it was made, so there an old note without `modified` looks new and carries no mark.
+The age counts from the note's last change:
+
+- In a hub of markdown notes, such as one `ctx hub new` makes, a note's `modified` property comes first.
+- Without one, and for your personal notes, it is the note's latest commit in the hub's git history, so the age is the same on every computer and in a fresh clone. A commit that only moves the note does not count.
+- A note with changes that are not committed yet, and a note in a folder without git, count from the file's date on your computer.
+- In a team hub in the older layout, with `entries/` and `kinds.yaml`, it is the note's latest commit.
+
+A shallow clone lacks the older commits. A note that did not change since counts from the oldest commit the clone has, so it can be older than its card says. Run `git fetch --unshallow` in the hub's folder to get the real ages. The clones ctx makes are never shallow.
 
 ## Who wrote a note, and text nobody can see
 

@@ -9,6 +9,7 @@ import (
 )
 
 // fileHistory is what git recorded for one file: the dates and author names of its first and latest commits.
+// updated passes over a commit that only moved the file: tidying a hub's folders must not make old notes look new.
 type fileHistory struct{ created, updated, first, last string }
 
 // inGit says whether dir is inside a git checkout, without starting git: a sync check asks it on every prompt.
@@ -58,9 +59,12 @@ func gitHistory(root string) map[string]fileHistory {
 		if to, ok := now[path]; ok {
 			path = to
 		}
-		h := out[path]
-		if h.updated == "" { // the log is newest first
-			h.updated, h.last = date, author
+		h, seen := out[path]
+		if !seen { // the log is newest first
+			h.last = author
+		}
+		if h.updated == "" && f[0] != "R100" {
+			h.updated = date
 		}
 		h.created, h.first = date, author
 		out[path] = h
@@ -69,6 +73,43 @@ func gitHistory(root string) map[string]fileHistory {
 		}
 	}
 	return out
+}
+
+// uncommitted lists the files under root (path relative to root) whose text differs from the latest commit, staged
+// or not. Files git does not track are not in it. Without --no-renames git would look for moves by content, and
+// download old blobs for it.
+func uncommitted(root string) map[string]bool {
+	out := map[string]bool{}
+	text, err := gitText(root, "--no-optional-locks", "diff", "HEAD", "--name-only", "-z", "--relative", "--no-renames", "--no-ext-diff", "--", ".")
+	if err != nil {
+		return out
+	}
+	for _, p := range strings.Split(text, "\x00") {
+		out[p] = true
+	}
+	return out
+}
+
+// setUpdated dates each note that gives no date of its own for its last change: from its latest commit, and from
+// the file when the text on disk was never committed. The file's date says nothing about a committed note: a clone
+// or a pull gives the file the day it ran. In a shallow clone git names the oldest commit it has for every note
+// unchanged since, so such a note can be older than it reads.
+func setUpdated(notes []Note, root string, history map[string]fileHistory) {
+	var edited map[string]bool
+	if len(history) > 0 {
+		edited = uncommitted(root)
+	}
+	for i := range notes {
+		if notes[i].Updated != "" {
+			continue
+		}
+		if rel, err := filepath.Rel(root, notes[i].Path); err == nil && !edited[filepath.ToSlash(rel)] {
+			notes[i].Updated = history[filepath.ToSlash(rel)].updated
+		}
+		if notes[i].Updated == "" {
+			notes[i].Updated = mtimeDate(notes[i].Path)
+		}
+	}
 }
 
 // unquoteGit undoes the C quoting git puts around a path holding a quote, a backslash or a control character.

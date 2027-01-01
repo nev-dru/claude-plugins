@@ -235,13 +235,21 @@ func hostAnswered(state string) bool {
 	return slices.Contains([]string{"ok", "other-branch", "dirty", "diverged"}, state)
 }
 
-// fingerprint changes whenever what a hub's reader reads may have changed: the clone's HEAD, the format and
-// excludes, the HUB.md, and the path, size and modification time of every .md and .yaml file under its roots.
+// fingerprint changes whenever what a hub's reader reads may have changed: the clone's HEAD, where a shallow
+// clone's history is cut off, the format and excludes, the HUB.md, and the path, size and modification time of
+// every .md and .yaml file under its roots.
 func fingerprint(h Hub, roots []string) string {
 	sum := sha256.New()
-	if hasHistory(h) { // a commit names a note's author without touching its file
-		if head, err := gitCmd(h.Root(), "rev-parse", "HEAD"); err == nil {
+	if hasHistory(h) { // a commit names a note's author and date without touching its file
+		if out, err := gitCmd(h.Root(), "rev-parse", "HEAD", "--git-path", "shallow"); err == nil {
+			head, cut, _ := strings.Cut(out, "\n")
 			fmt.Fprintln(sum, head)
+			if !filepath.IsAbs(cut) {
+				cut = filepath.Join(h.Root(), cut)
+			}
+			if b, err := os.ReadFile(cut); err == nil { // fetching older commits changes no note and moves no HEAD
+				fmt.Fprintf(sum, "shallow %s\n", b)
+			}
 		}
 	}
 	fmt.Fprintln(sum, h.Format, strings.Join(h.Exclude, ","))
@@ -272,8 +280,8 @@ func fingerprint(h Hub, roots []string) string {
 
 // notesCache is one hub's parsed notes under the fingerprint they were read at.
 // readerVersion changes when readers produce different notes from the same files; a cache from another
-// version is re-read. 2: frontmatter ids in every format. 3: author names.
-const readerVersion = 3
+// version is re-read. 2: frontmatter ids in every format. 3: author names. 4: ages from git history.
+const readerVersion = 4
 
 type notesCache struct {
 	Reader      int        `json:"reader"`
