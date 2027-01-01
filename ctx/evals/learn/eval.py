@@ -463,6 +463,17 @@ def selftest_agent_answer():
     must(lab.agent_answer("holds\nChecked: both files.") == "holds\nChecked: both files.", "an answer with nothing around it is not read as it is")
 
 
+def selftest_replies():
+    """What a live session asked after "all", which does not cover a row with a warning. To a plain "yes" it asked the
+    same again until its turns were used up, and filed nothing."""
+    asked = ("Row 1 is accepted. `all` doesn't cover rows with a ⚠, so I need your OK on 2 and 3 by number.\n\n"
+             "Skipped: 2 ⚠ not checked against the code (`yes 2` / `drop 2`) · 3 ⚠ not checked against the code (`yes 3` / `drop 3`)\n\n"
+             "`yes 2, yes 3` takes both. `done` drops them and files only row 1.")
+    must(lab.reply_to(asked, False) == "yes 2, yes 3", f"the person answers {lab.reply_to(asked, False)!r}")
+    must(lab.reply_to("1. ★ Keep money in whole cents → harbor\nWhich rows?", True) == "all", "the person does not pick every row of the list")
+    must(lab.reply_to("Shall I push the two notes to a branch of yours?", False) == "yes", "the person does not say yes to a question")
+
+
 def selftest_hub(root):
     ctx = ground(root)
     checked, branch = hand_learn(root, ctx)
@@ -498,6 +509,7 @@ def cmd_selftest(a):
             selftest_sign_in(root / "sign-in")
             selftest_plugins()
             selftest_agent_answer()
+            selftest_replies()
             if a.hub:
                 selftest_hub(root / "hub")
         except Failed as e:

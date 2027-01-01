@@ -68,7 +68,7 @@ A small wrapper around `python3` comes first on the session's `PATH` and keeps t
 
 ## What is scripted
 
-`/ctx:learn` shows its proposals as a list and waits for a person. The eval answers for that person: it picks every row, then says yes to what is asked next. So the eval measures the notes the run proposes, not the judgment of someone who would refuse a weak one.
+`/ctx:learn` shows its proposals as a list and waits for a person. The eval answers for that person: it picks every row, names by its number each row the session asks about, such as one the second agent could not check, and says yes to anything else. So the eval measures the notes the run proposes, not the judgment of someone who would refuse a weak one.
 
 ## What it cannot show
 

@@ -149,7 +149,7 @@ def main_calls(readings, name=None):
 
 
 def answered(readings, words):
-    """What the first command that holds these words printed, of those that ran and did not fail."""
+    """What the first command that holds these words printed, of those that Claude Code ran."""
     return next((t["output"] for t in main_calls(readings, "Bash") if words in str(t["input"].get("command", "")) and not t["refused"]), "")
 
 

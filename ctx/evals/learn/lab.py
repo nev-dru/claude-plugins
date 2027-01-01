@@ -378,8 +378,8 @@ def session(prompt, cwd, env, record, *, allowed, budget, turns=None, resume=Non
 
 def read_stream(record):
     """What a session's stream says: how it started, each tool call, what it told the person, how it ended, and what
-    it cost. "text" is its last message, "said" every message of the main session. A call is "refused" when it came
-    back as an error, whether Claude Code never ran it or it failed."""
+    it cost. "text" is its last message, "said" every message of the main session. A call is "refused" when Claude
+    Code did not run it: a command that ran and failed comes back with its exit code."""
     init, result, tools, by_id, said = None, None, [], {}, []
     for line in Path(record).read_text(encoding="utf-8", errors="replace").splitlines():
         try:
@@ -405,7 +405,8 @@ def read_stream(record):
                 answer = part.get("content")
                 if isinstance(answer, list):
                     answer = "\n".join(str(p.get("text", "")) for p in answer if isinstance(p, dict))
-                by_id[part["tool_use_id"]].update(output=str(answer or ""), refused=bool(part.get("is_error")))
+                answer = str(answer or "")
+                by_id[part["tool_use_id"]].update(output=answer, refused=bool(part.get("is_error")) and not re.match(r"(Error: )?Exit code \d", answer))
             elif part.get("type") == "text" and kind == "assistant" and not event.get("parent_tool_use_id"):
                 said.append(str(part.get("text") or ""))
     reading = {"init": init, "tools": tools, "session_id": (result or init or {}).get("session_id"), "text": "", "said": "\n".join(said), "cost": None,
@@ -482,6 +483,13 @@ def forget(home, session_id):
         pass
 
 
+def reply_to(said, first):
+    """What the person who picks every row answers: all, and by its number each row the session wants named, as it does
+    for a row with a warning. To anything else they say yes."""
+    named = [f"yes {n}" for n in sorted({int(n) for n in re.findall(r"\byes (\d+)", said)})]
+    return ", ".join((["all"] if first else []) + named) or "yes"
+
+
 def learn_conversation(first, home, folder, turn, most):
     """A person's /ctx:learn session over several turns. They pick every row of the list, then say yes to what is
     asked next, and say "Go on." when a turn ended at a cap. turn(say, record, resume) runs one turn and returns
@@ -505,7 +513,7 @@ def learn_conversation(first, home, folder, turn, most):
         elif not (pending / "learn").exists():
             break
         else:
-            say, replies = ("all" if replies == 0 else "yes"), replies + 1
+            say, replies = reply_to(r["text"], replies == 0), replies + 1
     return readings
 
 
