@@ -251,7 +251,7 @@ Such a note may still be right, so ctx still points to it. Wherever a pointer re
 
 A pointer to a note within its limit carries no age.
 
-The age counts from the date ctx has for the note's last change. In a hub with an `entries/` folder in ctx's own format, that is the note's latest commit. In any other hub of markdown notes it is the note's `modified` property, and without one the file's date on your computer. A fresh clone gives every file the day it was made, so there an old note without `modified` looks new and carries no mark.
+The age counts from the date ctx has for the note's last change. In a team hub in the older layout, with `entries/` and `kinds.yaml`, that is the note's latest commit. In a hub of markdown notes, such as one `ctx hub new` makes, it is the note's `modified` property, and without one the file's date on your computer. A fresh clone gives every file the day it was made, so there an old note without `modified` looks new and carries no mark.
 
 ## Who wrote a note, and text nobody can see
 
