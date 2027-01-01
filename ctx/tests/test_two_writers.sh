@@ -413,6 +413,19 @@ as carol next bash -ec "$(grep '^  ctx-promote ' "$T/carol.out")" > "$T/carol.er
 nothing_pending carol
 [ "$(hub rev-parse main)" = "$BEFORE" ] || fail "the note Carol took back is on the hub"
 
+# --- R4: a crash damages the checkout that holds Carol's note, so git cannot read it. Both lists say that a note may wait
+# there, and a push does not say that nothing does. Once she copied the note and deleted the folder, the line is gone.
+stage carol new "" note "Maps load by tile" "A device loads a map one tile at a time."
+: > "$(git -C "$WT" rev-parse --absolute-git-dir)/HEAD"
+for LIST in "$(as carol next ctx pending)" "$(as carol next ctx status)"; do
+  has "$LIST" "a note may wait where ctx cannot list it" && has "$LIST" "copy any note you still want out of $WT, then delete that folder" || fail "a list hides the damaged checkout: $LIST"
+done
+SAID="$(as carol next ctx-promote push orbit)"
+[ "$SAID" = "nothing to push for orbit, but a note may wait where ctx cannot list it (ctx pending --hub orbit says where)" ] || fail "a push beside a damaged checkout says: $SAID"
+has "$(cat "$WT/notes/maps-load-by-tile.md")" "A device loads a map one tile at a time." || fail "the damaged checkout lost the note's file"
+rm -rf "$WT"
+nothing_pending carol
+
 # --- R4: a note of Carol's is kept as pending, and she makes the hub read-only. The note stays on both lists, which say
 # that the hub must be made editable first. The command there, run as printed, puts it on the hub.
 stage carol new "" note "Faces are grouped at night" "A device groups faces between 1 and 5 in the morning."

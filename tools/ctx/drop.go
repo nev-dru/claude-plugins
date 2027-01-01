@@ -321,7 +321,7 @@ func dropCommand(h Hub, pos []string, why, dir string) ([]string, error) {
 		return nil, fmt.Errorf("usage: ctx pending drop --hub H COMMIT [here|host]")
 	}
 	held, _, _ := readHeld(h)
-	unpublished, _ := unpublishedCommits(h)
+	unpublished, _, _ := unpublishedCommits(h)
 	c, err := heldByID(h, slices.Concat(held, unpublished), pos[0])
 	if err != nil {
 		return nil, err

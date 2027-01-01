@@ -419,7 +419,10 @@ func refuseWhileWaiting(h Hub) error {
 		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits there its branch %s lacks: %w\nif the hub has another branch: ctx hub set %s branch=<name>\nor pass --force to delete what waits unseen",
 			h.Name, h.Root(), h.Branch, err, h.Name)
 	}
-	unpublished, err := unpublishedCommits(h)
+	unpublished, unread, err := unpublishedCommits(h)
+	if err == nil && len(unread) > 0 {
+		err = unread[0].Why
+	}
 	if err != nil {
 		return fmt.Errorf("removing hub %s deletes %s, and ctx cannot tell which commits wait in its checkouts under %s: %w\nor pass --force to delete what waits unseen",
 			h.Name, h.Root(), filepath.Join(localCtxDir(), "promote"), err)

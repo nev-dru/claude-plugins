@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.1
+
+`ctx pending` and `ctx status` say so when git cannot read the checkout in which a session wrote a note.
+
+- **A damaged checkout no longer hides the note in it.** Both lists say that a note may wait there, why ctx cannot list it, and what to do: copy any note you still want out of the folder they name, then delete that folder. Before, `ctx pending` said `nothing pending`, and only `ctx hub remove` noticed.
+- The same holds when git has lost its own record of the checkout, for example after a crash. `ctx hub remove` missed that case too and deleted the hub's folder; it now refuses, and `--force` still removes the hub.
+- `ctx-promote push <hub>` points to `ctx pending` while only such a checkout is left. Before, it said `nothing pending for <hub>`.
+- `ctx pending --json` and `ctx status --json` give each such checkout a row with the reason `unreadable` and no commit id. It does not count as a waiting commit.
+
 ## 0.20.0
 
 `/ctx:learn` reads what merged in your team's code projects and proposes a few notes for the shared hub.

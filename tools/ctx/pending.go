@@ -192,27 +192,38 @@ func gitSaid(out string) error {
 // that was cut off leaves copies there, and a ref still holds each original.
 var replayRe = regexp.MustCompile(`^(retry|request|drop)-[0-9]`)
 
+// sessionRe matches that name for a checkout bin/ctx-promote start made.
+var sessionRe = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9]+$`)
+
+// unreadCheckout is a session's checkout that git cannot read, and why. A note that only it holds cannot be listed.
+type unreadCheckout struct {
+	Dir string
+	Why error
+}
+
 // unpublishedCommits lists the commits that only a session's checkout of h's clone holds, because the session has not
 // published them: the commits of one checkout together, oldest first. bin/ctx-promote gives a commit a ref at publish
-// or cleanup. A commit on any branch of the host does not count, as in bin/ctx-promote's keep_pending. The error says
-// that git could not read some checkout, for a caller about to delete them.
-func unpublishedCommits(h Hub) ([]heldCommit, error) {
+// or cleanup. A commit on any branch of the host does not count, as in bin/ctx-promote's keep_pending. unread are the
+// checkouts git cannot read, and the error says that ctx could not look for checkouts at all.
+func unpublishedCommits(h Hub) (out []heldCommit, unread []unreadCheckout, err error) {
 	if h.Path != "" {
-		return nil, nil // a session writes into a checkout of the person's own directly
+		return nil, nil, nil // a session writes into a checkout of the person's own directly
 	}
 	// git prints a worktree's real path, and the person's ~/.config can be a symbolic link.
 	promote, err := filepath.EvalSymlinks(filepath.Join(localCtxDir(), "promote"))
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, nil, nil
 	} else if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	folders, err := os.ReadDir(promote)
+	if err != nil {
+		return nil, nil, err
 	}
 	list, err := gitCmd(h.Root(), "worktree", "list", "--porcelain")
 	if err != nil {
-		return nil, gitSaid(list)
+		return nil, nil, gitSaid(list)
 	}
-	var out []heldCommit
-	var unread error
 	dir := ""
 	for _, l := range strings.Split(list, "\n") {
 		if path, ok := strings.CutPrefix(l, "worktree "); ok {
@@ -226,7 +237,7 @@ func unpublishedCommits(h Hub) ([]heldCommit, error) {
 		}
 		commits, err := commitsIn(h.Root(), head, "--not", "--remotes", "--glob=refs/ctx/*")
 		if err != nil {
-			unread = err
+			unread = append(unread, unreadCheckout{dir, err})
 			continue
 		}
 		for _, c := range commits {
@@ -234,16 +245,26 @@ func unpublishedCommits(h Hub) ([]heldCommit, error) {
 			out = append(out, c)
 		}
 	}
-	return out, unread
+	// git leaves a checkout out of its list without a word when its own record of it is damaged, and the next prune
+	// deletes that record. A cleanup can have removed a folder since it was read above.
+	for _, f := range folders {
+		dir := filepath.Join(promote, f.Name())
+		id, ours := strings.CutPrefix(f.Name(), h.Name+"-")
+		if ours && sessionRe.MatchString(id) && !strings.Contains("\n"+list+"\n", "\nworktree "+dir+"\n") && dirExists(dir) {
+			unread = append(unread, unreadCheckout{dir, fmt.Errorf("the hub's clone has no record of %s", f.Name())})
+		}
+	}
+	return out, unread, nil
 }
 
 // waitingCommit is one commit of the pending list: why it waits and what clears it. The reason unlisted stands for all
-// the commits git could not compare with the hub's branch, so that row names no commit.
+// the commits git could not compare with the hub's branch, and unreadable for a session's checkout git cannot read, which
+// may hold a note or none, so these rows name no commit.
 type waitingCommit struct {
 	Hub       string     `json:"hub,omitempty"`
 	Commit    string     `json:"commit"`
 	Subject   string     `json:"subject"`
-	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | rule | scan | unpublished | unlisted
+	Reason    string     `json:"reason"` // unsent | asks | behind | request | request-conflict | request-merged | refused | moved | unreachable | rule | scan | unpublished | unlisted | unreadable
 	Why       string     `json:"why"`
 	Clears    string     `json:"clears"`
 	Conflicts []conflict `json:"conflicts,omitempty"`
@@ -253,6 +274,8 @@ type waitingCommit struct {
 // name is the line of the pending list that says which commit w is about.
 func (w waitingCommit) name() string {
 	switch {
+	case w.Reason == "unreadable":
+		return "a note may wait where ctx cannot list it"
 	case w.Reason != "unlisted":
 		return w.Commit + " " + w.Subject
 	case w.Count == 0:
@@ -265,9 +288,11 @@ func (w waitingCommit) name() string {
 func waitingCount(ws []waitingCommit) int {
 	n := 0
 	for _, w := range ws {
-		if w.Reason == "unlisted" {
+		switch w.Reason {
+		case "unlisted":
 			n += w.Count
-		} else {
+		case "unreadable":
+		default:
 			n++
 		}
 	}
@@ -288,14 +313,24 @@ func editableFirst(hub, mode string) string {
 func pushCommand(h Hub) string { return editableFirst(h.Name, h.Mode) + "ctx-promote push " + h.Name }
 
 // waitingCommits is h's pending list: the commits in a request, then the pending ones, then the ones whose session has
-// not published them, each group oldest first. A checkout git cannot read is left out.
+// not published them, each group oldest first, then the checkouts git cannot read.
 func waitingCommits(h Hub) []waitingCommit {
 	out := keptWaits(h)
-	unpublished, _ := unpublishedCommits(h)
+	unpublished, unread, err := unpublishedCommits(h)
 	first := editableFirst(h.Name, h.Mode)
 	for _, c := range unpublished {
 		out = append(out, waitingCommit{Commit: c.SHA[:7], Subject: c.Subject, Reason: "unpublished",
 			Why: "the session that wrote it has not pushed it yet; if that session is still open, finish there", Clears: first + c.publish(h.Name)})
+	}
+	for _, u := range unread {
+		out = append(out, waitingCommit{Reason: "unreadable", Why: "git cannot read a session's checkout (" + u.Why.Error() + ")",
+			Clears: "copy any note you still want out of " + u.Dir + ", then delete that folder"})
+	}
+	// A clone git cannot read at all has its row from keptWaits already.
+	if err != nil && !slices.ContainsFunc(out, func(w waitingCommit) bool { return w.Reason == "unlisted" }) {
+		promote := filepath.Join(localCtxDir(), "promote")
+		out = append(out, waitingCommit{Reason: "unreadable", Why: "ctx cannot look into the sessions' checkouts (" + err.Error() + ")",
+			Clears: "make " + promote + " a folder you can read"})
 	}
 	for i := range out {
 		// Not every commit needs a push: a request that merges on the host clears in a read-only hub too.
