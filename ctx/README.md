@@ -238,7 +238,7 @@ Until a note is on the hub's branch, you can take it back. This is also how a no
 
 Reading GitLab needs [`glab`](https://gitlab.com/gitlab-org/cli) and reading GitHub needs [`gh`](https://cli.github.com), each signed in by you. gitlab.com gives a request's review comments only to a signed-in reader; without them the run says so for each request and reads the rest.
 
-Whether such notes help is measured in [`evals/learn`](evals/learn), on invented projects, by a rule written before the first run.
+Whether such notes help is measured in [`evals/learn`](evals/learn), on invented projects, by a rule written before the first run. That run did not show that they do: the right check was finished in 30 of 30 repeating tasks with the notes and in 29 of 30 without them, because the model found most checks by itself.
 
 ## Who wrote a note, and text nobody can see
 

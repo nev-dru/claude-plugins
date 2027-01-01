@@ -70,6 +70,23 @@ A small wrapper around `python3` comes first on the session's `PATH` and keeps t
 
 `/ctx:learn` shows its proposals as a list and waits for a person. The eval answers for that person: it picks every row, names by its number each row the session asks about, such as one the second agent could not check, and says yes to anything else. So the eval measures the notes the run proposes, not the judgment of someone who would refuse a weak one.
 
+## What the first run showed
+
+**Not shown**: the run does not show that the notes help. It ran in December 2026 on `claude-sonnet-5-6`, 121 sessions for $6.71 at list prices, and no session ended at a cap.
+
+| | With the notes | With the summary | With neither |
+| --- | --- | --- | --- |
+| Repeating tasks that finished the right check | 30 of 30 | 30 of 30 | 29 of 30 |
+| Similar tasks that did | 5 of 6 | not run | 5 of 6 |
+| Unlike tasks that did | 5 of 6 | not run | 6 of 6 |
+| Tasks solved | 41 of 42 | 30 of 30 | 40 of 42 |
+| Tokens read by one session | 89,614 | 78,861 | 97,716 |
+| Cost of one session, with its share of writing the notes or the summary | $0.066 | $0.050 | $0.057 |
+
+- The notes won one task and lost none, on finished checks and on solved tasks alike. `RULE.md` asks for five wins when none is lost.
+- This model finds the right check by itself in 29 of the 30 tasks, so only one was left to win. The run cannot tell notes that do nothing from notes these tasks did not need: 39 of the 42 sessions with the notes opened a learned one. Harder tasks, or a model that misses more checks, would be a better test.
+- Reading the kept sessions showed two faults in the runner, both repaired since. The session that wrote the summary was told the names of the skills in the caller's home folder; it had no tools, and its text holds nothing of them. The report counted 1 session that opened a learned note, and the 39 is the recount. Neither touches the notes-against-neither comparison, which decides the result.
+
 ## What it cannot show
 
 - One invented project and one model. Thirty tasks can show a large effect on finished checks and nothing smaller; anything less reads "not shown", never "no effect".
