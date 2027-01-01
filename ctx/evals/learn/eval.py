@@ -148,6 +148,12 @@ def session_row(kind, r, **more):
     return row
 
 
+def opened_notes(tools):
+    """The keys a session asked ctx for. A key is often followed by the rest of a longer command."""
+    asked = [part for t in tools if t["name"] == "Bash" for part in re.findall(r"ctx get\s+([^;&|\n]*)", str(t["input"].get("command", "")))]
+    return [word.strip("\"')") for part in asked for word in part.split()]
+
+
 # --- the rule ---------------------------------------------------------------------------------------------------
 
 
@@ -455,6 +461,14 @@ def selftest_session_folder(root):
     must(got == str(bare.resolve()), f"a session in a folder that is no repository stands in {got or 'none'}")
 
 
+def selftest_opened_notes():
+    """Two commands of a live run over the invented project, and one that quotes a key."""
+    commands = ['ctx get harbor/01MB7MS3B601YXQTFYZTRY4JTR; ctx search "saltmarsh message catalog translation conventions Dutch"; ls -R . | head -50',
+                "ctx get harbor/01MB7MS3BWBFSRM9PMSWMV90K1 >/dev/null", 'cat "$(ctx get "harbor:notes/timetable-times.md")"']
+    got = [opened_notes([{"name": "Bash", "input": {"command": c}}])[0] for c in commands]
+    must(got == ["harbor/01MB7MS3B601YXQTFYZTRY4JTR", "harbor/01MB7MS3BWBFSRM9PMSWMV90K1", "harbor:notes/timetable-times.md"], f"the notes read as opened are {got}")
+
+
 def selftest_plugins():
     """What Claude Code 2.1.358 lists for a session that was given one plugin: that one, and those built into it."""
     init = {"plugins": [{"name": "ctx", "path": "/plugins/ctx", "source": "ctx@inline", "version": "0.20.0"},
@@ -521,6 +535,7 @@ def cmd_selftest(a):
             selftest_talk()
             selftest_sign_in(root / "sign-in")
             selftest_session_folder(root / "session-folder")
+            selftest_opened_notes()
             selftest_plugins()
             selftest_agent_answer()
             selftest_replies()
@@ -747,8 +762,7 @@ def run_task(a, book, ctx, state, task, way, rep):
     try:
         r = lab.session(task["prompt"], ws, env, root / "stream.jsonl", allowed=TASK_TOOLS, budget=a.session_usd,
                         turns=TURNS if state.get("turn_cap") else None, system=system, claude=a.claude, model=a.model)
-        fetched = [m.group(1) for t in r["tools"] if t["name"] == "Bash" for m in re.finditer(r"ctx get\s+[\"']?([^\s\"']+)", str(t["input"].get("command", "")))]
-        row = session_row("task", r, task=task["id"], way=way, rep=rep, fetched=fetched, **lab.read_workspace(ws, task, CHECKS, root / "tap.log"))
+        row = session_row("task", r, task=task["id"], way=way, rep=rep, fetched=opened_notes(r["tools"]), **lab.read_workspace(ws, task, CHECKS, root / "tap.log"))
     finally:
         book.end(row)
     return row
