@@ -79,9 +79,12 @@ case "$*" in
 esac
 exec {security} "$@"
 """
-# Kept out of a session: the caller's connected accounts and a memory folder outside the scratch home. Agents and
-# commands run to their end before the session goes on, so that an agent's answer stands in the record of its call.
-QUIET = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+# Kept out of a session: the caller's connected accounts, a memory folder outside the scratch home, and every
+# CLAUDE.md. Claude Code reads that file in each folder above the one it works in, so a run under the caller's home
+# folder would read the caller's own ~/.claude/CLAUDE.md. Agents and commands run to their end before the session
+# goes on, so that an agent's answer stands in the record of its call.
+QUIET = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
 
 
 def run(cmd, cwd=None, env=None, check=True, stdin=None, timeout=600):
@@ -339,7 +342,7 @@ def claude_folder(home):
 def session(prompt, cwd, env, record, *, allowed, budget, turns=None, resume=None, system=None, keep=False,
             add_dirs=(), no_tools=False, stdin=None, timeout=900, claude="claude", model=MODEL):
     """One `claude -p` run with the ctx plugin of this working copy and nothing else of the caller's setup: no
-    user or local settings, no MCP server. Its stream is kept in record and read back."""
+    user or local settings, no CLAUDE.md, no MCP server. Its stream is kept in record and read back."""
     cmd = [claude, "-p", prompt, "--model", model, "--output-format", "stream-json", "--verbose",
            "--max-budget-usd", f"{budget:.4f}", "--setting-sources", "project", "--strict-mcp-config",
            "--permission-mode", "acceptEdits", "--plugin-dir", str(PLUGIN)]
