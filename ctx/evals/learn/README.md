@@ -80,10 +80,11 @@ A small wrapper around `python3` comes first on the session's `PATH` and keeps t
 | Similar tasks that did | 5 of 6 | not run | 5 of 6 |
 | Unlike tasks that did | 5 of 6 | not run | 6 of 6 |
 | Tasks solved | 41 of 42 | 30 of 30 | 40 of 42 |
-| Tokens read by one session | 89,614 | 78,861 | 97,716 |
-| Cost of one session, with its share of writing the notes or the summary | $0.066 | $0.050 | $0.057 |
+| Tokens read by one session, with its share of writing the notes or the summary | 110,238 | 79,139 | 97,716 |
+| Cost of one session, with the same share | $0.066 | $0.050 | $0.057 |
 
-- The notes won one task and lost none, on finished checks and on solved tasks alike. `RULE.md` asks for five wins when none is lost.
+- Over the 30 repeating tasks, which alone decide whether the notes help, they won one finished check and lost none. `RULE.md` asks for five wins when none is lost. Over all 42 tasks they won one solved task and lost none, so nothing shows harm.
+- Outside the repeating tasks, one check was finished without the notes and not with them: `unlike-reword`, which rewords one English notice. The session with the notes opened the one about message catalogs, said that it did not apply, made the right change and ran no test.
 - This model finds the right check by itself in 29 of the 30 tasks, so only one was left to win. The run cannot tell notes that do nothing from notes these tasks did not need: 39 of the 42 sessions with the notes opened a learned one. Harder tasks, or a model that misses more checks, would be a better test.
 - Reading the kept sessions showed two faults in the runner, both repaired since. The session that wrote the summary was told the names of the skills in the caller's home folder; it had no tools, and its text holds nothing of them. The report counted 1 session that opened a learned note, and the 39 is the recount. Neither touches the notes-against-neither comparison, which decides the result.
 
