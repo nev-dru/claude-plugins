@@ -246,11 +246,11 @@ func unpublishedCommits(h Hub) (out []heldCommit, unread []unreadCheckout, err e
 		}
 	}
 	// git leaves a checkout out of its list without a word when its own record of it is damaged, and the next prune
-	// deletes that record.
+	// deletes that record. A cleanup can have removed a folder since it was read above.
 	for _, f := range folders {
 		dir := filepath.Join(promote, f.Name())
 		id, ours := strings.CutPrefix(f.Name(), h.Name+"-")
-		if ours && f.IsDir() && sessionRe.MatchString(id) && !strings.Contains("\n"+list+"\n", "\nworktree "+dir+"\n") {
+		if ours && sessionRe.MatchString(id) && !strings.Contains("\n"+list+"\n", "\nworktree "+dir+"\n") && dirExists(dir) {
 			unread = append(unread, unreadCheckout{dir, fmt.Errorf("the hub's clone has no record of %s", f.Name())})
 		}
 	}
